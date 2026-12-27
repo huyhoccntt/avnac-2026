@@ -104,6 +104,8 @@ const sceneObjectSchema: z.ZodType = z.lazy(() =>
       strokeWidth: z.number(),
       fontFamily: z.string(),
       fontSize: z.number(),
+      letterSpacing: z.number().optional(),
+      lineHeight: z.number().optional(),
       fontWeight: z.union([z.number(), z.literal('normal'), z.literal('bold')]),
       fontStyle: z.enum(['normal', 'italic']),
       underline: z.boolean(),
@@ -124,6 +126,13 @@ const sceneObjectSchema: z.ZodType = z.lazy(() =>
       cornerRadius: z.number(),
     }),
     sceneObjectBaseSchema.extend({
+      type: z.literal('icon'),
+      iconName: z.string(),
+      svg: z.array(z.tuple([z.string(), z.record(z.string(), z.union([z.string(), z.number()]))])),
+      fill: bgValueSchema,
+      strokeWidth: z.number(),
+    }),
+    sceneObjectBaseSchema.extend({
       type: z.literal('vector-board'),
       boardId: z.string().min(1),
     }),
@@ -134,6 +143,17 @@ const sceneObjectSchema: z.ZodType = z.lazy(() =>
   ]),
 )
 
+const avnacPageSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  artboard: z.object({
+    width: z.number(),
+    height: z.number(),
+  }),
+  bg: bgValueSchema,
+  objects: z.array(sceneObjectSchema),
+})
+
 const sceneDocumentSchema = z.object({
   v: z.literal(2),
   artboard: z.object({
@@ -142,6 +162,8 @@ const sceneDocumentSchema = z.object({
   }),
   bg: bgValueSchema,
   objects: z.array(sceneObjectSchema),
+  activePageId: z.string().min(1).optional(),
+  pages: z.array(avnacPageSchema).optional(),
 })
 
 export const avnacDocumentSchema = z.union([legacyDocumentSchema, sceneDocumentSchema])

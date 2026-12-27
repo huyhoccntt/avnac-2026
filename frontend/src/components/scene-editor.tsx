@@ -505,10 +505,10 @@ const SceneEditor = forwardRef<SceneEditorHandle, SceneEditorProps>(function Sce
   const [textDraft, setTextDraft] = useState('')
   const [backgroundActive, setBackgroundActive] = useState(false)
   const [backgroundHovered, setBackgroundHovered] = useState(false)
-  const imageRemovalFx: {
+  const imageRemovalFx = null as {
     phase: 'running' | 'success'
     targetId: string
-  } | null = null
+  } | null
   const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null)
   const [snapGuides, setSnapGuides] = useState<SceneSnapGuide[]>([])
   const [, setSelectionRev] = useState(0)
@@ -866,7 +866,7 @@ const SceneEditor = forwardRef<SceneEditorHandle, SceneEditorProps>(function Sce
   )
 
   const createCenteredObject = useCallback(
-    (obj: SceneObject) => {
+    <T extends { x: number; y: number; width: number; height: number }>(obj: T): T => {
       return { ...obj, x: artboardW / 2 - obj.width / 2, y: artboardH / 2 - obj.height / 2 }
     },
     [artboardW, artboardH],
@@ -1723,7 +1723,7 @@ const SceneEditor = forwardRef<SceneEditorHandle, SceneEditorProps>(function Sce
               files[`${fileBase}-page-${pageNumber}.${format}`] = await dataUrlToBytes(url)
             }
             const zipBytes = zipSync(files, { level: 0 })
-            const blob = new Blob([zipBytes], { type: 'application/zip' })
+            const blob = new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' })
             const zipUrl = URL.createObjectURL(blob)
             const a = document.createElement('a')
             a.href = zipUrl

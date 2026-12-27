@@ -4,7 +4,9 @@ import { useNavigate } from '@tanstack/react-router'
 import { usePostHog } from 'posthog-js/react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ARTBOARD_PRESETS, type ArtboardPresetCategory } from '../data/artboard-presets'
+import { TRENDING_TEMPLATES, type TrendingTemplate } from '../data/trending-templates'
 import { useEditorUnsupportedOnThisDevice } from '../hooks/use-editor-device-support'
+import { idbPutDocument } from '../lib/avnac-editor-idb'
 
 const CANVAS_MIN = 100
 const CANVAS_MAX = 16000
@@ -100,7 +102,8 @@ export default function NewCanvasDialog({ open, onClose }: NewCanvasDialogProps)
   const editorUnsupported = useEditorUnsupportedOnThisDevice()
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
-  const [mode, setMode] = useState<'presets' | 'custom'>('presets')
+  const [mode, setMode] = useState<'presets' | 'trending' | 'custom'>('presets')
+  const [creatingTemplateId, setCreatingTemplateId] = useState<string | null>(null)
   const [customW, setCustomW] = useState('1920')
   const [customH, setCustomH] = useState('1080')
   const [customError, setCustomError] = useState<string | null>(null)
@@ -108,6 +111,7 @@ export default function NewCanvasDialog({ open, onClose }: NewCanvasDialogProps)
   useEffect(() => {
     if (!open) return
     setMode('presets')
+    setCreatingTemplateId(null)
     setCustomError(null)
     const t = window.setTimeout(() => {
       panelRef.current?.querySelector<HTMLElement>('button')?.focus()
@@ -138,6 +142,27 @@ export default function NewCanvasDialog({ open, onClose }: NewCanvasDialogProps)
     })
     void navigate({ to: '/create', search: { w: W, h: H } })
     onClose()
+  }
+
+  const createFromTemplate = async (template: TrendingTemplate) => {
+    if (creatingTemplateId) return
+    setCreatingTemplateId(template.id)
+    try {
+      const id = crypto.randomUUID()
+      const doc = template.buildDocument()
+      await idbPutDocument(id, doc, { name: template.name })
+      posthog.capture('canvas_created', {
+        width: template.width,
+        height: template.height,
+        creation_mode: 'trending_template',
+        preset_label: template.name,
+        template_id: template.id,
+      })
+      void navigate({ to: '/create', search: { id } })
+      onClose()
+    } finally {
+      setCreatingTemplateId(null)
+    }
   }
 
   const submitCustom = () => {
@@ -235,7 +260,11 @@ export default function NewCanvasDialog({ open, onClose }: NewCanvasDialogProps)
         aria-labelledby={titleId}
         className={[
           'relative z-[1] w-full overflow-hidden rounded-[2rem] border border-[var(--line)] bg-[var(--surface)]/95 p-6 backdrop-blur-md sm:p-8',
-          editorUnsupported ? 'max-w-lg' : mode === 'presets' ? 'max-w-4xl' : 'max-w-xl',
+          editorUnsupported
+            ? 'max-w-lg'
+            : mode === 'presets' || mode === 'trending'
+              ? 'max-w-4xl'
+              : 'max-w-xl',
         ].join(' ')}
         onMouseDown={e => e.stopPropagation()}
       >
@@ -248,7 +277,7 @@ export default function NewCanvasDialog({ open, onClose }: NewCanvasDialogProps)
         <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-[var(--text-muted)]">
           {editorUnsupported
             ? "Avnac's editor is not available on mobile devices yet. Open this app on a desktop or laptop to create a new canvas."
-            : 'Pick a preset or set a custom artboard size.'}
+            : 'Pick a blank preset, start from a 2026 trending template, or set a custom artboard size.'}
         </p>
 
         {editorUnsupported ? (
@@ -276,7 +305,19 @@ export default function NewCanvasDialog({ open, onClose }: NewCanvasDialogProps)
                 ].join(' ')}
                 onClick={() => setMode('presets')}
               >
-                Presets
+                Blank Presets
+              </button>
+              <button
+                type="button"
+                className={[
+                  'min-h-11 flex-1 rounded-full px-4 text-sm font-medium transition-colors',
+                  mode === 'trending'
+                    ? 'bg-[var(--surface)] text-[var(--text)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text)]',
+                ].join(' ')}
+                onClick={() => setMode('trending')}
+              >
+                Trending 2026 Templates
               </button>
               <button
                 type="button"
@@ -311,6 +352,70 @@ export default function NewCanvasDialog({ open, onClose }: NewCanvasDialogProps)
                       {column.map(renderPresetGroup)}
                     </div>
                   ))}
+                </div>
+              </div>
+            ) : mode === 'trending' ? (
+              <div className="mt-6 max-h-[min(56vh,31rem)] overflow-y-auto overscroll-contain pr-1">
+                <div className="mb-4 flex items-center justify-between gap-3 px-1">
+                  <p className="m-0 text-sm text-[var(--text-muted)]">
+                    Start with a curated 2026 visual direction in one click.
+                  </p>
+                  <div className="inline-flex rounded-full border border-black/[0.08] bg-black/[0.03] px-3 py-1 text-[12px] font-medium text-[var(--text-muted)]">
+                    {TRENDING_TEMPLATES.length} trending styles
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {TRENDING_TEMPLATES.map(template => {
+                    const isCreating = creatingTemplateId === template.id
+                    return (
+                      <button
+                        key={template.id}
+                        type="button"
+                        disabled={creatingTemplateId !== null}
+                        onClick={() => void createFromTemplate(template)}
+                        className="group flex w-full items-start gap-3.5 rounded-[1.25rem] border border-black/[0.08] bg-black/[0.02] p-4 text-left transition-all hover:border-black/[0.16] hover:bg-[var(--surface)] disabled:cursor-wait disabled:opacity-60"
+                      >
+                        <div
+                          className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-black/[0.1] p-1.5 shadow-sm"
+                          style={{
+                            background: `linear-gradient(135deg, ${template.previewColors[0]} 0%, ${template.previewColors[1]} 55%, ${template.previewColors[2]} 100%)`,
+                          }}
+                        >
+                          <div
+                            className="rounded-[0.25rem] border border-white/70 bg-white/25 backdrop-blur-[2px] transition-transform duration-200 group-hover:scale-105"
+                            style={getPresetPreviewStyle(template.width, template.height)}
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="truncate text-[15px] font-semibold text-[var(--text)]">
+                              {isCreating ? 'Creating…' : template.name}
+                            </span>
+                            <span className="inline-flex shrink-0 rounded-full border border-black/[0.08] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                              {template.trendTag}
+                            </span>
+                          </div>
+                          <p className="mt-1 line-clamp-2 text-[12.5px] leading-snug text-[var(--text-muted)]">
+                            {template.description}
+                          </p>
+                          <div className="mt-2 flex items-center justify-between gap-2">
+                            <span className="tabular-nums text-[12px] font-medium text-[var(--text-subtle)]">
+                              {template.width} × {template.height}
+                            </span>
+                            <div className="flex items-center gap-1" aria-hidden>
+                              {template.previewColors.map((color, idx) => (
+                                <span
+                                  key={`${template.id}-swatch-${idx}`}
+                                  className="h-3 w-3 rounded-full border border-black/15"
+                                  style={{ backgroundColor: color }}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             ) : (

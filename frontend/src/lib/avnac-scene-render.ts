@@ -158,8 +158,11 @@ function drawRoundedRectPath(
 ) {
   const r = Math.max(0, Math.min(radius, Math.min(width, height) / 2))
   ctx.beginPath()
-  if ('roundRect' in ctx) {
-    ctx.roundRect(x, y, width, height, r)
+  const ctxWithRoundRect = ctx as CanvasRenderingContext2D & {
+    roundRect?: CanvasRenderingContext2D['roundRect']
+  }
+  if (typeof ctxWithRoundRect.roundRect === 'function') {
+    ctxWithRoundRect.roundRect(x, y, width, height, r)
     return
   }
   ctx.moveTo(x + r, y)

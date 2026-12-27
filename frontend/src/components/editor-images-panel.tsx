@@ -1,6 +1,7 @@
 import { Cancel01Icon, Search01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { TRENDING_STICKERS, type TrendingSticker } from '../data/trending-stickers'
 import {
   editorSidebarPanelLeftClass,
   editorSidebarPanelTopClass,
@@ -20,6 +21,8 @@ type Props = {
   onClose: () => void
 }
 
+type ImagesTab = 'trending' | 'unsplash'
+
 const DEBOUNCE_MS = 380
 
 function unsplashReferralLink(absoluteUrl: string): string {
@@ -35,6 +38,7 @@ function unsplashReferralLink(absoluteUrl: string): string {
 
 export default function EditorImagesPanel({ open, onClose }: Props) {
   const controller = useAiController()
+  const [tab, setTab] = useState<ImagesTab>('trending')
   const [input, setInput] = useState('')
   const [committed, setCommitted] = useState({ q: '', page: 1 })
   const [photos, setPhotos] = useState<UnsplashPhoto[]>([])
@@ -44,17 +48,25 @@ export default function EditorImagesPanel({ open, onClose }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [addingId, setAddingId] = useState<string | null>(null)
 
+  const filteredStickers = useMemo(() => {
+    const q = input.trim().toLowerCase()
+    if (!q) return TRENDING_STICKERS
+    return TRENDING_STICKERS.filter(
+      s => s.name.toLowerCase().includes(q) || s.trend.toLowerCase().includes(q),
+    )
+  }, [input])
+
   useEffect(() => {
-    if (!open) return
+    if (!open || tab !== 'unsplash') return
     const t = window.setTimeout(() => {
       const next = input.trim()
       setCommitted(c => (c.q === next ? c : { q: next, page: 1 }))
     }, DEBOUNCE_MS)
     return () => window.clearTimeout(t)
-  }, [open, input])
+  }, [open, tab, input])
 
   useEffect(() => {
-    if (!open) return
+    if (!open || tab !== 'unsplash') return
     let cancelled = false
     const run = async () => {
       const { q, page: pg } = committed
@@ -81,7 +93,7 @@ export default function EditorImagesPanel({ open, onClose }: Props) {
     return () => {
       cancelled = true
     }
-  }, [open, committed])
+  }, [open, tab, committed])
 
   useEffect(() => {
     if (!open) {
@@ -93,6 +105,30 @@ export default function EditorImagesPanel({ open, onClose }: Props) {
       setAddingId(null)
     }
   }, [open])
+
+  const addTrendingSticker = useCallback(
+    async (sticker: TrendingSticker) => {
+      setAddingId(sticker.id)
+      setError(null)
+      try {
+        const absoluteUrl = new URL(sticker.src, window.location.origin).toString()
+        const r = await controller.addImageFromUrl({
+          url: absoluteUrl,
+          origin: 'center',
+          width: sticker.width,
+          height: sticker.height,
+        })
+        if (!r) {
+          setError('Could not add this sticker to the canvas.')
+          return
+        }
+        onClose()
+      } finally {
+        setAddingId(null)
+      }
+    },
+    [controller, onClose],
+  )
 
   const addPhoto = useCallback(
     async (photo: UnsplashPhoto) => {
@@ -142,16 +178,20 @@ export default function EditorImagesPanel({ open, onClose }: Props) {
     >
       <div className="flex shrink-0 items-start justify-between border-b border-black/[0.06] px-3 py-2">
         <div className="min-w-0">
-          <div className="text-sm font-semibold text-neutral-800">Images</div>
+          <div className="text-sm font-semibold text-neutral-800">Images &amp; Trends</div>
           <p className="mt-0.5 text-[11px] text-neutral-500">
-            <a
-              href={unsplashReferralLink('https://unsplash.com/')}
-              target="_blank"
-              rel="noreferrer"
-              className="text-neutral-600 underline-offset-2 hover:underline"
-            >
-              Powered by Unsplash
-            </a>
+            {tab === 'trending' ? (
+              'Curated 2026 visual trends'
+            ) : (
+              <a
+                href={unsplashReferralLink('https://unsplash.com/')}
+                target="_blank"
+                rel="noreferrer"
+                className="text-neutral-600 underline-offset-2 hover:underline"
+              >
+                Powered by Unsplash
+              </a>
+            )}
           </p>
         </div>
         <button
@@ -164,10 +204,45 @@ export default function EditorImagesPanel({ open, onClose }: Props) {
         </button>
       </div>
 
+      <div className="flex shrink-0 gap-1 border-b border-black/[0.06] px-2 py-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            setError(null)
+            setTab('trending')
+          }}
+          className={[
+            'flex-1 rounded-xl px-2.5 py-1.5 text-[12px] font-medium transition-colors',
+            tab === 'trending'
+              ? 'bg-neutral-900 text-white'
+              : 'text-neutral-600 hover:bg-black/[0.05]',
+          ].join(' ')}
+        >
+          Trending 2026
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setError(null)
+            setTab('unsplash')
+          }}
+          className={[
+            'flex-1 rounded-xl px-2.5 py-1.5 text-[12px] font-medium transition-colors',
+            tab === 'unsplash'
+              ? 'bg-neutral-900 text-white'
+              : 'text-neutral-600 hover:bg-black/[0.05]',
+          ].join(' ')}
+        >
+          Unsplash
+        </button>
+      </div>
+
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="shrink-0 border-b border-black/[0.06] p-2">
           <label className="relative block">
-            <span className="sr-only">Search Unsplash</span>
+            <span className="sr-only">
+              {tab === 'trending' ? 'Filter trending assets' : 'Search Unsplash'}
+            </span>
             <HugeiconsIcon
               icon={Search01Icon}
               size={16}
@@ -178,7 +253,9 @@ export default function EditorImagesPanel({ open, onClose }: Props) {
               type="search"
               value={input}
               onChange={e => setInput(e.target.value)}
-              placeholder="Search Unsplash…"
+              placeholder={
+                tab === 'trending' ? 'Filter by style (Frutiger, Neon, Y2K)…' : 'Search Unsplash…'
+              }
               autoComplete="off"
               className="h-10 w-full rounded-xl border border-black/[0.08] bg-white pl-9 pr-3 text-[13px] text-neutral-800 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/45"
             />
@@ -188,11 +265,59 @@ export default function EditorImagesPanel({ open, onClose }: Props) {
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {error ? <p className="px-1 py-2 text-[12px] text-red-600">{error}</p> : null}
 
-          {photos.length === 0 && !loading && !error ? (
-            <p className="px-1 py-6 text-center text-[12px] text-neutral-500">No photos found.</p>
+          {tab === 'trending' ? (
+            filteredStickers.length === 0 ? (
+              <p className="px-1 py-6 text-center text-[12px] text-neutral-500">
+                No trending stickers match your filter.
+              </p>
+            ) : (
+              <ul className="grid grid-cols-2 gap-2">
+                {filteredStickers.map(sticker => {
+                  const busy = addingId === sticker.id
+                  return (
+                    <li key={sticker.id}>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void addTrendingSticker(sticker)}
+                        className="group flex w-full flex-col overflow-hidden rounded-xl border border-black/[0.06] bg-white text-left transition-colors hover:border-black/[0.14] disabled:opacity-60"
+                      >
+                        <span className="relative flex aspect-square w-full items-center justify-center overflow-hidden bg-neutral-50 p-2">
+                          <img
+                            src={sticker.src}
+                            alt={sticker.name}
+                            loading="lazy"
+                            className="h-full w-full object-contain transition-transform duration-200 group-hover:scale-[1.04]"
+                          />
+                          {busy ? (
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-[11px] font-medium text-white">
+                              Adding…
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="border-t border-black/[0.06] px-2 py-1.5">
+                          <span className="block truncate text-[11px] font-medium text-neutral-800">
+                            {sticker.name}
+                          </span>
+                          <span className="block truncate text-[10px] text-neutral-500">
+                            {sticker.trend}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )
           ) : (
-            <ul className="grid grid-cols-2 gap-2">
-              {photos.map(photo => {
+            <>
+              {photos.length === 0 && !loading && !error ? (
+                <p className="px-1 py-6 text-center text-[12px] text-neutral-500">
+                  No photos found.
+                </p>
+              ) : (
+                <ul className="grid grid-cols-2 gap-2">
+                  {photos.map(photo => {
                 const label = photo.description ?? photo.alt_description ?? 'Unsplash photo'
                 const busy = addingId === photo.id
                 const profileUrl = unsplashReferralLink(photo.user.links.html)
@@ -263,6 +388,8 @@ export default function EditorImagesPanel({ open, onClose }: Props) {
           {loading && photos.length === 0 ? (
             <p className="py-8 text-center text-[12px] text-neutral-500">Loading…</p>
           ) : null}
+            </>
+          )}
         </div>
       </div>
     </div>

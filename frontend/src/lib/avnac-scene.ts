@@ -259,7 +259,9 @@ export function cloneShadow(shadow: SceneShadow | null | undefined): SceneShadow
   return { ...shadow }
 }
 
-function isGradientStopArray(raw: unknown): raw is BgValue['stops'] {
+type BgGradient = Extract<BgValue, { type: 'gradient' }>
+
+function isGradientStopArray(raw: unknown): raw is BgGradient['stops'] {
   return (
     Array.isArray(raw) &&
     raw.every(
@@ -284,11 +286,12 @@ function parseBgValue(raw: unknown, fallback: BgValue): BgValue {
     typeof obj.angle === 'number' &&
     isGradientStopArray(obj.stops)
   ) {
+    const stops = obj.stops
     return {
       type: 'gradient',
       css: obj.css,
       angle: obj.angle,
-      stops: obj.stops.map(stop => ({ ...stop })),
+      stops: stops.map(stop => ({ ...stop })),
     }
   }
   return cloneBgValue(fallback)
@@ -338,10 +341,10 @@ function parseShadow(raw: unknown): SceneShadow | null {
   return null
 }
 
-function baseObjectFromUnknown(
+function baseObjectFromUnknown<T extends SceneObjectType>(
   raw: Record<string, unknown>,
-  type: SceneObjectType,
-): SceneObjectBase {
+  type: T,
+): Omit<SceneObjectBase, 'type'> & { type: T } {
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id : crypto.randomUUID(),
     type,
@@ -1055,7 +1058,9 @@ export function sceneObjectToShapeMeta(obj: SceneObject): AvnacShapeMeta | null 
   }
 }
 
-export function objectSupportsOutlineStroke(obj: SceneObject): boolean {
+export function objectSupportsOutlineStroke(
+  obj: SceneObject,
+): obj is Extract<SceneObject, { stroke: BgValue; strokeWidth: number }> {
   return (
     obj.type === 'rect' ||
     obj.type === 'ellipse' ||
@@ -1067,7 +1072,9 @@ export function objectSupportsOutlineStroke(obj: SceneObject): boolean {
   )
 }
 
-export function objectSupportsFill(obj: SceneObject): boolean {
+export function objectSupportsFill(
+  obj: SceneObject,
+): obj is Extract<SceneObject, { fill: BgValue }> {
   return (
     obj.type === 'rect' ||
     obj.type === 'ellipse' ||
