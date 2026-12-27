@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as StudioRouteImport } from './routes/studio'
+import { Route as StartRouteImport } from './routes/start'
 import { Route as SponsorRouteImport } from './routes/sponsor'
 import { Route as RemoveBgRouteImport } from './routes/remove-bg'
 import { Route as FilesRouteImport } from './routes/files'
@@ -21,6 +22,11 @@ import { Route as IndexRouteImport } from './routes/index'
 const StudioRoute = StudioRouteImport.update({
   id: '/studio',
   path: '/studio',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StartRoute = StartRouteImport.update({
+  id: '/start',
+  path: '/start',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SponsorRoute = SponsorRouteImport.update({
@@ -67,6 +73,7 @@ export interface FileRoutesByFullPath {
   '/files': typeof FilesRoute
   '/remove-bg': typeof RemoveBgRoute
   '/sponsor': typeof SponsorRoute
+  '/start': typeof StartRoute
   '/studio': typeof StudioRoute
 }
 export interface FileRoutesByTo {
@@ -77,6 +84,7 @@ export interface FileRoutesByTo {
   '/files': typeof FilesRoute
   '/remove-bg': typeof RemoveBgRoute
   '/sponsor': typeof SponsorRoute
+  '/start': typeof StartRoute
   '/studio': typeof StudioRoute
 }
 export interface FileRoutesById {
@@ -88,6 +96,7 @@ export interface FileRoutesById {
   '/files': typeof FilesRoute
   '/remove-bg': typeof RemoveBgRoute
   '/sponsor': typeof SponsorRoute
+  '/start': typeof StartRoute
   '/studio': typeof StudioRoute
 }
 export interface FileRouteTypes {
@@ -100,6 +109,7 @@ export interface FileRouteTypes {
     | '/files'
     | '/remove-bg'
     | '/sponsor'
+    | '/start'
     | '/studio'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -110,6 +120,7 @@ export interface FileRouteTypes {
     | '/files'
     | '/remove-bg'
     | '/sponsor'
+    | '/start'
     | '/studio'
   id:
     | '__root__'
@@ -120,6 +131,7 @@ export interface FileRouteTypes {
     | '/files'
     | '/remove-bg'
     | '/sponsor'
+    | '/start'
     | '/studio'
   fileRoutesById: FileRoutesById
 }
@@ -131,6 +143,7 @@ export interface RootRouteChildren {
   FilesRoute: typeof FilesRoute
   RemoveBgRoute: typeof RemoveBgRoute
   SponsorRoute: typeof SponsorRoute
+  StartRoute: typeof StartRoute
   StudioRoute: typeof StudioRoute
 }
 
@@ -141,6 +154,13 @@ declare module '@tanstack/react-router' {
       path: '/studio'
       fullPath: '/studio'
       preLoaderRoute: typeof StudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/start': {
+      id: '/start'
+      path: '/start'
+      fullPath: '/start'
+      preLoaderRoute: typeof StartRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sponsor': {
@@ -203,6 +223,7 @@ const rootRouteChildren: RootRouteChildren = {
   FilesRoute: FilesRoute,
   RemoveBgRoute: RemoveBgRoute,
   SponsorRoute: SponsorRoute,
+  StartRoute: StartRoute,
   StudioRoute: StudioRoute,
 }
 export const routeTree = rootRouteImport
