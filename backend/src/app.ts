@@ -12,6 +12,7 @@ import {
   type RateLimitOptions,
   securityHeadersPlugin,
 } from './plugins/security'
+import { commentsRoutes } from './routes/comments'
 import { documentsRoutes } from './routes/documents'
 import { mediaRoutes } from './routes/media'
 import { sponsorRoutes } from './routes/sponsor'
@@ -102,6 +103,7 @@ export function createApp(options: CreateAppOptions = {}) {
         data: session,
       }
     })
+    .use(commentsRoutes)
     .use(documentsRoutes)
     .use(mediaRoutes)
     .use(sponsorRoutes)

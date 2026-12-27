@@ -186,6 +186,47 @@ async function run(): Promise<void> {
     '[PASS] Rate limiter enforces sliding-window limits with Retry-After and skips / & /health',
   )
 
+  // 6. Comments API: SQLi payload in body is safely stored as literal text, CRUD works, invalid UUID returns 400
+  const testDocId = '22222222-2222-4222-8222-222222222222'
+  const badCommentRes = await app.handle(
+    new Request('http://localhost/documents/not-a-uuid/comments'),
+  )
+  assert.equal(badCommentRes.status, 400, 'Invalid document ID on comments should return 400')
+
+  const sqliCommentBody = "Great layout! '; DROP TABLE document_comment; --"
+  const createCommentRes = await app.handle(
+    new Request(`http://localhost/documents/${testDocId}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        authorName: 'Aria',
+        authorRole: 'npc',
+        npcId: 'aria-director',
+        body: sqliCommentBody,
+      }),
+    }),
+  )
+  assert.equal(createCommentRes.status, 201, 'Valid comment creation should return 201')
+  const createdJson = (await createCommentRes.json()) as { data: { id: string; body: string } }
+  assert.equal(createdJson.data.body, sqliCommentBody)
+
+  const patchCommentRes = await app.handle(
+    new Request(`http://localhost/documents/${testDocId}/comments/${createdJson.data.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resolved: true }),
+    }),
+  )
+  assert.equal(patchCommentRes.status, 200, 'Resolving comment should return 200')
+
+  const deleteCommentRes = await app.handle(
+    new Request(`http://localhost/documents/${testDocId}/comments/${createdJson.data.id}`, {
+      method: 'DELETE',
+    }),
+  )
+  assert.equal(deleteCommentRes.status, 200, 'Deleting comment should return 200')
+  console.log('[PASS] Comments API CRUD & SQLi literal-storage checks passed')
+
   console.log('\nAll security & SQLi QA checks passed!')
 }
 

@@ -104,12 +104,30 @@ export const document = pgTable(
   table => [index('document_owner_user_id_idx').on(table.ownerUserId)],
 )
 
+export const documentComment = pgTable(
+  'document_comment',
+  {
+    id: uuid('id').primaryKey(),
+    documentId: uuid('document_id').notNull(),
+    authorName: text('author_name').notNull(),
+    authorRole: text('author_role').notNull(),
+    npcId: text('npc_id'),
+    targetObjectId: text('target_object_id'),
+    targetLabel: text('target_label'),
+    body: text('body').notNull(),
+    resolved: boolean('resolved').default(false).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  table => [index('document_comment_doc_id_idx').on(table.documentId)],
+)
+
 export const schema = {
   user,
   session,
   account,
   verification,
   document,
+  documentComment,
 }
 
 export type AppSchema = typeof schema

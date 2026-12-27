@@ -4,6 +4,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { usePostHog } from 'posthog-js/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import DocumentMigrationDialog from '../components/document-migration-dialog'
+import EditorCommentsDrawer from '../components/editor-comments-drawer'
 import EditorExportMenu from '../components/editor-export-menu'
 import SceneEditor, { type SceneEditorHandle } from '../components/scene-editor'
 import { buttonClassName, iconButtonClassName, Kicker, Surface, Text } from '../components/ui'
@@ -53,6 +54,8 @@ function CreatePage() {
   const [migrationBusy, setMigrationBusy] = useState(false)
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>(() => getCloudSyncStatus())
   const [shareCopied, setShareCopied] = useState(false)
+  const [commentsOpen, setCommentsOpen] = useState(false)
+  const [commentCount, setCommentCount] = useState(0)
   const shareTimerRef = useRef<number | null>(null)
   const search = Route.useSearch()
   const id = search.id
@@ -257,6 +260,22 @@ function CreatePage() {
           </span>
           <button
             type="button"
+            onClick={() => setCommentsOpen(true)}
+            className={buttonClassName({
+              variant: 'secondary',
+              size: 'sm',
+              className: 'h-9 shrink-0 rounded-full px-3.5 text-sm sm:h-10 sm:px-4',
+            })}
+          >
+            <span>NPCs & Comments</span>
+            {commentCount > 0 ? (
+              <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-neutral-950 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">
+                {commentCount}
+              </span>
+            ) : null}
+          </button>
+          <button
+            type="button"
             onClick={handleShare}
             className={buttonClassName({
               variant: 'secondary',
@@ -350,6 +369,12 @@ function CreatePage() {
             }
           })()
         }}
+      />
+      <EditorCommentsDrawer
+        open={commentsOpen}
+        onClose={() => setCommentsOpen(false)}
+        documentId={id}
+        onCountChange={setCommentCount}
       />
     </div>
   )
