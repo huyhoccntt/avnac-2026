@@ -5,6 +5,7 @@ import { createComment, type DocumentComment, fetchComments } from '../../lib/av
 import { idbGetEditorRecord } from '../../lib/avnac-editor-idb'
 import { getTransparentSpriteUrl } from '../../lib/sprite-cutout'
 import ChibiSelectorModal from './chibi-selector-modal'
+import HuyGuideModal from './huy-guide-modal'
 
 type Props = {
   documentId: string
@@ -92,6 +93,8 @@ export default function WorldNpcOverlay({
   const containerRef = useRef<HTMLDivElement>(null)
   const [walkMode, setWalkMode] = useState(false)
   const [selectorOpen, setSelectorOpen] = useState(false)
+  const [huyGuideOpen, setHuyGuideOpen] = useState(false)
+  const [huyGuideTab, setHuyGuideTab] = useState<'talk' | 'guide'>('talk')
   const [selectedChibiId, setSelectedChibiId] = useState<string>(() => {
     try {
       return localStorage.getItem(STORAGE_CHIBI_ID) || 'dusk-bean'
@@ -663,6 +666,71 @@ export default function WorldNpcOverlay({
         ) : null}
       </div>
 
+      {/* Trạm Dừng Chân & NPC Huy(Đẹp Gái) — Takanashi Hoshino */}
+      <div
+        onClick={e => e.stopPropagation()}
+        className="pointer-events-auto absolute left-4 top-16 z-10 flex flex-col items-center sm:left-[12%] sm:top-[18%]"
+      >
+        <div className="mb-1.5 flex items-center gap-1.5 rounded-xl border border-indigo-200/80 bg-white/95 px-2.5 py-1 text-[10.5px] font-semibold text-indigo-950 shadow-sm backdrop-blur">
+          <span className="h-2 w-2 rounded-full bg-pink-500" />
+          <span>TRẠM DỪNG CHÂN · 4000×4000</span>
+        </div>
+
+        <div className="relative mb-1.5 max-w-[205px] rounded-2xl border border-pink-200 bg-white/95 px-3 py-1.5 text-center text-[11px] font-medium text-neutral-800 shadow-[0_8px_24px_rgba(15,23,42,0.1)] backdrop-blur">
+          <p className="line-clamp-2">“nạp víp để mở tất cả các chức năng”</p>
+          <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-pink-200 bg-white/95" />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setHuyGuideTab('talk')
+            setHuyGuideOpen(true)
+          }}
+          title="Nhấn để nói chuyện & xem hướng dẫn từ Huy(Đẹp Gái)"
+          className="group flex flex-col items-center focus:outline-none"
+        >
+          <span className="mb-0.5 rounded-full bg-gradient-to-r from-pink-500 to-indigo-600 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-sm">
+            Huy(Đẹp Gái)
+          </span>
+          <div className="relative h-18 w-18 animate-chibi-idle-daydream transition-transform group-hover:scale-110">
+            <TransparentChibiImg
+              src={`${
+                typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
+                  ? import.meta.env.BASE_URL
+                  : '/'
+              }npcs/npc-huy-hoshino.jpg`}
+              alt="Huy(Đẹp Gái)"
+              className="h-full w-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.16)]"
+            />
+            <span className="mx-auto -mt-1.5 block h-2 w-10 rounded-full bg-black/15 blur-[2px]" />
+          </div>
+        </button>
+
+        <div className="mt-1 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              setHuyGuideTab('talk')
+              setHuyGuideOpen(true)
+            }}
+            className="rounded-full border border-pink-200 bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold text-pink-700 shadow-xs hover:bg-pink-50"
+          >
+            💬 Nói chuyện
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setHuyGuideTab('guide')
+              setHuyGuideOpen(true)
+            }}
+            className="rounded-full bg-neutral-900 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-xs hover:bg-neutral-800"
+          >
+            📖 Hướng dẫn
+          </button>
+        </div>
+      </div>
+
       {/* Character Selector Modal */}
       <ChibiSelectorModal
         open={selectorOpen}
@@ -670,6 +738,13 @@ export default function WorldNpcOverlay({
         playerName={playerName}
         onClose={() => setSelectorOpen(false)}
         onSelect={handleSelectChibi}
+      />
+
+      {/* Huy(Đẹp Gái) Guide & Talk Modal */}
+      <HuyGuideModal
+        open={huyGuideOpen}
+        initialTab={huyGuideTab}
+        onClose={() => setHuyGuideOpen(false)}
       />
     </div>
   )

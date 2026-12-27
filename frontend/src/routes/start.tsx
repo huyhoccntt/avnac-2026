@@ -14,6 +14,7 @@ import {
   idbListDocuments,
   idbPutDocument,
 } from '../lib/avnac-editor-idb'
+import { createEmptyAvnacDocument } from '../lib/avnac-scene'
 import { getTransparentSpriteUrl } from '../lib/sprite-cutout'
 
 export const Route = createFileRoute('/start')({
@@ -88,6 +89,13 @@ function StartPage() {
     void navigate({ to: '/create', search: { id } })
   }
 
+  const startWorld4000 = async () => {
+    const id = crypto.randomUUID()
+    const doc = createEmptyAvnacDocument(4000, 4000)
+    await idbPutDocument(id, doc, { name: 'Thế giới 4000×4000 · Trạm dừng chân' })
+    void navigate({ to: '/create', search: { id } })
+  }
+
   return (
     <main className="hero-page relative min-h-[100dvh] overflow-x-hidden px-5 py-6 sm:px-10 sm:py-8">
       <div className="hero-bg-orb hero-bg-orb-a" aria-hidden="true" />
@@ -125,10 +133,17 @@ function StartPage() {
                 Xin chào {playerName}, sẵn sàng sáng tạo hôm nay chưa?
               </h1>
               <p className="mt-2.5 text-sm leading-relaxed text-neutral-600 sm:text-base">
-                Chọn nhanh một mẫu xu hướng 2026, mở lại bản thiết kế gần đây, hoặc vào bảng vẽ cùng
-                nhân vật Chibi của bạn.
+                Chọn nhanh một mẫu xu hướng 2026, mở lại bản thiết kế gần đây, hoặc vào thế giới
+                4000×4000 có Trạm dừng chân &amp; NPC Huy(Đẹp Gái).
               </p>
               <div className="mt-6 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void startWorld4000()}
+                  className="inline-flex h-11 items-center rounded-full bg-gradient-to-r from-indigo-600 to-pink-600 px-6 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90"
+                >
+                  🗺️ Thế giới 4000×4000 (Trạm dừng chân)
+                </button>
                 <button
                   type="button"
                   onClick={() => setNewCanvasOpen(true)}
