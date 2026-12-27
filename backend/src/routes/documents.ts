@@ -6,6 +6,34 @@ import { document } from '../db/schema'
 import { documentPayloadSchema } from '../lib/editor-schema'
 import { HttpError } from '../lib/http'
 
+const DOCUMENT_ID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const MAX_DOCUMENT_PAYLOAD_BYTES = 2 * 1024 * 1024
+
+function assertValidDocumentId(id: string): string {
+  if (!DOCUMENT_ID_REGEX.test(id)) {
+    throw new HttpError(400, 'Invalid document ID format')
+  }
+  return id
+}
+
+function assertPayloadWithinLimit(request: Request, body: unknown): void {
+  const contentLengthHeader = request.headers.get('content-length')
+  if (contentLengthHeader) {
+    const contentLength = Number(contentLengthHeader)
+    if (Number.isFinite(contentLength) && contentLength > MAX_DOCUMENT_PAYLOAD_BYTES) {
+      throw new HttpError(413, 'Document payload exceeds 2 MB limit')
+    }
+  }
+
+  if (body !== undefined) {
+    const serializedBytes = Buffer.byteLength(JSON.stringify(body), 'utf8')
+    if (serializedBytes > MAX_DOCUMENT_PAYLOAD_BYTES) {
+      throw new HttpError(413, 'Document payload exceeds 2 MB limit')
+    }
+  }
+}
+
 export const documentsRoutes = new Elysia({ prefix: '/documents' })
   .get('/', async ({ request, set }) => {
     const authSession = await auth.api.getSession({
@@ -30,8 +58,9 @@ export const documentsRoutes = new Elysia({ prefix: '/documents' })
     return { data: rows }
   })
   .get('/:id', async ({ params, set }) => {
+    const id = assertValidDocumentId(params.id)
     const row = await db.query.document.findFirst({
-      where: eq(document.id, params.id),
+      where: eq(document.id, id),
     })
 
     if (!row) {
@@ -42,7 +71,7 @@ export const documentsRoutes = new Elysia({ prefix: '/documents' })
     return {
       data: {
         id: row.id,
-        ownerUserId: row.ownerUserId,
+        isOwned: Boolean(row.ownerUserId),
         document: row.document,
         vectorBoards: row.vectorBoards,
         vectorBoardDocs: row.vectorBoardDocs,
@@ -52,13 +81,16 @@ export const documentsRoutes = new Elysia({ prefix: '/documents' })
     }
   })
   .put('/:id', async ({ request, body, params, set }) => {
+    const id = assertValidDocumentId(params.id)
+    assertPayloadWithinLimit(request, body)
+
     const authSession = await auth.api.getSession({
       headers: request.headers,
     })
 
     const payload = documentPayloadSchema.parse(body)
     const existing = await db.query.document.findFirst({
-      where: eq(document.id, params.id),
+      where: eq(document.id, id),
     })
 
     if (existing?.ownerUserId && existing.ownerUserId !== authSession?.user.id) {
@@ -72,7 +104,7 @@ export const documentsRoutes = new Elysia({ prefix: '/documents' })
       const [created] = await db
         .insert(document)
         .values({
-          id: params.id,
+          id,
           ownerUserId: nextOwnerUserId,
           document: payload.document,
           vectorBoards: payload.vectorBoards,
@@ -95,13 +127,14 @@ export const documentsRoutes = new Elysia({ prefix: '/documents' })
         vectorBoardDocs: payload.vectorBoardDocs,
         updatedAt: now,
       })
-      .where(eq(document.id, params.id))
+      .where(eq(document.id, id))
       .returning()
 
     set.status = 200
     return { data: updated }
   })
   .post('/:id/claim', async ({ request, params, set }) => {
+    const id = assertValidDocumentId(params.id)
     const authSession = await auth.api.getSession({
       headers: request.headers,
     })
@@ -111,7 +144,7 @@ export const documentsRoutes = new Elysia({ prefix: '/documents' })
     }
 
     const row = await db.query.document.findFirst({
-      where: eq(document.id, params.id),
+      where: eq(document.id, id),
     })
 
     if (!row) {
@@ -130,7 +163,7 @@ export const documentsRoutes = new Elysia({ prefix: '/documents' })
       })
       .where(
         and(
-          eq(document.id, params.id),
+          eq(document.id, id),
           row.ownerUserId
             ? eq(document.ownerUserId, row.ownerUserId)
             : isNull(document.ownerUserId),

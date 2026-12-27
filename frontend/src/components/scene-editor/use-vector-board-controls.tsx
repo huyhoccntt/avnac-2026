@@ -90,7 +90,7 @@ export function useVectorBoardControls({
     setBoards(nextBoards)
     setBoardDocs(persistId ? mergeVectorBoardDocsForMeta(nextBoards, docs) : docs)
     setVectorWorkspaceId(null)
-  }, [persistId])
+  }, [persistId, ready])
 
   useEffect(() => {
     if (!persistId || !ready) return

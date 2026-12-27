@@ -1,5 +1,6 @@
-import { type Dispatch, type MutableRefObject, type SetStateAction, useEffect } from 'react'
-import { idbGetDocument, idbPutDocument } from '../../lib/avnac-editor-idb'
+import { type Dispatch, type MutableRefObject, type SetStateAction, useEffect, useRef } from 'react'
+import { fetchCloudDocument, saveCloudDocument } from '../../lib/avnac-cloud-sync'
+import { idbGetEditorRecord, idbPutDocument } from '../../lib/avnac-editor-idb'
 import {
   AVNAC_STORAGE_KEY,
   type AvnacDocument,
@@ -7,6 +8,12 @@ import {
   createEmptyAvnacDocument,
   parseAvnacDocument,
 } from '../../lib/avnac-scene'
+import {
+  loadVectorBoardDocs,
+  loadVectorBoards,
+  saveVectorBoardDocs,
+  saveVectorBoards,
+} from '../../lib/avnac-vector-boards-storage'
 import { clampDimension } from '../../scene-engine/primitives'
 
 type UseSceneDocumentLifecycleArgs = {
@@ -56,14 +63,29 @@ export function useSceneDocumentLifecycle({
   setZoomPercent,
   zoomUserAdjustedRef,
 }: UseSceneDocumentLifecycleArgs) {
+  const cloudSaveTimerRef = useRef<number | null>(null)
+
   useEffect(() => {
     let cancelled = false
     setReady(false)
     ;(async () => {
       let nextDoc: AvnacDocument | null = null
       if (persistId) {
-        const raw = await idbGetDocument(persistId)
-        nextDoc = raw ? parseAvnacDocument(raw) : null
+        const record = await idbGetEditorRecord(persistId)
+        nextDoc = record ? parseAvnacDocument(record.document) : null
+        if (!nextDoc) {
+          const cloud = await fetchCloudDocument(persistId)
+          if (cloud && !cancelled) {
+            nextDoc = cloud.document
+            saveVectorBoards(persistId, cloud.vectorBoards)
+            saveVectorBoardDocs(persistId, cloud.vectorBoardDocs)
+            void idbPutDocument(persistId, nextDoc, {
+              name: persistDisplayNameRef.current,
+            }).catch(error => {
+              console.error('[avnac] cloud hydration idb write failed', error)
+            })
+          }
+        }
       } else {
         try {
           const raw = localStorage.getItem(AVNAC_STORAGE_KEY)
@@ -98,6 +120,7 @@ export function useSceneDocumentLifecycle({
     historyRef,
     initialArtboardHeight,
     initialArtboardWidth,
+    persistDisplayNameRef,
     persistId,
     setDoc,
     setReady,
@@ -138,14 +161,29 @@ export function useSceneDocumentLifecycle({
         localStorage.setItem(AVNAC_STORAGE_KEY, JSON.stringify(snapshot))
         return
       }
-      void idbPutDocument(persistIdRef.current, snapshot, {
+      const id = persistIdRef.current
+      void idbPutDocument(id, snapshot, {
         name: persistDisplayNameRef.current,
       }).catch(error => {
         console.error('[avnac] autosave failed', error)
       })
+      if (cloudSaveTimerRef.current) window.clearTimeout(cloudSaveTimerRef.current)
+      cloudSaveTimerRef.current = window.setTimeout(() => {
+        void saveCloudDocument(id, {
+          document: snapshot,
+          vectorBoards: loadVectorBoards(id),
+          vectorBoardDocs: loadVectorBoardDocs(id),
+        })
+      }, 1500)
     }, 240)
     return () => {
       if (autosaveTimerRef.current) window.clearTimeout(autosaveTimerRef.current)
     }
   }, [autosaveTimerRef, doc, persistDisplayNameRef, persistIdRef, ready])
+
+  useEffect(() => {
+    return () => {
+      if (cloudSaveTimerRef.current) window.clearTimeout(cloudSaveTimerRef.current)
+    }
+  }, [])
 }

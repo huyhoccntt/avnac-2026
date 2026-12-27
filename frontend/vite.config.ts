@@ -75,6 +75,18 @@ const config = defineConfig(({ mode }) => {
           changeOrigin: true,
           rewrite: (path: string) => path.replace(/^\/api/, ''),
         },
+        '/documents': {
+          target: 'http://localhost:3001',
+          changeOrigin: true,
+        },
+        '/health': {
+          target: 'http://localhost:3001',
+          changeOrigin: true,
+        },
+        '/auth': {
+          target: 'http://localhost:3001',
+          changeOrigin: true,
+        },
       },
     },
   }
