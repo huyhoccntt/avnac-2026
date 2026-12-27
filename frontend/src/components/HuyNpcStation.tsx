@@ -42,6 +42,18 @@ export const HuyNpcStation: React.FC = React.memo(() => {
     };
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open]);
+
   const footY = WORLD_CENTER_Y + 85;
   const depthZ = computeDepthZIndex(footY);
 
@@ -49,6 +61,7 @@ export const HuyNpcStation: React.FC = React.memo(() => {
     <>
       <div
         data-testid="npc-huy-hoshino"
+        data-board-interactive="true"
         className="absolute pointer-events-auto select-none flex flex-col items-center"
         style={{
           left: WORLD_CENTER_X - 245,
@@ -117,11 +130,20 @@ export const HuyNpcStation: React.FC = React.memo(() => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            data-board-interactive="true"
             className="fixed inset-0 z-[12000] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
-            onClick={() => setOpen(false)}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              if (e.target === e.currentTarget) setOpen(false);
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (e.target === e.currentTarget) setOpen(false);
+            }}
           >
             <div
               className="w-full max-w-xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between bg-gradient-to-r from-slate-900 via-indigo-900 to-slate-900 px-5 py-4 text-white">
@@ -143,8 +165,16 @@ export const HuyNpcStation: React.FC = React.memo(() => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setOpen(false)}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-sm text-white hover:bg-white/25 cursor-pointer"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    setOpen(false);
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpen(false);
+                  }}
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/30 bg-white/15 text-base font-bold text-white hover:bg-white/30 cursor-pointer"
                   aria-label="Đóng"
                 >
                   ✕
