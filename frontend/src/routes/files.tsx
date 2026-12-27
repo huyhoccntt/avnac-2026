@@ -3,6 +3,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { createFileRoute } from '@tanstack/react-router'
 import { usePostHog } from 'posthog-js/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import AccountStudioControls from '../components/account-studio-controls'
 import DeleteConfirmDialog from '../components/delete-confirm-dialog'
 import DocumentMigrationDialog from '../components/document-migration-dialog'
 import FileGridCard from '../components/file-grid-card'
@@ -357,7 +358,8 @@ function FilesPage() {
 
       <div className="relative z-[1] flex flex-1 flex-col">
         <div className="pointer-events-none fixed inset-x-0 top-0 z-[200] pt-4 sm:pt-5">
-          <div className="mx-auto flex w-full max-w-6xl justify-end px-5 sm:px-8 pointer-events-auto">
+          <div className="pointer-events-auto mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-5 sm:px-8">
+            <AccountStudioControls />
             <div ref={actionsRef} className="relative flex shrink-0">
               <button
                 type="button"

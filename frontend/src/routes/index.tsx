@@ -25,6 +25,7 @@ import {
   useState,
 } from "react";
 import doodleSvgRaw from "../assets/doodle.svg?raw";
+import AccountStudioControls from "../components/account-studio-controls";
 import NewCanvasDialog from "../components/new-canvas-dialog";
 import { idbListDocuments } from "../lib/avnac-editor-idb";
 
@@ -411,6 +412,9 @@ function Landing() {
   return (
     <main className="landing-page">
       <section className="hero-page relative flex min-h-[100dvh] flex-col justify-center overflow-hidden px-5 py-16 sm:px-10 sm:py-20 lg:px-16 lg:py-24">
+        <div className="pointer-events-auto absolute right-5 top-4 z-30 sm:right-10 sm:top-6">
+          <AccountStudioControls />
+        </div>
         <div className="hero-bg-orb hero-bg-orb-a" aria-hidden="true" />
         <div className="hero-bg-orb hero-bg-orb-b" aria-hidden="true" />
         <div className="hero-grid" aria-hidden="true" />
