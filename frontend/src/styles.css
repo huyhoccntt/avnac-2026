@@ -1740,17 +1740,32 @@
 @keyframes chibi-walk-waddle {
   0%,
   100% {
-    transform: translateY(0px) rotate(0deg) scale(1);
+    transform: translateY(0px) rotate(0deg) scaleX(1.03) scaleY(0.96);
   }
   25% {
-    transform: translateY(-2.5px) rotate(-3deg) scale(1.01, 0.99);
+    transform: translateY(-4.5px) rotate(-2.8deg) scaleX(0.98) scaleY(1.03);
   }
   50% {
-    transform: translateY(0px) rotate(0deg) scale(1);
+    transform: translateY(0px) rotate(0deg) scaleX(1.03) scaleY(0.96);
   }
   75% {
-    transform: translateY(-2.5px) rotate(3deg) scale(1.01, 0.99);
+    transform: translateY(-4.5px) rotate(2.8deg) scaleX(0.98) scaleY(1.03);
   }
+}
+
+@keyframes chibi-bubble-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+.animate-chibi-bubble {
+  animation: chibi-bubble-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes chibi-breathe {

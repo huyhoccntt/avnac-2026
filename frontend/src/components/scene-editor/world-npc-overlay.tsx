@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { PLAYABLE_CHIBIS, type PlayableChibi } from '../../data/playable-chibis'
+import { getAllPlayableChibis, type PlayableChibi } from '../../data/playable-chibis'
 import { generateNpcCritique, STUDIO_NPCS, type StudioNpc } from '../../data/studio-npcs'
 import { createComment, type DocumentComment, fetchComments } from '../../lib/avnac-comments'
 import { idbGetEditorRecord } from '../../lib/avnac-editor-idb'
@@ -140,8 +140,8 @@ export default function WorldNpcOverlay({
   const [busyNpcId, setBusyNpcId] = useState<string | null>(null)
   const pressedKeysRef = useRef<Set<string>>(new Set())
 
-  const activeChibi =
-    PLAYABLE_CHIBIS.find(c => c.id === selectedChibiId) ?? PLAYABLE_CHIBIS[0]
+  const allChibis = getAllPlayableChibis()
+  const activeChibi = allChibis.find(c => c.id === selectedChibiId) ?? allChibis[0]
 
   const refreshComments = useCallback(async () => {
     if (!documentId) return
@@ -507,7 +507,7 @@ export default function WorldNpcOverlay({
               <TransparentChibiImg
                 src={activeChibi.src}
                 alt={playerName}
-                className={`h-full w-full object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.18)] ${
+                className={`h-full w-full object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.18)] transition-transform duration-150 ease-out ${
                   player.facing === 'left' ? '-scale-x-100' : ''
                 }`}
               />

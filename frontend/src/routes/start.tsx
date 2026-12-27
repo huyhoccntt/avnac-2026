@@ -2,7 +2,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import AccountStudioControls from '../components/account-studio-controls'
 import NewCanvasDialog from '../components/new-canvas-dialog'
-import { PLAYABLE_CHIBIS } from '../data/playable-chibis'
+import { getAllPlayableChibis } from '../data/playable-chibis'
 import { TRENDING_TEMPLATES, type TrendingTemplate } from '../data/trending-templates'
 import {
   STORAGE_CHIBI_ID,
@@ -80,7 +80,8 @@ function StartPage() {
     }
   }, [])
 
-  const activeChibi = PLAYABLE_CHIBIS.find(c => c.id === chibiId) ?? PLAYABLE_CHIBIS[0]
+  const allChibis = getAllPlayableChibis()
+  const activeChibi = allChibis.find(c => c.id === chibiId) ?? allChibis[0]
 
   const startFromTemplate = async (template: TrendingTemplate) => {
     const id = crypto.randomUUID()

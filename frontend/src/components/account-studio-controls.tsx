@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PLAYABLE_CHIBIS, type PlayableChibi } from '../data/playable-chibis'
+import { getAllPlayableChibis, type PlayableChibi } from '../data/playable-chibis'
 import {
   type AvnacUser,
   getAuthUser,
@@ -32,6 +32,7 @@ export default function AccountStudioControls() {
   const [authOpen, setAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login')
   const [chibiOpen, setChibiOpen] = useState(false)
+  const [chibiTab, setChibiTab] = useState<'select' | 'create'>('select')
   const [chibiId, setChibiId] = useState<string>(() => {
     try {
       return localStorage.getItem(STORAGE_CHIBI_ID) || 'dusk-bean'
@@ -57,7 +58,8 @@ export default function AccountStudioControls() {
     })
   }, [])
 
-  const activeChibi = PLAYABLE_CHIBIS.find(c => c.id === chibiId) ?? PLAYABLE_CHIBIS[0]
+  const allChibis = getAllPlayableChibis()
+  const activeChibi = allChibis.find(c => c.id === chibiId) ?? allChibis[0]
 
   const handleSelectChibi = (chibi: PlayableChibi, nextName: string) => {
     setChibiId(chibi.id)
@@ -75,13 +77,28 @@ export default function AccountStudioControls() {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => setChibiOpen(true)}
+          onClick={() => {
+            setChibiTab('select')
+            setChibiOpen(true)
+          }}
           className="inline-flex h-9 items-center gap-1.5 rounded-full border border-black/10 bg-white/90 px-3 text-xs font-semibold text-neutral-800 shadow-xs backdrop-blur transition-colors hover:bg-white"
           title="Cài đặt nhân vật & đặt tên"
         >
           {activeChibi ? <MiniCutout src={activeChibi.src} alt={activeChibi.name} /> : null}
           <span className="max-w-[90px] truncate">{playerName}</span>
           <span className="text-[10px] text-neutral-400">⚙</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setChibiTab('create')
+            setChibiOpen(true)
+          }}
+          className="inline-flex h-9 items-center gap-1 rounded-full border border-pink-200 bg-pink-50/90 px-3 text-xs font-semibold text-pink-700 shadow-xs backdrop-blur transition-colors hover:bg-pink-100"
+          title="Tạo nhân vật Chibi mới của riêng bạn"
+        >
+          <span>✨ Tạo nhân vật</span>
         </button>
 
         {user ? (
@@ -128,6 +145,7 @@ export default function AccountStudioControls() {
 
       <ChibiSelectorModal
         open={chibiOpen}
+        initialTab={chibiTab}
         selectedId={chibiId}
         playerName={playerName}
         onClose={() => setChibiOpen(false)}

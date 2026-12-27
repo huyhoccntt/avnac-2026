@@ -7,7 +7,10 @@ export type PlayableChibi = {
   title: string
   accentColor: string
   src: string
+  isCustom?: boolean
 }
+
+export const CUSTOM_CHIBIS_STORAGE_KEY = 'avnac-custom-chibis'
 
 export const PLAYABLE_CHIBIS: PlayableChibi[] = [
   {
@@ -39,6 +42,13 @@ export const PLAYABLE_CHIBIS: PlayableChibi[] = [
     src: `${BASE_URL}npcs/npc-yuna.jpg`,
   },
   {
+    id: 'huy-hoshino',
+    name: 'Hoshino Chibi',
+    title: 'Takanashi Hoshino Style',
+    accentColor: '#ec4899',
+    src: `${BASE_URL}npcs/npc-huy-hoshino.jpg`,
+  },
+  {
     id: 'chibi-aria',
     name: 'Aria',
     title: 'Creative Director',
@@ -49,7 +59,7 @@ export const PLAYABLE_CHIBIS: PlayableChibi[] = [
     id: 'chibi-kaito',
     name: 'Kaito',
     title: 'Neon Typographer',
-    accentColor: '#ec4899',
+    accentColor: '#8b5cf6',
     src: `${BASE_URL}npcs/chibi-kaito.jpg`,
   },
   {
@@ -67,3 +77,47 @@ export const PLAYABLE_CHIBIS: PlayableChibi[] = [
     src: `${BASE_URL}npcs/chibi-yuna.jpg`,
   },
 ]
+
+export function getCustomChibis(): PlayableChibi[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_CHIBIS_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (item): item is PlayableChibi =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as PlayableChibi).id === 'string' &&
+        typeof (item as PlayableChibi).name === 'string' &&
+        typeof (item as PlayableChibi).src === 'string',
+    )
+  } catch {
+    return []
+  }
+}
+
+export function getAllPlayableChibis(): PlayableChibi[] {
+  return [...getCustomChibis(), ...PLAYABLE_CHIBIS]
+}
+
+export function saveCustomChibi(chibi: PlayableChibi): PlayableChibi[] {
+  const existing = getCustomChibis().filter(c => c.id !== chibi.id)
+  const next = [{ ...chibi, isCustom: true }, ...existing]
+  try {
+    localStorage.setItem(CUSTOM_CHIBIS_STORAGE_KEY, JSON.stringify(next))
+  } catch {
+    /* ignore storage quota errors */
+  }
+  return next
+}
+
+export function deleteCustomChibi(id: string): PlayableChibi[] {
+  const next = getCustomChibis().filter(c => c.id !== id)
+  try {
+    localStorage.setItem(CUSTOM_CHIBIS_STORAGE_KEY, JSON.stringify(next))
+  } catch {
+    /* ignore */
+  }
+  return next
+}
