@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { PLAYABLE_CHIBIS, type PlayableChibi } from '../../data/playable-chibis'
 import { getTransparentSpriteUrl } from '../../lib/sprite-cutout'
 
@@ -42,13 +43,13 @@ export default function ChibiSelectorModal({
     setDraftName(playerName)
   }, [open, selectedId, playerName])
 
-  if (!open) return null
+  if (!open || typeof document === 'undefined') return null
 
   const activeChibi = PLAYABLE_CHIBIS.find(c => c.id === draftId) ?? PLAYABLE_CHIBIS[0]
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -173,6 +174,7 @@ export default function ChibiSelectorModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
