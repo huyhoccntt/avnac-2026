@@ -481,7 +481,7 @@ const SceneEditor = forwardRef<SceneEditorHandle, SceneEditorProps>(function Sce
   const [ready, setReady] = useState(false)
   const [deletingPageIds, setDeletingPageIds] = useState<string[]>([])
   const [pendingPageScrollId, setPendingPageScrollId] = useState<string | null>(null)
-  const [zoomPercent, setZoomPercent] = useState<number | null>(null)
+  const [zoomPercent, setZoomPercent] = useState<number | null>(100)
   const [editorSidebarPanel, setEditorSidebarPanel] = useState<EditorSidebarPanelId | null>(null)
   const [bgPopoverOpen, setBgPopoverOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -588,9 +588,11 @@ const SceneEditor = forwardRef<SceneEditorHandle, SceneEditorProps>(function Sce
   }, [artboardH, artboardW])
 
   useLayoutEffect(() => {
-    if (zoomPercent === null || zoomUserAdjustedRef.current) return
-    fitZoom()
-  }, [artboardW, artboardH, fitZoom, zoomPercent])
+    if (zoomPercent === null) {
+      zoomPercentRef.current = 100
+      setZoomPercent(100)
+    }
+  }, [zoomPercent])
 
   useSceneDocumentLifecycle({
     applyingHistoryRef,
@@ -1536,9 +1538,8 @@ const SceneEditor = forwardRef<SceneEditorHandle, SceneEditorProps>(function Sce
         ...prev,
         artboard: { width, height },
       }))
-      if (!zoomUserAdjustedRef.current) window.setTimeout(() => fitZoom(), 0)
     },
-    [fitZoom],
+    [],
   )
 
   const openImageCropModal = useCallback(() => {

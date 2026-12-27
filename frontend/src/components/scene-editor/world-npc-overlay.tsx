@@ -31,10 +31,10 @@ const STORAGE_CHIBI_ID = 'avnac-player-chibi-id'
 const STORAGE_PLAYER_NAME = 'avnac-player-name'
 
 const INITIAL_NPC_POSITIONS: Record<string, { x: number; y: number }> = {
-  'aria-director': { x: 17, y: 72 },
-  'kaito-noir': { x: 29, y: 79 },
-  'mika-craft': { x: 71, y: 77 },
-  'yuna-y2k': { x: 83, y: 70 },
+  'aria-director': { x: 32, y: 66 },
+  'kaito-noir': { x: 40, y: 73 },
+  'mika-craft': { x: 60, y: 73 },
+  'yuna-y2k': { x: 68, y: 66 },
 }
 
 const IDLE_VARIANTS: IdleVariant[] = ['breathe', 'inspect', 'daydream', 'nod']
@@ -112,7 +112,7 @@ export default function WorldNpcOverlay({
   const [walkTarget, setWalkTarget] = useState<{ x: number; y: number } | null>(null)
   const [player, setPlayer] = useState<ActorPos>({
     x: 50,
-    y: 77,
+    y: 68,
     facing: 'right',
     bubble: 'Dùng WASD / mũi tên hoặc bật Đi bộ để di chuyển!',
     walking: false,
@@ -666,68 +666,126 @@ export default function WorldNpcOverlay({
         ) : null}
       </div>
 
-      {/* Trạm Dừng Chân & NPC Huy(Đẹp Gái) — Takanashi Hoshino */}
+      {/* Trạm Dừng Chân Ga Tàu Hỏa & NPC Huy(Đẹp Gái) — Takanashi Hoshino */}
       <div
         onClick={e => e.stopPropagation()}
-        className="pointer-events-auto absolute left-4 top-16 z-10 flex flex-col items-center sm:left-[12%] sm:top-[18%]"
+        className="pointer-events-auto absolute left-1/2 top-[15%] z-10 flex -translate-x-1/2 flex-col items-center"
       >
-        <div className="mb-1.5 flex items-center gap-1.5 rounded-xl border border-indigo-200/80 bg-white/95 px-2.5 py-1 text-[10.5px] font-semibold text-indigo-950 shadow-sm backdrop-blur">
-          <span className="h-2 w-2 rounded-full bg-pink-500" />
-          <span>TRẠM DỪNG CHÂN · 4000×4000</span>
-        </div>
-
-        <div className="relative mb-1.5 max-w-[205px] rounded-2xl border border-pink-200 bg-white/95 px-3 py-1.5 text-center text-[11px] font-medium text-neutral-800 shadow-[0_8px_24px_rgba(15,23,42,0.1)] backdrop-blur">
-          <p className="line-clamp-2">“nạp víp để mở tất cả các chức năng”</p>
-          <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-pink-200 bg-white/95" />
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setHuyGuideTab('talk')
-            setHuyGuideOpen(true)
-          }}
-          title="Nhấn để nói chuyện & xem hướng dẫn từ Huy(Đẹp Gái)"
-          className="group flex flex-col items-center focus:outline-none"
+        {/* Floating Sparkle Effects */}
+        <span className="animate-station-sparkle pointer-events-none absolute -left-8 top-4 text-sm text-pink-400">
+          ✦
+        </span>
+        <span
+          className="animate-station-sparkle pointer-events-none absolute -right-8 top-8 text-xs text-indigo-400"
+          style={{ animationDelay: '0.9s' }}
         >
-          <span className="mb-0.5 rounded-full bg-gradient-to-r from-pink-500 to-indigo-600 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-sm">
-            Huy(Đẹp Gái)
-          </span>
-          <div className="relative h-18 w-18 animate-chibi-idle-daydream transition-transform group-hover:scale-110">
-            <TransparentChibiImg
-              src={`${
-                typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
-                  ? import.meta.env.BASE_URL
-                  : '/'
-              }npcs/npc-huy-hoshino.jpg`}
-              alt="Huy(Đẹp Gái)"
-              className="h-full w-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.16)]"
-            />
-            <span className="mx-auto -mt-1.5 block h-2 w-10 rounded-full bg-black/15 blur-[2px]" />
-          </div>
-        </button>
+          ✧
+        </span>
+        <span
+          className="animate-station-sparkle pointer-events-none absolute -left-5 bottom-16 text-xs text-amber-400"
+          style={{ animationDelay: '1.5s' }}
+        >
+          ✨
+        </span>
 
-        <div className="mt-1 flex items-center gap-1">
+        {/* Train Station Canopy & Signboard */}
+        <div className="relative flex flex-col items-center rounded-3xl border border-indigo-200/80 bg-white/92 px-5 pt-3 pb-3 shadow-[0_18px_48px_rgba(79,70,229,0.14)] backdrop-blur-md">
+          {/* Striped Awning Roof */}
+          <div className="absolute -top-2.5 left-3 right-3 h-3 rounded-t-2xl bg-[repeating-linear-gradient(90deg,#6366f1_0_14px,#ec4899_14px_28px)] opacity-90 shadow-xs" />
+
+          {/* Station Signboard */}
+          <div className="mt-1 flex items-center gap-2 rounded-full border border-indigo-100 bg-gradient-to-r from-indigo-50 via-white to-pink-50 px-3.5 py-1 text-[11px] font-bold tracking-wide text-indigo-950 shadow-xs">
+            <span className="animate-station-signal h-2.5 w-2.5 rounded-full bg-pink-500" />
+            <span>🚆 GA AVNAC · TRẠM DỪNG CHÂN 4000×4000</span>
+            <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700">
+              LIVE
+            </span>
+          </div>
+
+          {/* Animated Train & Railway Track */}
+          <div className="relative mt-2.5 flex w-[250px] flex-col items-center overflow-hidden rounded-xl border border-slate-200/80 bg-gradient-to-b from-sky-50/90 to-indigo-50/70 px-3 pt-2.5 pb-1.5">
+            {/* Rising Steam Puffs */}
+            <div className="pointer-events-none absolute left-10 top-1 flex gap-1.5">
+              <span className="animate-station-steam h-2 w-2 rounded-full bg-white/90 shadow-xs" />
+              <span
+                className="animate-station-steam h-2.5 w-2.5 rounded-full bg-pink-100/80"
+                style={{ animationDelay: '0.7s' }}
+              />
+            </div>
+
+            {/* Gliding Train */}
+            <div className="animate-train-glide flex items-center gap-1 text-[15px] leading-none drop-shadow-xs">
+              <span>🚂</span>
+              <span className="rounded-md bg-indigo-600 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-xs">
+                AVNAC EXPRESS
+              </span>
+              <span>🚃</span>
+              <span>🚃</span>
+            </div>
+
+            {/* Railway Track */}
+            <div className="mt-1.5 h-1.5 w-full rounded-full bg-[repeating-linear-gradient(90deg,#64748b_0_6px,transparent_6px_12px)] opacity-75" />
+          </div>
+
+          {/* Speech Bubble */}
+          <div className="relative mt-2.5 mb-1.5 max-w-[220px] rounded-2xl border border-pink-200 bg-white px-3 py-1.5 text-center text-[11px] font-medium text-neutral-800 shadow-[0_8px_24px_rgba(15,23,42,0.08)]">
+            <p className="line-clamp-2">“nạp víp để mở tất cả các chức năng”</p>
+            <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-pink-200 bg-white" />
+          </div>
+
+          {/* NPC Huy(Đẹp Gái) on Platform */}
           <button
             type="button"
             onClick={() => {
               setHuyGuideTab('talk')
               setHuyGuideOpen(true)
             }}
-            className="rounded-full border border-pink-200 bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold text-pink-700 shadow-xs hover:bg-pink-50"
+            title="Nhấn để nói chuyện & xem hướng dẫn từ Huy(Đẹp Gái)"
+            className="group flex flex-col items-center focus:outline-none"
           >
-            💬 Nói chuyện
+            <span className="mb-0.5 rounded-full bg-gradient-to-r from-pink-500 to-indigo-600 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-sm">
+              Huy(Đẹp Gái)
+            </span>
+            <div className="relative h-18 w-18 animate-chibi-idle-daydream transition-transform group-hover:scale-110">
+              <TransparentChibiImg
+                src={`${
+                  typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
+                    ? import.meta.env.BASE_URL
+                    : '/'
+                }npcs/npc-huy-hoshino.jpg`}
+                alt="Huy(Đẹp Gái)"
+                className="h-full w-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.16)]"
+              />
+              <span className="mx-auto -mt-1.5 block h-2 w-10 rounded-full bg-black/15 blur-[2px]" />
+            </div>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setHuyGuideTab('guide')
-              setHuyGuideOpen(true)
-            }}
-            className="rounded-full bg-neutral-900 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-xs hover:bg-neutral-800"
-          >
-            📖 Hướng dẫn
-          </button>
+
+          {/* Station Platform Deck Bar */}
+          <div className="mt-1 h-1.5 w-44 rounded-full bg-gradient-to-r from-indigo-200 via-pink-200 to-indigo-200" />
+
+          {/* Action Buttons */}
+          <div className="mt-2 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setHuyGuideTab('talk')
+                setHuyGuideOpen(true)
+              }}
+              className="rounded-full border border-pink-200 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-pink-700 shadow-xs hover:bg-pink-50"
+            >
+              💬 Nói chuyện
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setHuyGuideTab('guide')
+                setHuyGuideOpen(true)
+              }}
+              className="rounded-full bg-neutral-900 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-xs hover:bg-neutral-800"
+            >
+              📖 Hướng dẫn
+            </button>
+          </div>
         </div>
       </div>
 

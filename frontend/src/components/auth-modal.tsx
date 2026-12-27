@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useNavigate } from '@tanstack/react-router'
 import {
   type SocialProvider,
   signInWithEmail,
@@ -77,6 +78,7 @@ const SOCIAL_OPTIONS: Array<{
 ]
 
 export default function AuthModal({ open, initialMode = 'login', onClose }: Props) {
+  const navigate = useNavigate()
   const [mode, setMode] = useState<'login' | 'signup'>(initialMode)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -106,6 +108,9 @@ export default function AuthModal({ open, initialMode = 'login', onClose }: Prop
       }
       setPassword('')
       onClose()
+      if (mode === 'signup') {
+        void navigate({ to: '/start' })
+      }
     } finally {
       setBusy(false)
     }
@@ -135,6 +140,7 @@ export default function AuthModal({ open, initialMode = 'login', onClose }: Prop
       }
       setSocialDraft(null)
       onClose()
+      void navigate({ to: '/start' })
     } finally {
       setBusy(false)
     }
