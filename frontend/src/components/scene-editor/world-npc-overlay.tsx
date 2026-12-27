@@ -518,15 +518,15 @@ export default function WorldNpcOverlay({
         </div>
       ) : null}
 
-      {/* Bottom-center Glassmorphic World Dock: Character Picker + Walk Mode + Reactions */}
+      {/* Bottom-left Glassmorphic World Dock: Character Picker + Walk Mode + Reactions (no overlap with bottom-center Editor tools) */}
       <div
         onClick={e => e.stopPropagation()}
-        className="pointer-events-auto absolute bottom-20 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/90 px-2.5 py-1.5 shadow-[0_12px_32px_rgba(15,23,42,0.12)] backdrop-blur-xl sm:bottom-5"
+        className="pointer-events-auto absolute bottom-2 left-3 flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-1 rounded-full border border-black/[0.08] bg-white/95 px-2 py-1 shadow-[0_10px_28px_rgba(15,23,42,0.12)] backdrop-blur-xl sm:bottom-3 sm:left-4 sm:gap-1.5 sm:px-2.5 sm:py-1.5"
       >
         <button
           type="button"
           onClick={() => setSelectorOpen(true)}
-          className="flex h-8 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-2.5 text-[11.5px] font-semibold text-neutral-800 shadow-xs transition-colors hover:bg-neutral-100"
+          className="flex h-7 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-2 text-[11px] font-semibold text-neutral-800 shadow-xs transition-colors hover:bg-neutral-100 sm:h-8 sm:px-2.5 sm:text-[11.5px]"
           title="Đổi nhân vật và tên hiển thị"
         >
           {activeChibi ? (
@@ -536,14 +536,14 @@ export default function WorldNpcOverlay({
               className="h-5 w-5 object-contain"
             />
           ) : null}
-          <span className="max-w-[84px] truncate">{playerName}</span>
+          <span className="max-w-[72px] truncate">{playerName}</span>
           <span className="text-[10px] text-neutral-400">▾</span>
         </button>
 
         <button
           type="button"
           onClick={() => setWalkMode(v => !v)}
-          className={`flex h-8 items-center gap-1 rounded-full px-3 text-[11.5px] font-semibold transition-all ${
+          className={`flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-all sm:h-8 sm:px-3 sm:text-[11.5px] ${
             walkMode
               ? 'bg-amber-400 text-neutral-950 shadow-sm ring-2 ring-amber-400/30'
               : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
@@ -561,7 +561,7 @@ export default function WorldNpcOverlay({
             key={emoji}
             type="button"
             onClick={() => void sendPlayerBubble(emoji, false, anim)}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-sm transition-transform hover:scale-120 hover:bg-neutral-100"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-sm transition-transform hover:scale-120 hover:bg-neutral-100 sm:h-8 sm:w-8"
             title={`Biểu cảm ${emoji}`}
           >
             {emoji}
@@ -569,10 +569,10 @@ export default function WorldNpcOverlay({
         ))}
       </div>
 
-      {/* Bottom-right Room Chat / Comment box (Polished Glassmorphic Card) */}
+      {/* Bottom-right Room Chat / Comment box positioned cleanly above CanvasZoomSlider */}
       <div
         onClick={e => e.stopPropagation()}
-        className="pointer-events-auto absolute bottom-3 right-3 w-[285px] overflow-hidden rounded-2xl border border-black/10 bg-white/95 shadow-[0_16px_40px_rgba(15,23,42,0.14)] backdrop-blur-xl"
+        className="pointer-events-auto absolute bottom-14 right-3 w-[280px] overflow-hidden rounded-2xl border border-black/10 bg-white/95 shadow-[0_16px_40px_rgba(15,23,42,0.14)] backdrop-blur-xl sm:right-4"
       >
         <div className="flex items-center justify-between bg-gradient-to-r from-[#14161a] to-[#23272f] px-3.5 py-2.5 text-white">
           <button
