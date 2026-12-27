@@ -10,12 +10,15 @@ type Props = {
   onOpenCommentsDrawer?: () => void
 }
 
+type ReactionAnim = 'heart' | 'idea' | 'question' | 'spark' | 'wave' | null
+
 type ActorPos = {
   x: number
   y: number
   facing: 'left' | 'right'
   bubble: string | null
   walking?: boolean
+  reaction?: ReactionAnim
 }
 
 const BASE_URL =
@@ -28,7 +31,13 @@ const INITIAL_NPC_POSITIONS: Record<string, { x: number; y: number }> = {
   'yuna-y2k': { x: 82, y: 72 },
 }
 
-const QUICK_EMOJIS = ['❤️', '💡', '❓', '🔥', '👋']
+const QUICK_EMOJIS: Array<{ emoji: string; anim: Exclude<ReactionAnim, null> }> = [
+  { emoji: '❤️', anim: 'heart' },
+  { emoji: '💡', anim: 'idea' },
+  { emoji: '❓', anim: 'question' },
+  { emoji: '🔥', anim: 'spark' },
+  { emoji: '👋', anim: 'wave' },
+]
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -51,6 +60,7 @@ export default function WorldNpcOverlay({
     facing: 'right',
     bubble: 'Dùng WASD / phím mũi tên hoặc bật Đi bộ để di chuyển!',
     walking: false,
+    reaction: null,
   })
   const [npcStates, setNpcStates] = useState<Record<string, ActorPos>>(() => {
     const out: Record<string, ActorPos> = {}
@@ -61,6 +71,7 @@ export default function WorldNpcOverlay({
         y: base.y,
         facing: base.x < 50 ? 'right' : 'left',
         bubble: npc.greeting,
+        walking: false,
       }
     }
     return out
@@ -90,17 +101,18 @@ export default function WorldNpcOverlay({
     return () => window.clearTimeout(timer)
   }, [visible, refreshComments])
 
-  // Gentle idle wandering for NPCs
+  // Gentle idle wandering for NPCs with grounded walk waddle
   useEffect(() => {
     if (!visible) return
+    let stopTimer: number | null = null
     const timer = window.setInterval(() => {
+      const pick = STUDIO_NPCS[Math.floor(Math.random() * STUDIO_NPCS.length)]
+      if (!pick) return
       setNpcStates(prev => {
         const next = { ...prev }
-        const pick = STUDIO_NPCS[Math.floor(Math.random() * STUDIO_NPCS.length)]
-        if (!pick) return prev
         const cur = next[pick.id]
         if (!cur) return prev
-        const dx = (Math.random() - 0.5) * 6
+        const dx = (Math.random() - 0.5) * 8
         const dy = (Math.random() - 0.5) * 4
         const base = INITIAL_NPC_POSITIONS[pick.id] ?? { x: 50, y: 75 }
         const clampedX = Math.max(
@@ -113,11 +125,23 @@ export default function WorldNpcOverlay({
           x: clampedX,
           y: clampedY,
           facing: dx >= 0 ? 'right' : 'left',
+          walking: true,
         }
         return next
       })
+      if (stopTimer !== null) window.clearTimeout(stopTimer)
+      stopTimer = window.setTimeout(() => {
+        setNpcStates(prev => {
+          const cur = prev[pick.id]
+          if (!cur?.walking) return prev
+          return { ...prev, [pick.id]: { ...cur, walking: false } }
+        })
+      }, 950)
     }, 3200)
-    return () => window.clearInterval(timer)
+    return () => {
+      window.clearInterval(timer)
+      if (stopTimer !== null) window.clearTimeout(stopTimer)
+    }
   }, [visible])
 
   // Smooth continuous movement with WASD + Arrow keys + Click-to-Walk target
@@ -262,13 +286,19 @@ export default function WorldNpcOverlay({
     }
   }
 
-  const sendPlayerBubble = async (text: string, persistComment: boolean) => {
+  const sendPlayerBubble = async (
+    text: string,
+    persistComment: boolean,
+    reaction: ReactionAnim = null,
+  ) => {
     const clean = text.trim()
     if (!clean) return
-    setPlayer(prev => ({ ...prev, bubble: clean }))
+    setPlayer(prev => ({ ...prev, bubble: clean, reaction }))
     window.setTimeout(() => {
-      setPlayer(prev => (prev.bubble === clean ? { ...prev, bubble: null } : prev))
-    }, 5500)
+      setPlayer(prev =>
+        prev.bubble === clean ? { ...prev, bubble: null, reaction: null } : prev,
+      )
+    }, 4500)
 
     if (persistComment) {
       await createComment(documentId, {
@@ -282,6 +312,12 @@ export default function WorldNpcOverlay({
   }
 
   if (!visible) return null
+
+  const playerAnimClass = player.walking
+    ? 'animate-chibi-walk'
+    : player.reaction
+      ? `animate-chibi-reaction-${player.reaction}`
+      : 'animate-chibi-breathe'
 
   return (
     <div
@@ -310,6 +346,7 @@ export default function WorldNpcOverlay({
       {STUDIO_NPCS.map(npc => {
         const st = npcStates[npc.id] ?? { x: 50, y: 75, facing: 'right', bubble: null }
         const isBusy = busyNpcId === npc.id
+        const npcAnimClass = st.walking ? 'animate-chibi-walk' : 'animate-chibi-breathe'
         return (
           <div
             key={npc.id}
@@ -337,7 +374,7 @@ export default function WorldNpcOverlay({
               >
                 {npc.name}
               </span>
-              <div className="relative h-14 w-14 transition-transform group-hover:scale-110">
+              <div className={`relative h-14 w-14 transition-transform group-hover:scale-110 ${npcAnimClass}`}>
                 <img
                   src={npc.avatarSrc}
                   alt={npc.name}
@@ -368,7 +405,7 @@ export default function WorldNpcOverlay({
           <span className="mb-0.5 rounded-full bg-neutral-900 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
             Bạn
           </span>
-          <div className={`relative h-16 w-16 ${player.walking ? 'animate-bounce' : ''}`}>
+          <div className={`relative h-16 w-16 ${playerAnimClass}`}>
             <img
               src={`${BASE_URL}npcs/player-bean.jpg`}
               alt="Bạn"
@@ -401,11 +438,11 @@ export default function WorldNpcOverlay({
           <span>{walkMode ? 'Đang đi bộ' : 'Đi bộ'}</span>
         </button>
         <span className="h-4 w-px bg-black/10" aria-hidden="true" />
-        {QUICK_EMOJIS.map(emoji => (
+        {QUICK_EMOJIS.map(({ emoji, anim }) => (
           <button
             key={emoji}
             type="button"
-            onClick={() => void sendPlayerBubble(emoji, false)}
+            onClick={() => void sendPlayerBubble(emoji, false, anim)}
             className="flex h-7 w-7 items-center justify-center rounded-full text-sm transition-transform hover:scale-115 hover:bg-neutral-100"
             title={`Biểu cảm ${emoji}`}
           >
