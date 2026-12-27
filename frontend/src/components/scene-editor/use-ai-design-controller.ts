@@ -269,6 +269,7 @@ export function useAiDesignController({
         return valid.length
       },
       setBackgroundColor: color => setDoc(prev => ({ ...prev, bg: { type: 'solid', color } })),
+      setBackground: bg => setDoc(prev => ({ ...prev, bg })),
       clearCanvas: () => {
         const count = doc.objects.length
         setDoc(prev => ({ ...prev, objects: [] }))

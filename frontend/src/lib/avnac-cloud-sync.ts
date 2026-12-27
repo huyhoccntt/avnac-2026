@@ -8,10 +8,35 @@ import { getPublicApiBase } from './public-api-base'
 
 export type VectorBoardMeta = AvnacVectorBoardMeta
 
+export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'offline'
+
 export type CloudDocumentPayload = {
   document: AvnacDocument
   vectorBoards: VectorBoardMeta[]
   vectorBoardDocs: Record<string, VectorBoardDocument>
+}
+
+type CloudSyncStatusListener = (status: CloudSyncStatus) => void
+
+let cloudSyncStatus: CloudSyncStatus = 'idle'
+const statusListeners = new Set<CloudSyncStatusListener>()
+
+function setCloudSyncStatus(next: CloudSyncStatus) {
+  cloudSyncStatus = next
+  for (const listener of statusListeners) {
+    listener(next)
+  }
+}
+
+export function getCloudSyncStatus(): CloudSyncStatus {
+  return cloudSyncStatus
+}
+
+export function subscribeCloudSyncStatus(listener: CloudSyncStatusListener): () => void {
+  statusListeners.add(listener)
+  return () => {
+    statusListeners.delete(listener)
+  }
 }
 
 function normalizeVectorBoards(raw: unknown): VectorBoardMeta[] {
@@ -41,11 +66,15 @@ function normalizeVectorBoardDocs(raw: unknown): Record<string, VectorBoardDocum
 
 export async function fetchCloudDocument(id: string): Promise<CloudDocumentPayload | null> {
   if (!id || typeof fetch !== 'function') return null
+  setCloudSyncStatus('syncing')
   try {
     const res = await fetch(`${getPublicApiBase()}/documents/${encodeURIComponent(id)}`, {
       credentials: 'include',
     })
-    if (!res.ok) return null
+    if (!res.ok) {
+      setCloudSyncStatus('offline')
+      return null
+    }
     const json = (await res.json()) as {
       data?: {
         document?: unknown
@@ -54,13 +83,18 @@ export async function fetchCloudDocument(id: string): Promise<CloudDocumentPaylo
       }
     }
     const parsedDoc = parseAvnacDocument(json?.data?.document)
-    if (!parsedDoc) return null
+    if (!parsedDoc) {
+      setCloudSyncStatus('offline')
+      return null
+    }
+    setCloudSyncStatus('synced')
     return {
       document: parsedDoc,
       vectorBoards: normalizeVectorBoards(json.data?.vectorBoards),
       vectorBoardDocs: normalizeVectorBoardDocs(json.data?.vectorBoardDocs),
     }
   } catch {
+    setCloudSyncStatus('offline')
     return null
   }
 }
@@ -70,7 +104,11 @@ export async function saveCloudDocument(
   payload: CloudDocumentPayload,
 ): Promise<boolean> {
   if (!id || typeof fetch !== 'function') return false
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    setCloudSyncStatus('offline')
+    return false
+  }
+  setCloudSyncStatus('syncing')
   try {
     const res = await fetch(`${getPublicApiBase()}/documents/${encodeURIComponent(id)}`, {
       method: 'PUT',
@@ -80,8 +118,14 @@ export async function saveCloudDocument(
       credentials: 'include',
       body: JSON.stringify(payload),
     })
-    return res.ok
+    if (res.ok) {
+      setCloudSyncStatus('synced')
+      return true
+    }
+    setCloudSyncStatus('offline')
+    return false
   } catch {
+    setCloudSyncStatus('offline')
     return false
   }
 }

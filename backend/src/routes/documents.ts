@@ -6,8 +6,7 @@ import { document } from '../db/schema'
 import { documentPayloadSchema } from '../lib/editor-schema'
 import { HttpError } from '../lib/http'
 
-const DOCUMENT_ID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const DOCUMENT_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_DOCUMENT_PAYLOAD_BYTES = 2 * 1024 * 1024
 
 function assertValidDocumentId(id: string): string {

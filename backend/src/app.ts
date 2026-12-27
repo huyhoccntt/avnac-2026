@@ -8,8 +8,8 @@ import { sql } from './db'
 import { HttpError } from './lib/http'
 import { authPlugin } from './plugins/auth'
 import {
-  type RateLimitOptions,
   createRateLimitPlugin,
+  type RateLimitOptions,
   securityHeadersPlugin,
 } from './plugins/security'
 import { documentsRoutes } from './routes/documents'

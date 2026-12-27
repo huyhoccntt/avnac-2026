@@ -31,7 +31,9 @@ async function run(): Promise<void> {
   const healthRes = await app.handle(new Request('http://localhost/health'))
   assertSecurityHeaders(healthRes, 'GET /health')
   const dbReachable = healthRes.status === 200
-  console.log(`[PASS] Security headers present on GET / and GET /health (dbReachable=${dbReachable})`)
+  console.log(
+    `[PASS] Security headers present on GET / and GET /health (dbReachable=${dbReachable})`,
+  )
 
   // 2. SQL injection payloads on GET /documents/:id and PUT /documents/:id
   const sqliPayloads = [
@@ -79,7 +81,11 @@ async function run(): Promise<void> {
 
   // 3. Unauthenticated GET /documents returns 401
   const listRes = await app.handle(new Request('http://localhost/documents'))
-  assert.equal(listRes.status, 401, `Unauthenticated GET /documents should return 401, got ${listRes.status}`)
+  assert.equal(
+    listRes.status,
+    401,
+    `Unauthenticated GET /documents should return 401, got ${listRes.status}`,
+  )
   console.log('[PASS] Unauthenticated GET /documents returns 401')
 
   // 4. Invalid PUT /documents/11111111-1111-4111-8111-111111111111 payload returns 400 (not 500)
@@ -98,7 +104,9 @@ async function run(): Promise<void> {
   const invalidPutBody = (await invalidPutRes.json()) as { error?: string; details?: unknown }
   assert.equal(invalidPutBody.error, 'Invalid request payload')
   assert.ok(Array.isArray(invalidPutBody.details), 'ZodError details should be an array of issues')
-  console.log('[PASS] Invalid PUT /documents/11111111-1111-4111-8111-111111111111 returns 400 with ZodError details')
+  console.log(
+    '[PASS] Invalid PUT /documents/11111111-1111-4111-8111-111111111111 returns 400 with ZodError details',
+  )
 
   // 4b. Oversized payload (> 2 MB) returns 413
   const oversizedString = 'a'.repeat(2 * 1024 * 1024 + 1024)
@@ -114,7 +122,9 @@ async function run(): Promise<void> {
     413,
     `Oversized PUT /documents/11111111-1111-4111-8111-111111111111 should return 413, got ${largePutRes.status}`,
   )
-  console.log('[PASS] Oversized PUT /documents/11111111-1111-4111-8111-111111111111 (> 2 MB) returns 413')
+  console.log(
+    '[PASS] Oversized PUT /documents/11111111-1111-4111-8111-111111111111 (> 2 MB) returns 413',
+  )
 
   // 5. Rate limiter returns 429 after exceeding threshold, and skips / and /health
   const rateLimitedApp = createApp({
@@ -172,7 +182,9 @@ async function run(): Promise<void> {
     )
     assert.equal(res.status, 200, 'GET / should bypass rate limiting')
   }
-  console.log('[PASS] Rate limiter enforces sliding-window limits with Retry-After and skips / & /health')
+  console.log(
+    '[PASS] Rate limiter enforces sliding-window limits with Retry-After and skips / & /health',
+  )
 
   console.log('\nAll security & SQLi QA checks passed!')
 }

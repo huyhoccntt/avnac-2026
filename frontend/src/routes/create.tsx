@@ -9,6 +9,11 @@ import SceneEditor, { type SceneEditorHandle } from '../components/scene-editor'
 import { buttonClassName, iconButtonClassName, Kicker, Surface, Text } from '../components/ui'
 import { useEditorUnsupportedOnThisDevice } from '../hooks/use-editor-device-support'
 import {
+  type CloudSyncStatus,
+  getCloudSyncStatus,
+  subscribeCloudSyncStatus,
+} from '../lib/avnac-cloud-sync'
+import {
   idbGetEditorRecord,
   idbMigrateLegacyDocument,
   idbSetDocumentName,
@@ -46,6 +51,9 @@ function CreatePage() {
     'loading',
   )
   const [migrationBusy, setMigrationBusy] = useState(false)
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>(() => getCloudSyncStatus())
+  const [shareCopied, setShareCopied] = useState(false)
+  const shareTimerRef = useRef<number | null>(null)
   const search = Route.useSearch()
   const id = search.id
   const initialW = search.w
@@ -53,6 +61,36 @@ function CreatePage() {
   const navigate = Route.useNavigate()
   const posthog = usePostHog()
   const editorUnsupported = useEditorUnsupportedOnThisDevice()
+
+  useEffect(() => {
+    setSyncStatus(getCloudSyncStatus())
+    return subscribeCloudSyncStatus(setSyncStatus)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (shareTimerRef.current !== null) {
+        window.clearTimeout(shareTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleShare = () => {
+    if (typeof window === 'undefined' || !navigator.clipboard?.writeText) return
+    void navigator.clipboard.writeText(window.location.href).then(
+      () => {
+        setShareCopied(true)
+        if (shareTimerRef.current !== null) {
+          window.clearTimeout(shareTimerRef.current)
+        }
+        shareTimerRef.current = window.setTimeout(() => {
+          setShareCopied(false)
+          shareTimerRef.current = null
+        }, 2000)
+      },
+      () => {},
+    )
+  }
 
   useLayoutEffect(() => {
     if (editorUnsupported) return
@@ -188,6 +226,46 @@ function CreatePage() {
           />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <span
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--line)] bg-[var(--surface-subtle)] px-2.5 text-xs font-medium text-[var(--text-muted)]"
+            aria-live="polite"
+            title={
+              syncStatus === 'synced'
+                ? 'Saved to cloud'
+                : syncStatus === 'syncing'
+                  ? 'Syncing to cloud'
+                  : 'Saved locally'
+            }
+          >
+            <span
+              className={
+                syncStatus === 'synced'
+                  ? 'h-1.5 w-1.5 rounded-full bg-emerald-500'
+                  : syncStatus === 'syncing'
+                    ? 'h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500'
+                    : 'h-1.5 w-1.5 rounded-full bg-black/25'
+              }
+              aria-hidden="true"
+            />
+            <span>
+              {syncStatus === 'synced'
+                ? 'Synced'
+                : syncStatus === 'syncing'
+                  ? 'Syncing…'
+                  : 'Local'}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={handleShare}
+            className={buttonClassName({
+              variant: 'secondary',
+              size: 'sm',
+              className: 'h-9 shrink-0 rounded-full px-3.5 text-sm sm:h-10 sm:px-4',
+            })}
+          >
+            {shareCopied ? 'Copied' : 'Share'}
+          </button>
           <EditorExportMenu
             disabled={!editorReady}
             getPages={() => editorRef.current?.getExportPages() ?? []}

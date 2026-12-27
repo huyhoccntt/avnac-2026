@@ -1,11 +1,13 @@
-import { ArrowLeft01Icon, Cancel01Icon, QrCodeIcon } from '@hugeicons/core-free-icons'
+import { ArrowLeft01Icon, Cancel01Icon, ColorsIcon, QrCodeIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import QRCode from 'qrcode'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { TRENDING_PALETTES, type TrendPalette } from '../data/trending-palettes'
 import {
   editorSidebarPanelLeftClass,
   editorSidebarPanelTopClass,
 } from '../lib/editor-sidebar-panel-layout'
+import { bgValueToSwatch } from './background-popover'
 import { useAiController } from './scene-editor/ai-controller-context'
 
 type Props = {
@@ -13,7 +15,7 @@ type Props = {
   onClose: () => void
 }
 
-type AppScreen = 'menu' | 'qr-code'
+type AppScreen = 'menu' | 'qr-code' | 'trend-palettes'
 
 const QR_EXPORT_PX = 512
 const QR_MARGIN = 1
@@ -110,6 +112,22 @@ export default function EditorAppsPanel({ open, onClose }: Props) {
     }
   }
 
+  const applyPaletteBackground = (palette: TrendPalette) => {
+    controller.setBackground(palette.bg)
+  }
+
+  const addPaletteStyledTitle = (palette: TrendPalette) => {
+    controller.addText({
+      text: palette.name,
+      fontSize: 64,
+      fontWeight: 'bold',
+      fill: palette.textHex,
+      textAlign: 'center',
+      origin: 'center',
+      width: 560,
+    })
+  }
+
   if (!open) return null
 
   return (
@@ -136,7 +154,11 @@ export default function EditorAppsPanel({ open, onClose }: Props) {
             </button>
           ) : null}
           <span className="truncate text-sm font-semibold text-neutral-800">
-            {screen === 'menu' ? 'Apps' : 'QR code'}
+            {screen === 'menu'
+              ? 'Apps'
+              : screen === 'qr-code'
+                ? 'QR code'
+                : '2026 Trend Palettes'}
           </span>
         </div>
         <button
@@ -150,7 +172,7 @@ export default function EditorAppsPanel({ open, onClose }: Props) {
       </div>
 
       {screen === 'menu' ? (
-        <div className="flex flex-col gap-1 p-2">
+        <div className="flex flex-col gap-1.5 p-2">
           <button
             type="button"
             onClick={() => setScreen('qr-code')}
@@ -169,6 +191,82 @@ export default function EditorAppsPanel({ open, onClose }: Props) {
               </div>
             </div>
           </button>
+          <button
+            type="button"
+            onClick={() => setScreen('trend-palettes')}
+            className="flex w-full items-center gap-3 rounded-2xl border border-black/[0.06] bg-white px-3 py-3 text-left transition-colors hover:bg-[var(--surface-subtle)]"
+          >
+            <HugeiconsIcon
+              icon={ColorsIcon}
+              size={22}
+              strokeWidth={1.75}
+              className="shrink-0 text-neutral-700"
+            />
+            <div className="min-w-0">
+              <div className="text-[13px] font-semibold text-neutral-900">2026 Trend Palettes</div>
+              <div className="text-[11.5px] text-neutral-500">
+                Apply curated 2026 colorways and styled titles.
+              </div>
+            </div>
+          </button>
+        </div>
+      ) : screen === 'trend-palettes' ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+          {TRENDING_PALETTES.map(palette => (
+            <div
+              key={palette.id}
+              className="flex flex-col gap-2.5 rounded-2xl border border-black/[0.08] bg-white p-3"
+            >
+              <div
+                className="flex h-12 w-full items-center justify-between rounded-xl border border-black/[0.06] px-3"
+                style={bgValueToSwatch(palette.bg)}
+              >
+                <span
+                  className="text-[13px] font-bold tracking-tight"
+                  style={{ color: palette.textHex }}
+                >
+                  {palette.name}
+                </span>
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                  style={{
+                    backgroundColor: palette.accentHex,
+                    color: palette.textHex === '#f8fafc' ? '#0b0c10' : '#ffffff',
+                  }}
+                >
+                  {palette.trendTag}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5" aria-label={`${palette.name} color swatches`}>
+                {palette.swatches.map((hex, index) => (
+                  <span
+                    key={`${palette.id}-${hex}-${index}`}
+                    title={hex}
+                    className="h-5 flex-1 rounded-md border border-black/[0.08]"
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => applyPaletteBackground(palette)}
+                  className="rounded-xl border border-black/[0.08] bg-[var(--surface-subtle)] px-2.5 py-2 text-[12px] font-medium text-neutral-900 transition-colors hover:bg-black/[0.06]"
+                >
+                  Apply Background
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addPaletteStyledTitle(palette)}
+                  className="rounded-xl bg-[var(--text)] px-2.5 py-2 text-[12px] font-medium text-white transition-opacity hover:opacity-90"
+                >
+                  Add Styled Title
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">

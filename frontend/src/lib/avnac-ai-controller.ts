@@ -1,3 +1,5 @@
+import type { BgValue } from '../components/background-popover'
+
 /**
  * Stable runtime surface that the Tambo agent uses to manipulate the main
  * design scene. Built inside `SceneEditor` where it can close over the
@@ -129,5 +131,6 @@ export type AiDesignController = {
   deleteObject: (id: string) => boolean
   selectObjects: (ids: string[]) => number
   setBackgroundColor: (color: string) => void
+  setBackground: (bg: BgValue) => void
   clearCanvas: () => number
 }
