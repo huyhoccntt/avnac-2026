@@ -361,6 +361,11 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
   }, [spatialStore, viewport.width, viewport.height]);
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const editOpenedAtRef = useRef<number>(0);
+  const enterTextEdit = useCallback((id: string) => {
+    editOpenedAtRef.current = Date.now();
+    setEditingTextId(id);
+  }, []);
   const [cutoutSprites, setCutoutSprites] = useState<Record<string, string>>({});
   const cutoutLoadedRef = useRef<Set<string>>(new Set());
   const [isSpaceHeld, setIsSpaceHeld] = useState(false);
@@ -381,10 +386,10 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
   // Focus text editor automatically on enter edit mode
   useEffect(() => {
     if (!editingTextId) return;
-    const raf = window.requestAnimationFrame(() => {
+    const focusEditor = () => {
       const el = textEditorRef.current;
       if (el) {
-        el.focus();
+        el.focus({ preventScroll: true });
         const len = el.value.length;
         try {
           el.setSelectionRange(len, len);
@@ -392,8 +397,13 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
           // ignore
         }
       }
-    });
-    return () => window.cancelAnimationFrame(raf);
+    };
+    const raf = window.requestAnimationFrame(focusEditor);
+    const timer = window.setTimeout(focusEditor, 30);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
   }, [editingTextId]);
 
   const activeStrokeRef = useRef<StrokeItem | null>(null);
@@ -681,6 +691,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
     }
 
     if (tool === 'text') {
+      e.preventDefault();
       const blocked = findBlockingAuthorZone(pt.x - 10, pt.y - 14, 280, 64, selfId, protectedZones);
       if (blocked) {
         onBlockedZoneNotice?.(blocked.authorName);
@@ -709,7 +720,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
       };
       onUpsertText(newText);
       onSelectObjectRef({ kind: 'text', id });
-      setEditingTextId(id);
+      enterTextEdit(id);
       return;
     }
 
@@ -1863,6 +1874,8 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                   readOnly={!canDel}
                   placeholder={t('Nhập nội dung...', 'Type here...')}
                   onPointerDown={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onKeyUp={(e) => e.stopPropagation()}
                   onFocus={() => {
                     if (canDel) onSelectObjectRef({ kind: 'shape', id: sh.id });
                   }}
@@ -1952,7 +1965,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                 e.stopPropagation();
                 if (!canEdit) return;
                 onSelectObjectRef({ kind: 'text', id: item.id });
-                setEditingTextId(item.id);
+                enterTextEdit(item.id);
               }}
               className={`absolute px-3 py-2 transition-shadow ${TEXT_BG_STYLES[item.background] ?? ''} ${
                 isSelected && canEdit ? 'ring-1 ring-[#2563EB]/80' : ''
@@ -1963,11 +1976,13 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
               {isEditing ? (
                 <textarea
                   ref={textEditorRef}
+                  autoFocus
                   data-testid="board-text-editor"
                   aria-label={t('Chỉnh sửa nội dung chữ trên bảng', 'Edit board text')}
                   placeholder={t('Nhập nội dung', 'Type text')}
                   value={item.text}
                   onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
                   onKeyDown={(e) => {
                     e.stopPropagation();
@@ -1975,8 +1990,15 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                       setEditingTextId(null);
                     }
                   }}
+                  onKeyUp={(e) => e.stopPropagation()}
                   onChange={(e) => onUpsertText({ ...item, text: e.target.value })}
-                  onBlur={() => setEditingTextId(null)}
+                  onBlur={() => {
+                    if (Date.now() - editOpenedAtRef.current < 220) {
+                      window.requestAnimationFrame(() => textEditorRef.current?.focus({ preventScroll: true }));
+                      return;
+                    }
+                    setEditingTextId(null);
+                  }}
                   rows={Math.max(1, (item.text || '').split('\n').length)}
                   style={{
                     fontSize: item.fontSize,
@@ -1997,6 +2019,13 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                       if (canEdit) onDeleteText(item.id);
                       return;
                     }
+                    if (canEdit && (tool === 'text' || !item.text)) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onSelectObjectRef({ kind: 'text', id: item.id });
+                      enterTextEdit(item.id);
+                      return;
+                    }
                     startItemDrag(
                       e,
                       'text',
@@ -2010,6 +2039,14 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                       undefined,
                       item.fontSize
                     );
+                  }}
+                  onClick={(e) => {
+                    if (!canEdit) return;
+                    if (tool === 'pen' || tool === 'highlighter' || tool === 'walk' || tool === 'barrier' || tool === 'eraser') return;
+                    if (isSelected) {
+                      e.stopPropagation();
+                      enterTextEdit(item.id);
+                    }
                   }}
                   style={
                     hasGradientText && item.text
