@@ -1,0 +1,1426 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'HarmonyOS Sans', 'HarmonyOS Sans SC', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'HarmonyOS Sans', 'HarmonyOS Sans SC', 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-numeric: 'Novecento sans wide', 'Novecento Sans', 'Barlow Semi Condensed', 'HarmonyOS Sans', sans-serif;
+    --font-mono: 'Iosevka', 'Iosevka Web', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    overflow: hidden;
+  }
+
+  h1, h2, h3, h4, .font-display, .font-harmony {
+    font-family: var(--font-display);
+  }
+
+  .font-numeric, .font-novecento {
+    font-family: var(--font-numeric);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.03em;
+  }
+
+  .font-mono-tech, .font-iosevka {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Official Google Sign-In button styling */
+.gsi-material-button {
+  -moz-user-select: none;
+  -webkit-user-select: none;
+  -ms-user-select: none;
+  appearance: none;
+  background-color: #ffffff;
+  background-image: none;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  box-sizing: border-box;
+  color: #111827;
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  height: 44px;
+  letter-spacing: 0.01em;
+  outline: none;
+  overflow: hidden;
+  padding: 0 18px;
+  position: relative;
+  text-align: center;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.gsi-material-button:hover:not(:disabled) {
+  background-color: #f8fafc;
+  border-color: #2563eb;
+  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.08);
+}
+
+.gsi-material-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.gsi-material-button .gsi-material-button-content-wrapper {
+  align-items: center;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  height: 100%;
+  justify-content: center;
+  position: relative;
+  width: 100%;
+  gap: 10px;
+}
+
+.gsi-material-button .gsi-material-button-icon {
+  height: 20px;
+  width: 20px;
+  min-width: 20px;
+}
+
+/* Endfield subtle technical chamfered clip */
+.endfield-chamfer {
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+
+.endfield-chamfer-sm {
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
+}
+
+/* Lively 2.5D Anime Game Walk & Stride Animations (GPU compositor-only transform & opacity) */
+@keyframes chibi-walk-waddle {
+  0% {
+    transform: translate3d(0, 0px, 0) rotate(-6deg) scale(1.06, 0.93);
+  }
+  25% {
+    transform: translate3d(0, -8px, 0) rotate(-2deg) scale(0.96, 1.05);
+  }
+  50% {
+    transform: translate3d(0, 0px, 0) rotate(6deg) scale(1.06, 0.93);
+  }
+  75% {
+    transform: translate3d(0, -8px, 0) rotate(2deg) scale(0.96, 1.05);
+  }
+  100% {
+    transform: translate3d(0, 0px, 0) rotate(-6deg) scale(1.06, 0.93);
+  }
+}
+
+/* Whole-body rhythmic step hop + subtle squash-and-stretch for leg-rigged main characters */
+@keyframes chibi-walk-body-bounce {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) scale(1.035, 0.965);
+  }
+  25% {
+    transform: translate3d(0, -5.5px, 0) scale(0.98, 1.025);
+  }
+  50% {
+    transform: translate3d(0, 0px, 0) scale(1.035, 0.965);
+  }
+  75% {
+    transform: translate3d(0, -5.5px, 0) scale(0.98, 1.025);
+  }
+}
+
+/* Main character (Nian, Dusk & Femme Soule) expressive upper-body sway + alternating hip-pivoted leg stride */
+@keyframes chibi-torso-walk {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(-4deg);
+  }
+  25% {
+    transform: translate3d(0, -2.5px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, 0px, 0) rotate(4deg);
+  }
+  75% {
+    transform: translate3d(0, -2.5px, 0) rotate(0deg);
+  }
+}
+
+@keyframes chibi-leg-left-stride {
+  0%, 100% {
+    transform: rotate(28deg) translate3d(-3px, -5px, 0);
+  }
+  50% {
+    transform: rotate(-24deg) translate3d(3px, 1px, 0);
+  }
+}
+
+@keyframes chibi-leg-right-stride {
+  0%, 100% {
+    transform: rotate(-24deg) translate3d(3px, 1px, 0);
+  }
+  50% {
+    transform: rotate(28deg) translate3d(-3px, -5px, 0);
+  }
+}
+
+@keyframes chibi-shadow-walk {
+  0%, 50%, 100% {
+    opacity: 0.95;
+  }
+  25%, 75% {
+    opacity: 0.65;
+  }
+}
+
+@keyframes chibi-dust-puff {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(0, 0, 0) scale(0.55);
+  }
+  60% {
+    opacity: 0.35;
+    transform: translate3d(var(--dust-dir, -14px), -5px, 0) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--dust-dir, -14px) * 1.45), -9px, 0) scale(1.5);
+  }
+}
+
+/* Tailored Reaction Character Animations */
+@keyframes reaction-heart-anim {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  20% { transform: scale(1.05, 0.96) rotate(-4deg); }
+  45% { transform: scale(0.97, 1.06) rotate(4deg); }
+  70% { transform: scale(1.04, 0.97) rotate(-2.5deg); }
+}
+
+@keyframes reaction-idea-anim {
+  0%, 100% { transform: translateY(0px) scale(1) rotate(0deg); }
+  22% { transform: translateY(-6px) scale(0.96, 1.07) rotate(-2deg); }
+  44% { transform: translateY(0px) scale(1.04, 0.94) rotate(2.5deg); }
+  68% { transform: translateY(-2px) scale(1.01, 1.02) rotate(0deg); }
+}
+
+@keyframes reaction-question-anim {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  24% { transform: rotate(7deg) scaleY(0.98); }
+  48% { transform: rotate(4.5deg) scaleY(1.01); }
+  72% { transform: rotate(7.5deg) scaleY(0.98); }
+}
+
+@keyframes reaction-spark-anim {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  25% { transform: scale(1.07, 1.04) rotate(-3deg); }
+  55% { transform: scale(1.05, 1.05) rotate(3deg); }
+  80% { transform: scale(1.03, 1.02) rotate(-1deg); }
+}
+
+@keyframes reaction-wave-anim {
+  0%, 100% { transform: rotate(0deg) translateY(0px); }
+  18% { transform: rotate(-7deg) translateY(-3px); }
+  38% { transform: rotate(7deg) translateY(-2px); }
+  58% { transform: rotate(-6deg) translateY(-3px); }
+  78% { transform: rotate(5deg) translateY(-1px); }
+}
+
+/* 1. Gentle grounded sway (Đứng lắc lư nhẹ) — feet planted, zero bouncing */
+@keyframes anime-breathe {
+  0%, 100% {
+    transform: rotate(-1.5deg) scaleX(1.006) scaleY(0.994);
+  }
+  50% {
+    transform: rotate(1.5deg) scaleX(0.996) scaleY(1.004);
+  }
+}
+
+/* 2. Hands on hips (Chống nạnh tự tin) — proud grounded lean & chest puff */
+@keyframes anime-hips {
+  0%, 100% {
+    transform: rotate(0deg) scaleX(1) scaleY(1);
+  }
+  18% {
+    transform: rotate(-2.2deg) scaleX(1.028) scaleY(1.018);
+  }
+  52% {
+    transform: rotate(-1.5deg) scaleX(1.024) scaleY(1.02);
+  }
+  78% {
+    transform: rotate(1.8deg) scaleX(1.02) scaleY(1.01);
+  }
+}
+
+/* 3. Scratching head (Gãi đầu suy nghĩ) — shy tilt + delicate rhythmic head-scratch micro-sway */
+@keyframes anime-scratch {
+  0%, 100% {
+    transform: rotate(0deg) scaleY(1);
+  }
+  16% {
+    transform: rotate(4.2deg) scaleY(0.992);
+  }
+  30% {
+    transform: rotate(2.6deg) scaleY(1.005);
+  }
+  44% {
+    transform: rotate(4.8deg) scaleY(0.99);
+  }
+  58% {
+    transform: rotate(3.1deg) scaleY(1.004);
+  }
+  74% {
+    transform: rotate(4.4deg) scaleY(0.992);
+  }
+}
+
+/* 4. Stretch & yawn (Vươn vai thư giãn) — slow grounded upward stretch, hold, exhale settle */
+@keyframes anime-stretch {
+  0%, 100% {
+    transform: scaleX(1) scaleY(1) rotate(0deg);
+  }
+  25% {
+    transform: scaleX(0.965) scaleY(1.055) rotate(-1.5deg);
+  }
+  55% {
+    transform: scaleX(0.96) scaleY(1.062) rotate(1.5deg);
+  }
+  78% {
+    transform: scaleX(1.028) scaleY(0.972) rotate(0deg);
+  }
+}
+
+/* 5. Daydream (Thả hồn mơ màng) — tranquil slow pendulum sway, feet anchored */
+@keyframes anime-daydream {
+  0%, 100% {
+    transform: rotate(-2.4deg) scaleY(0.995);
+  }
+  50% {
+    transform: rotate(2.6deg) scaleY(1.008);
+  }
+}
+
+/* 6. Hum music (Ngâm nga vui vẻ) — gentle musical tilt left & right, zero rubber bounce */
+@keyframes anime-hum {
+  0%, 100% {
+    transform: rotate(0deg) translateY(0px);
+  }
+  20% {
+    transform: rotate(-4deg) translateY(-1px);
+  }
+  40% {
+    transform: rotate(0deg) translateY(0px);
+  }
+  65% {
+    transform: rotate(4deg) translateY(-1px);
+  }
+  85% {
+    transform: rotate(0deg) translateY(0px);
+  }
+}
+
+/* 7. Inspect board (Chăm chú xem bài) — attentive forward lean & subtle double-check tilt */
+@keyframes anime-inspect {
+  0%, 100% {
+    transform: skewX(0deg) scale(1);
+  }
+  22% {
+    transform: skewX(-3.2deg) scale(1.022);
+  }
+  60% {
+    transform: skewX(-2.4deg) rotate(-1.5deg) scale(1.025);
+  }
+  82% {
+    transform: skewX(-1deg) scale(1.01);
+  }
+}
+
+/* 8. Shy fidget (Ngại ngùng lắc nhẹ) — tiny bashful grounded weight shift */
+@keyframes anime-shy {
+  0%, 100% {
+    transform: translateX(0px) rotate(0deg) scaleX(1);
+  }
+  25% {
+    transform: translateX(-2.5px) rotate(-2deg) scaleX(0.985);
+  }
+  50% {
+    transform: translateX(0px) rotate(0deg) scaleX(0.99);
+  }
+  75% {
+    transform: translateX(2.5px) rotate(2deg) scaleX(0.985);
+  }
+}
+
+/* 9. Doze off (Gà gật buồn ngủ) — authentic anime sleepy head-droop then tiny wake-up snap */
+@keyframes anime-doze {
+  0%, 100% {
+    transform: rotate(0deg) scaleY(1);
+  }
+  40% {
+    transform: rotate(4.2deg) scaleX(1.015) scaleY(0.975);
+  }
+  68% {
+    transform: rotate(7.2deg) scaleX(1.03) scaleY(0.948);
+  }
+  76% {
+    transform: rotate(-1.5deg) scaleX(0.99) scaleY(1.015);
+  }
+  88% {
+    transform: rotate(1deg) scaleY(0.995);
+  }
+}
+
+/* 10. Smug nod (Gật gù đắc ý) — two deliberate slow grounded approving nods */
+@keyframes anime-nod {
+  0%, 100% {
+    transform: scaleX(1) scaleY(1) rotate(0deg);
+  }
+  18% {
+    transform: scaleX(1.025) scaleY(0.958) rotate(2deg);
+  }
+  34% {
+    transform: scaleX(0.995) scaleY(1.012) rotate(-1deg);
+  }
+  54% {
+    transform: scaleX(1.025) scaleY(0.958) rotate(2deg);
+  }
+  72% {
+    transform: scaleX(0.995) scaleY(1.01) rotate(0deg);
+  }
+}
+
+/* 11. Femme Soul — Sipping wine happily (Nhấp rượu) */
+@keyframes anime-sip {
+  0%, 100% {
+    transform: rotate(0deg) scaleY(1);
+  }
+  28% {
+    transform: rotate(-3.5deg) translateY(-1px) scaleX(1.015) scaleY(0.99);
+  }
+  56% {
+    transform: rotate(-5.5deg) translateY(-2px) scaleX(1.02) scaleY(0.985);
+  }
+  80% {
+    transform: rotate(2deg) translateY(0px) scaleY(1.01);
+  }
+}
+
+/* 12. Femme Soul — Tipsy gentle figure-8 sway (Ngà ngà say) */
+@keyframes anime-tipsy {
+  0%, 100% {
+    transform: translateX(0px) rotate(-4.5deg) scaleY(0.99);
+  }
+  25% {
+    transform: translateX(3px) rotate(5.2deg) scaleY(1.01);
+  }
+  50% {
+    transform: translateX(0px) rotate(-3.2deg) scaleY(0.985);
+  }
+  75% {
+    transform: translateX(-3.5px) rotate(6deg) scaleY(1.005);
+  }
+}
+
+/* 13. Femme Soul — Fully drunk dizzy sway (Say xỉn lảo đảo) */
+@keyframes anime-drunk {
+  0%, 100% {
+    transform: translateX(-3px) rotate(-8.5deg) skewX(-2deg);
+  }
+  25% {
+    transform: translateX(4px) rotate(9.2deg) skewX(2.5deg) scaleY(0.97);
+  }
+  50% {
+    transform: translateX(-5px) rotate(-10deg) skewX(-3deg) scaleY(1.02);
+  }
+  75% {
+    transform: translateX(4.5px) rotate(7.8deg) skewX(2deg) scaleY(0.98);
+  }
+}
+
+/* Femme Soul — Wobbly staggering drunken walk */
+@keyframes chibi-drunk-walk {
+  0%, 100% {
+    transform: translateX(-4px) translateY(0px) rotate(-11deg) scale(1.01, 0.98);
+  }
+  25% {
+    transform: translateX(1px) translateY(-3.5px) rotate(3deg) scale(0.98, 1.03);
+  }
+  50% {
+    transform: translateX(5px) translateY(0.5px) rotate(11.5deg) scale(1.02, 0.97);
+  }
+  75% {
+    transform: translateX(-1px) translateY(-3px) rotate(-4deg) scale(0.98, 1.02);
+  }
+}
+
+/* 14. Femme Soule — Playful skull-coin toss bounce (Tung xu đầu lâu) */
+@keyframes anime-coin {
+  0%, 100% {
+    transform: rotate(0deg) translateY(0px) scale(1);
+  }
+  20% {
+    transform: rotate(-4deg) translateY(-3px) scale(1.02, 0.98);
+  }
+  42% {
+    transform: rotate(3.5deg) translateY(-1px) scale(0.99, 1.02);
+  }
+  68% {
+    transform: rotate(-2.5deg) translateY(-2px) scale(1.01, 0.99);
+  }
+}
+
+/* 15. Min — Graceful Lolita wave hello (Vẫy chào ngọt ngào) */
+@keyframes anime-wave-hello {
+  0%, 100% {
+    transform: rotate(0deg) translateY(0px) scale(1);
+  }
+  20% {
+    transform: rotate(-3.5deg) translateY(-2px) scale(1.015, 0.99);
+  }
+  45% {
+    transform: rotate(3.2deg) translateY(-1px) scale(0.995, 1.015);
+  }
+  70% {
+    transform: rotate(-2.5deg) translateY(-2px) scale(1.01, 0.995);
+  }
+}
+
+/* 16. Min — Teary bashful pout (Mếu máo nũng nịu) */
+@keyframes anime-sad-pout {
+  0%, 100% {
+    transform: translateX(0px) scaleX(1.01) scaleY(0.99);
+  }
+  25% {
+    transform: translateX(-1.5px) rotate(-1.6deg) scaleX(1.02) scaleY(0.98);
+  }
+  50% {
+    transform: translateX(0px) rotate(0deg) scaleX(1.015) scaleY(0.985);
+  }
+  75% {
+    transform: translateX(1.5px) rotate(1.6deg) scaleX(1.02) scaleY(0.98);
+  }
+}
+
+/* 17. Min — Cheerful pastel ribbon hop (Nhún nhảy vui vẻ) */
+@keyframes anime-joy-hop {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg) scale(1.03, 0.97);
+  }
+  28% {
+    transform: translateY(-6px) rotate(-3deg) scale(0.97, 1.04);
+  }
+  52% {
+    transform: translateY(0px) rotate(0deg) scale(1.035, 0.965);
+  }
+  76% {
+    transform: translateY(-5px) rotate(3deg) scale(0.98, 1.035);
+  }
+}
+
+/* Min — Lively running dress bounce paired with 4-frame running sprite cycle */
+@keyframes min-run-bounce {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(-3deg) scale(1.03, 0.97);
+  }
+  25% {
+    transform: translate3d(0, -6px, 0) rotate(0deg) scale(0.98, 1.03);
+  }
+  50% {
+    transform: translate3d(0, 0px, 0) rotate(3deg) scale(1.03, 0.97);
+  }
+  75% {
+    transform: translate3d(0, -6px, 0) rotate(0deg) scale(0.98, 1.03);
+  }
+}
+
+/* 18. Usagi — Smooth bouncy Fatsagi "YAHA!" cheer hop */
+@keyframes anime-usagi-yaha {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) scale(1.045, 0.955) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(0, -6.5px, 0) scale(0.96, 1.055) rotate(-2.8deg);
+  }
+  50% {
+    transform: translate3d(0, 0px, 0) scale(1.05, 0.95) rotate(1.2deg);
+  }
+  75% {
+    transform: translate3d(0, -6px, 0) scale(0.965, 1.05) rotate(2.8deg);
+  }
+}
+
+/* 19. Usagi — Silky melted mochi nap breathing */
+@keyframes anime-usagi-squish {
+  0%, 100% {
+    transform: scale(1.032, 0.965) rotate(-0.6deg);
+  }
+  50% {
+    transform: scale(0.985, 1.028) rotate(0.6deg);
+  }
+}
+
+/* Usagi — Smooth fluid sinusoidal Fatsagi waddle walk (zero jerky snap) */
+@keyframes usagi-waddle-walk {
+  0% {
+    transform: translate3d(0, 0px, 0) rotate(-4.2deg) scale(1.042, 0.96);
+  }
+  25% {
+    transform: translate3d(0, -4.5px, 0) rotate(0deg) scale(0.974, 1.032);
+  }
+  50% {
+    transform: translate3d(0, 0px, 0) rotate(4.2deg) scale(1.042, 0.96);
+  }
+  75% {
+    transform: translate3d(0, -4.5px, 0) rotate(0deg) scale(0.974, 1.032);
+  }
+  100% {
+    transform: translate3d(0, 0px, 0) rotate(-4.2deg) scale(1.042, 0.96);
+  }
+}
+
+@keyframes dizzy-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes anime-emote-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.75);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.04);
+  }
+  76% {
+    opacity: 1;
+    transform: translateY(-7px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-13px) scale(0.94);
+  }
+}
+
+@keyframes anime-emote-gentle {
+  0%, 100% {
+    opacity: 0.92;
+    transform: translateY(0px) scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.04);
+  }
+}
+
+@keyframes reaction-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.75);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, -14px) scale(1.08);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -56px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -76px) scale(0.92);
+  }
+}
+
+.animate-chibi-walk {
+  animation: chibi-walk-waddle 310ms ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-chibi-walk-body {
+  animation: chibi-walk-body-bounce 300ms ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-chibi-torso-walk {
+  animation: chibi-torso-walk 300ms ease-in-out infinite;
+  transform-origin: 50% 72%;
+}
+
+.animate-chibi-leg-left {
+  animation: chibi-leg-left-stride 300ms ease-in-out infinite;
+}
+
+.animate-chibi-leg-right {
+  animation: chibi-leg-right-stride 300ms ease-in-out infinite;
+}
+
+.animate-chibi-shadow-walk {
+  animation: chibi-shadow-walk 300ms ease-in-out infinite;
+}
+
+.animate-chibi-dust-a {
+  animation: chibi-dust-puff 380ms ease-out infinite;
+}
+
+.animate-chibi-dust-b {
+  animation: chibi-dust-puff 380ms ease-out 190ms infinite;
+}
+
+.animate-reaction-heart {
+  animation: reaction-heart-anim 720ms ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-reaction-idea {
+  animation: reaction-idea-anim 780ms ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-reaction-question {
+  animation: reaction-question-anim 900ms ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-reaction-spark {
+  animation: reaction-spark-anim 820ms ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-reaction-wave {
+  animation: reaction-wave-anim 680ms ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-breathe {
+  animation: anime-breathe 3.8s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-hips {
+  animation: anime-hips 3.2s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-scratch {
+  animation: anime-scratch 2.4s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-stretch {
+  animation: anime-stretch 3.4s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-daydream {
+  animation: anime-daydream 4.4s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-hum {
+  animation: anime-hum 2.6s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-inspect {
+  animation: anime-inspect 3.1s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-shy {
+  animation: anime-shy 2.5s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-doze {
+  animation: anime-doze 4.2s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-nod {
+  animation: anime-nod 2.7s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-sip {
+  animation: anime-sip 3.1s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-tipsy {
+  animation: anime-tipsy 2.9s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-drunk {
+  animation: anime-drunk 2.1s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-coin {
+  animation: anime-coin 2.2s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-chibi-drunk-walk {
+  animation: chibi-drunk-walk 560ms ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-wave-hello {
+  animation: anime-wave-hello 2.4s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-sad-pout {
+  animation: anime-sad-pout 2.8s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-joy-hop {
+  animation: anime-joy-hop 1.4s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-min-run {
+  animation: min-run-bounce 330ms ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-usagi-yaha {
+  animation: anime-usagi-yaha 1.45s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  transform-origin: bottom center;
+}
+
+.animate-anime-usagi-squish {
+  animation: anime-usagi-squish 3.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  transform-origin: bottom center;
+}
+
+.animate-usagi-waddle {
+  animation: usagi-waddle-walk 390ms cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  transform-origin: bottom center;
+}
+
+.animate-dizzy-spin {
+  animation: dizzy-spin 2.2s linear infinite;
+}
+
+.animate-anime-emote-pop {
+  animation: anime-emote-pop 2.2s ease-out infinite;
+}
+
+.animate-anime-emote-gentle {
+  animation: anime-emote-gentle 2.4s ease-in-out infinite;
+}
+
+@keyframes teleport-beam {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scaleX(0.35) scaleY(0.2);
+  }
+  20% {
+    opacity: 0.95;
+    transform: translateX(-50%) scaleX(1.15) scaleY(1);
+  }
+  70% {
+    opacity: 0.65;
+    transform: translateX(-50%) scaleX(0.7) scaleY(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scaleX(0.15) scaleY(1.15);
+  }
+}
+
+@keyframes teleport-arrive {
+  0% {
+    opacity: 0.15;
+    transform: scaleX(0.55) scaleY(1.38) translateY(-16px);
+  }
+  45% {
+    opacity: 1;
+    transform: scaleX(1.08) scaleY(0.94) translateY(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1) scaleY(1) translateY(0px);
+  }
+}
+
+@keyframes target-ring-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.6;
+  }
+}
+
+.animate-reaction-float {
+  animation: reaction-float 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-teleport-beam {
+  animation: teleport-beam 1050ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: bottom center;
+}
+
+.animate-teleport-arrive {
+  animation: teleport-arrive 750ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: bottom center;
+}
+
+.animate-target-ring {
+  animation: target-ring-pulse 1.8s ease-in-out infinite;
+}
+
+/* Seamless White-First -> Blue-Sweep Opener Transition (Zero White Box Behind Logo) */
+@keyframes opener-logo-vanish {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  24% {
+    opacity: 1;
+    transform: scale(0.95);
+  }
+  38% {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+@keyframes opener-white-wave {
+  0% {
+    opacity: 0.95;
+    transform: scale(3.8);
+  }
+  24% {
+    opacity: 1;
+    transform: scale(0.88);
+  }
+  42% {
+    opacity: 0.95;
+    transform: scale(1.35);
+  }
+  60% {
+    opacity: 0;
+    transform: scale(5.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(6.5);
+  }
+}
+
+@keyframes opener-white-ring {
+  0% {
+    opacity: 0.4;
+    transform: scale(2.8);
+  }
+  24% {
+    opacity: 1;
+    transform: scale(0.92);
+  }
+  46% {
+    opacity: 0.9;
+    transform: scale(1.65);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(5.8);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(7);
+  }
+}
+
+@keyframes opener-blue-solid {
+  0%, 18% {
+    opacity: 0;
+    transform: scale(0.05);
+  }
+  36% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(4.9);
+  }
+  84% {
+    opacity: 0.88;
+    transform: scale(6.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(7.4);
+  }
+}
+
+@keyframes opener-blue-ring {
+  0%, 24% {
+    opacity: 0;
+    transform: scale(0.06) rotate(-14deg);
+  }
+  44% {
+    opacity: 1;
+    transform: scale(1.18) rotate(0deg);
+  }
+  74% {
+    opacity: 0.85;
+    transform: scale(5.5) rotate(14deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(7.5) rotate(20deg);
+  }
+}
+
+@keyframes opener-white-exit {
+  0%, 50% {
+    opacity: 0;
+    transform: scale(0.04);
+  }
+  66% {
+    opacity: 0.95;
+    transform: scale(1.35);
+  }
+  88% {
+    opacity: 0.5;
+    transform: scale(4.8);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(7.2);
+  }
+}
+
+@keyframes klee-sparks {
+  0%, 20% {
+    opacity: 0;
+    transform: scale(0.45) rotate(-12deg);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.08) rotate(4deg);
+  }
+  74% {
+    opacity: 0.85;
+    transform: scale(1.55) rotate(14deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.1) rotate(24deg);
+  }
+}
+
+.animate-opener-logo-vanish {
+  animation: opener-logo-vanish 1.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-opener-white-wave {
+  animation: opener-white-wave 1.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-opener-white-ring {
+  animation: opener-white-ring 1.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-opener-blue-solid {
+  animation: opener-blue-solid 1.68s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-opener-blue-ring {
+  animation: opener-blue-ring 1.68s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-opener-white-exit {
+  animation: opener-white-exit 1.68s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-klee-sparks {
+  animation: klee-sparks 1.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Glitch Fog-of-War Perimeter & Boundary Interference (Light/Chromatic Static — NO Solid Black Void) */
+@keyframes glitch-scan-jitter {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.72;
+  }
+  25% {
+    transform: translate3d(-4px, 1px, 0);
+    opacity: 0.92;
+  }
+  50% {
+    transform: translate3d(5px, -1px, 0);
+    opacity: 0.68;
+  }
+  75% {
+    transform: translate3d(-2px, 2px, 0);
+    opacity: 0.95;
+  }
+}
+
+@keyframes splash-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.glitch-fog-surface {
+  background-color: #dbe4f2;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(37, 99, 235, 0.18) 0px,
+      rgba(37, 99, 235, 0.18) 2px,
+      rgba(248, 250, 252, 0.88) 2px,
+      rgba(248, 250, 252, 0.88) 5px,
+      rgba(15, 23, 42, 0.12) 5px,
+      rgba(15, 23, 42, 0.12) 7px,
+      transparent 7px,
+      transparent 13px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(56, 189, 248, 0.2) 0px,
+      rgba(56, 189, 248, 0.2) 8px,
+      transparent 8px,
+      transparent 34px,
+      rgba(37, 99, 235, 0.16) 34px,
+      rgba(37, 99, 235, 0.16) 40px,
+      transparent 40px,
+      transparent 76px
+    ),
+    repeating-linear-gradient(
+      -10deg,
+      rgba(148, 163, 184, 0.24) 0px,
+      rgba(148, 163, 184, 0.24) 16px,
+      rgba(255, 255, 255, 0.5) 16px,
+      rgba(255, 255, 255, 0.5) 32px
+    );
+}
+
+.glitch-edge-band {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(37, 99, 235, 0.26) 0px,
+      rgba(37, 99, 235, 0.26) 2px,
+      rgba(255, 255, 255, 0.8) 2px,
+      rgba(255, 255, 255, 0.8) 4px,
+      rgba(14, 165, 233, 0.24) 4px,
+      rgba(14, 165, 233, 0.24) 6px,
+      rgba(30, 41, 59, 0.14) 6px,
+      rgba(30, 41, 59, 0.14) 9px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.45) 0px,
+      rgba(255, 255, 255, 0.45) 18px,
+      rgba(37, 99, 235, 0.22) 18px,
+      rgba(37, 99, 235, 0.22) 24px,
+      transparent 24px,
+      transparent 52px
+    );
+  animation: glitch-scan-jitter 360ms steps(2, end) infinite;
+}
+
+.animate-splash-shimmer {
+  animation: splash-shimmer 1.1s linear infinite;
+}
+
+@keyframes plaza-corner-breathe {
+  0%, 100% {
+    opacity: 0.42;
+    transform: translate3d(0px, 0px, 0);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate3d(var(--corner-dx, 0px), var(--corner-dy, 0px), 0);
+  }
+}
+
+.animate-plaza-corner {
+  animation: plaza-corner-breathe 3.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes start-border-slow-fade {
+  0%, 100% {
+    opacity: 0.14;
+  }
+  50% {
+    opacity: 0.96;
+  }
+}
+
+.animate-start-border-fade {
+  animation: start-border-slow-fade 3.6s ease-in-out infinite;
+  will-change: opacity;
+}
+
+@keyframes walk-target-corner-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--wt-dx, 0px), var(--wt-dy, 0px), 0) scale(1.15);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(calc(var(--wt-dx, 0px) * 0.72), calc(var(--wt-dy, 0px) * 0.72), 0) scale(1);
+  }
+  72% {
+    opacity: 0.92;
+    transform: translate3d(0px, 0px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--wt-dx, 0px) * -0.18), calc(var(--wt-dy, 0px) * -0.18), 0) scale(0.75);
+  }
+}
+
+@keyframes walk-target-dot-fade {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  30% {
+    opacity: 0.95;
+    transform: scale(1.1);
+  }
+  75% {
+    opacity: 0.85;
+    transform: scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+}
+
+.animate-walk-target-corner {
+  animation: walk-target-corner-in 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-walk-target-dot {
+  animation: walk-target-dot-fade 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* Arcane Magic Circle Summon Ritual */
+@keyframes magic-circle-spin-cw {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes magic-circle-spin-ccw {
+  0% {
+    transform: rotate(360deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes magic-circle-pulse {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 50%) scale(0.42);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, 50%) scale(1.04);
+  }
+  82% {
+    opacity: 0.96;
+    transform: translate(-50%, 50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 50%) scale(1.14);
+  }
+}
+
+.animate-magic-circle-outer {
+  animation: magic-circle-spin-cw 2.6s linear infinite;
+  transform-origin: center;
+}
+
+.animate-magic-circle-inner {
+  animation: magic-circle-spin-ccw 1.8s linear infinite;
+  transform-origin: center;
+}
+
+.animate-magic-circle-fade {
+  animation: magic-circle-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* Personal Locked Drawing Zone — softly fades in, disappears, and periodically reappears */
+@keyframes author-zone-periodic-pulse {
+  0% {
+    opacity: 0.08;
+  }
+  12% {
+    opacity: 0.88;
+  }
+  30% {
+    opacity: 0.82;
+  }
+  46% {
+    opacity: 0;
+  }
+  84% {
+    opacity: 0;
+  }
+  94% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0.08;
+  }
+}
+
+.animate-author-zone-pulse {
+  animation: author-zone-periodic-pulse 11s ease-in-out infinite;
+  will-change: opacity;
+}
+
+/* One-shot technical frame for SHAPE & TEXT: appears once on creation, then vanishes completely */
+@keyframes object-frame-flash-once {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.92;
+  }
+  68% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-object-frame-once {
+  animation: object-frame-flash-once 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: opacity;
+}
+
+/* 10-second ANVA Black-Border Chat Bubble Pop-in */
+@keyframes chat-bubble-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0px) scale(1);
+  }
+}
+
+.animate-chat-bubble-in {
+  animation: chat-bubble-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* Blinking Summon Alert directly above the Hexagram Summon button */
+@keyframes summon-alert-blink {
+  0%, 100% {
+    box-shadow: 0 12px 28px rgba(37, 99, 235, 0.32), 0 0 0 0 rgba(37, 99, 235, 0.55);
+    border-color: #2563EB;
+  }
+  50% {
+    box-shadow: 0 12px 28px rgba(250, 204, 21, 0.42), 0 0 0 6px rgba(37, 99, 235, 0);
+    border-color: #FACC15;
+  }
+}
+
+.animate-summon-alert-blink {
+  animation: summon-alert-blink 1.15s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-chibi-walk,
+  .animate-chibi-torso-walk,
+  .animate-chibi-leg-left,
+  .animate-chibi-leg-right,
+  .animate-reaction-heart,
+  .animate-reaction-idea,
+  .animate-reaction-question,
+  .animate-reaction-spark,
+  .animate-reaction-wave,
+  .animate-anime-breathe,
+  .animate-anime-hips,
+  .animate-anime-scratch,
+  .animate-anime-stretch,
+  .animate-anime-daydream,
+  .animate-anime-hum,
+  .animate-anime-inspect,
+  .animate-anime-shy,
+  .animate-anime-doze,
+  .animate-anime-nod,
+  .animate-anime-sip,
+  .animate-anime-tipsy,
+  .animate-anime-drunk,
+  .animate-anime-coin,
+  .animate-anime-wave-hello,
+  .animate-anime-sad-pout,
+  .animate-anime-joy-hop,
+  .animate-min-run,
+  .animate-anime-usagi-yaha,
+  .animate-anime-usagi-squish,
+  .animate-usagi-waddle,
+  .animate-chibi-drunk-walk,
+  .animate-dizzy-spin,
+  .animate-anime-emote-pop,
+  .animate-anime-emote-gentle,
+  .animate-reaction-float,
+  .animate-teleport-beam,
+  .animate-teleport-arrive,
+  .animate-target-ring,
+  .animate-opener-logo-vanish,
+  .animate-opener-white-wave,
+  .animate-opener-white-ring,
+  .animate-opener-blue-solid,
+  .animate-opener-blue-ring,
+  .animate-opener-white-exit,
+  .animate-klee-sparks,
+  .glitch-fog-surface,
+  .glitch-edge-band,
+  .animate-splash-shimmer,
+  .animate-plaza-corner,
+  .animate-start-border-fade,
+  .animate-walk-target-corner,
+  .animate-walk-target-dot,
+  .animate-magic-circle-outer,
+  .animate-magic-circle-inner,
+  .animate-magic-circle-fade,
+  .animate-author-zone-pulse,
+  .animate-object-frame-once,
+  .animate-chat-bubble-in,
+  .animate-summon-alert-blink {
+    animation: none;
+  }
+}

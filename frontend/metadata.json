@@ -1,0 +1,6 @@
+{
+  "name": "Anva World",
+  "description": "Chỉ đơn giản là Canva, nhưng bạn ở trong đó luôn",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

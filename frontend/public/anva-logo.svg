@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 260" fill="none">
+  <defs>
+    <!-- Horizontal rectangular white band slicing straight across the electric-blue C -->
+    <mask id="anva-c-rect-cut">
+      <rect width="420" height="260" fill="white" />
+      <rect x="0" y="92" width="268" height="74" fill="black" />
+    </mask>
+  </defs>
+
+  <!-- Giant geometric electric-blue (#2563EB) C sliced cleanly by the horizontal band -->
+  <path
+    d="M 342 66 A 96 96 0 1 0 342 194 L 302 165 A 47 47 0 1 1 302 95 Z"
+    fill="#2563EB"
+    mask="url(#anva-c-rect-cut)"
+  />
+
+  <!-- Bold condensed italic pure-black "Anva" sitting inside the horizontal cutout band -->
+  <g transform="translate(36, 158) skewX(-16)">
+    <text
+      x="0"
+      y="0"
+      font-family="'Barlow Semi Condensed', 'Oswald', 'Arial Narrow', 'Impact', sans-serif"
+      font-weight="800"
+      font-size="112"
+      letter-spacing="-2.5"
+      fill="#000000"
+    >Anva</text>
+  </g>
+</svg>

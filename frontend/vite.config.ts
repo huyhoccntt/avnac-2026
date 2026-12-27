@@ -1,95 +1,51 @@
-import { createRequire } from 'node:module'
-import { fileURLToPath } from 'node:url'
-import tailwindcss from '@tailwindcss/vite'
-import { tanstackRouter } from '@tanstack/router-plugin/vite'
-import viteReact from '@vitejs/plugin-react'
-import { defineConfig, loadEnv } from 'vite'
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import fs from 'fs';
+import path from 'path';
+import {defineConfig} from 'vite';
 
-const require = createRequire(import.meta.url)
-
-const standardJsonEsm = fileURLToPath(
-  new URL('./node_modules/@standard-community/standard-json/dist/index.js', import.meta.url),
-)
-
-const proEditorSidebarIconsModule = fileURLToPath(
-  new URL('./src/lib/editor-sidebar-icons.pro.ts', import.meta.url),
-)
-
-const proHugeiconsBrandIconModule = fileURLToPath(
-  new URL('./src/lib/hugeicons-brand-icon.pro.ts', import.meta.url),
-)
-
-const hasHugeiconsPro = (() => {
-  try {
-    require.resolve('@hugeicons-pro/core-solid-rounded/package.json')
-    return true
-  } catch {
-    return false
-  }
-})()
-
-const config = defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '')
-  console.info(
-    `[icons] ${hasHugeiconsPro ? 'Hugeicons Pro detected' : 'Hugeicons Pro not installed; using free fallback'}`,
-  )
+export default defineConfig(() => {
   return {
-    base: env.VITE_BASE_PATH || '/',
-    resolve: {
-      tsconfigPaths: true,
-      alias: [
-        ...(hasHugeiconsPro
-          ? [
-              {
-                find: /^@\/lib\/editor-sidebar-icons$/,
-                replacement: proEditorSidebarIconsModule,
-              },
-              {
-                find: /^@\/lib\/hugeicons-brand-icon$/,
-                replacement: proHugeiconsBrandIconModule,
-              },
-            ]
-          : []),
-        // Rolldown/Vite 8 can't parse `.cjs` files that contain dynamic
-        // `await import(...)`. Force this dep to its ESM entry so the
-        // `require` condition from @tambo-ai/client never pulls the CJS
-        // shards through the production client build.
-        {
-          find: /^@standard-community\/standard-json$/,
-          replacement: standardJsonEsm,
-        },
-      ],
-    },
-    plugins: [tanstackRouter({ target: 'react' }), tailwindcss(), viteReact()],
-    server: {
-      proxy: {
-        '/ingest': {
-          target: env.VITE_PUBLIC_POSTHOG_HOST,
-          changeOrigin: true,
-          rewrite: (path: string) => path.replace(/^\/ingest/, ''),
-        },
-        // Mirrors production: Vercel mounts the backend at /api (vercel.json).
-        // Browser uses same-origin /api; only the dev server proxies to localhost.
-        '/api': {
-          target: 'http://localhost:3001',
-          changeOrigin: true,
-          rewrite: (path: string) => path.replace(/^\/api/, ''),
-        },
-        '/documents': {
-          target: 'http://localhost:3001',
-          changeOrigin: true,
-        },
-        '/health': {
-          target: 'http://localhost:3001',
-          changeOrigin: true,
-        },
-        '/auth': {
-          target: 'http://localhost:3001',
-          changeOrigin: true,
+    base: process.env.VITE_BASE_PATH || '/',
+    plugins: [
+      react(),
+      tailwindcss(),
+      // Copies src/assets into dist/ so root-relative URLs like
+      // "/src/assets/images/..." (e.g. generate_image output) still resolve
+      // in production builds. Do not remove.
+      {
+        name: 'copy-unbundled-src-assets',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distAssets = path.resolve(distDir, 'src/assets');
+          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
         },
       },
+    ],
+    // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
+    // with HMR disabled cannot split React across mismatched .vite/deps hashes.
+    optimizeDeps: {
+      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
     },
-  }
-})
-
-export default config
+    resolve: {
+      dedupe: ['react', 'react-dom'],
+      alias: {
+        '@': path.resolve(__dirname, '.'),
+      },
+    },
+    server: {
+      // HMR is disabled in AI Studio via DISABLE_HMR env var.
+      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      hmr: process.env.DISABLE_HMR !== 'true',
+      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
+      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+  };
+});
