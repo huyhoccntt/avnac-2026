@@ -11,7 +11,7 @@ export const TRENDING_STICKERS: readonly TrendingSticker[] = [
   {
     id: 'frutiger-aero-orb',
     name: 'Frutiger Aero Glass Orb',
-    src: '/stickers/frutiger-aero-orb.jpg',
+    src: `${import.meta.env.BASE_URL}stickers/frutiger-aero-orb.jpg`,
     trend: 'Frutiger Aero',
     width: 640,
     height: 640,
@@ -19,7 +19,7 @@ export const TRENDING_STICKERS: readonly TrendingSticker[] = [
   {
     id: 'digi-cute-star',
     name: 'Digi-Cute Holo Star',
-    src: '/stickers/digi-cute-star.jpg',
+    src: `${import.meta.env.BASE_URL}stickers/digi-cute-star.jpg`,
     trend: 'Digi-Cute Y2K',
     width: 640,
     height: 640,
@@ -27,7 +27,7 @@ export const TRENDING_STICKERS: readonly TrendingSticker[] = [
   {
     id: 'tactile-craft-botanical',
     name: 'Tactile Craft Botanical',
-    src: '/stickers/tactile-craft-botanical.jpg',
+    src: `${import.meta.env.BASE_URL}stickers/tactile-craft-botanical.jpg`,
     trend: 'Tactile Craft',
     width: 640,
     height: 640,
@@ -35,7 +35,7 @@ export const TRENDING_STICKERS: readonly TrendingSticker[] = [
   {
     id: 'neon-noir-bolt',
     name: 'Neon-Noir Cyber Bolt',
-    src: '/stickers/neon-noir-bolt.jpg',
+    src: `${import.meta.env.BASE_URL}stickers/neon-noir-bolt.jpg`,
     trend: 'Neon-Noir',
     width: 640,
     height: 640,
@@ -43,7 +43,7 @@ export const TRENDING_STICKERS: readonly TrendingSticker[] = [
   {
     id: 'sunflower-badge',
     name: 'Sunflower Badge',
-    src: '/stickers/sunflower-badge.webp',
+    src: `${import.meta.env.BASE_URL}stickers/sunflower-badge.webp`,
     trend: 'Tactile Craft',
     width: 480,
     height: 480,
@@ -51,7 +51,7 @@ export const TRENDING_STICKERS: readonly TrendingSticker[] = [
   {
     id: 'shooting-star-badge',
     name: 'Shooting Star Badge',
-    src: '/stickers/shooting-star-badge.webp',
+    src: `${import.meta.env.BASE_URL}stickers/shooting-star-badge.webp`,
     trend: 'Digi-Cute Y2K',
     width: 480,
     height: 480,
@@ -59,7 +59,7 @@ export const TRENDING_STICKERS: readonly TrendingSticker[] = [
   {
     id: 'donut',
     name: 'Glazed Donut',
-    src: '/stickers/donut.webp',
+    src: `${import.meta.env.BASE_URL}stickers/donut.webp`,
     trend: 'Playful Classics',
     width: 480,
     height: 480,
@@ -67,7 +67,7 @@ export const TRENDING_STICKERS: readonly TrendingSticker[] = [
   {
     id: 'lollipop',
     name: 'Swirl Lollipop',
-    src: '/stickers/lollipop.webp',
+    src: `${import.meta.env.BASE_URL}stickers/lollipop.webp`,
     trend: 'Playful Classics',
     width: 480,
     height: 480,
@@ -75,7 +75,7 @@ export const TRENDING_STICKERS: readonly TrendingSticker[] = [
   {
     id: 'pineapple',
     name: 'Retro Pineapple',
-    src: '/stickers/pineapple.webp',
+    src: `${import.meta.env.BASE_URL}stickers/pineapple.webp`,
     trend: 'Playful Classics',
     width: 480,
     height: 480,
@@ -83,7 +83,7 @@ export const TRENDING_STICKERS: readonly TrendingSticker[] = [
   {
     id: 'leaf',
     name: 'Botanical Leaf',
-    src: '/stickers/leaf.webp',
+    src: `${import.meta.env.BASE_URL}stickers/leaf.webp`,
     trend: 'Tactile Craft',
     width: 480,
     height: 480,

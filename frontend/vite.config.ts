@@ -34,7 +34,7 @@ const config = defineConfig(({ mode }) => {
     `[icons] ${hasHugeiconsPro ? 'Hugeicons Pro detected' : 'Hugeicons Pro not installed; using free fallback'}`,
   )
   return {
-    base: '/',
+    base: env.VITE_BASE_PATH || '/',
     resolve: {
       tsconfigPaths: true,
       alias: [
