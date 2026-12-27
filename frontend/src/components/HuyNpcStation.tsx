@@ -42,7 +42,7 @@ export const HuyNpcStation: React.FC = React.memo(() => {
     };
   }, []);
 
-  const footY = WORLD_CENTER_Y + 95;
+  const footY = WORLD_CENTER_Y + 85;
   const depthZ = computeDepthZIndex(footY);
 
   return (
@@ -51,8 +51,8 @@ export const HuyNpcStation: React.FC = React.memo(() => {
         data-testid="npc-huy-hoshino"
         className="absolute pointer-events-auto select-none flex flex-col items-center"
         style={{
-          left: WORLD_CENTER_X + 350,
-          top: WORLD_CENTER_Y - 35,
+          left: WORLD_CENTER_X - 245,
+          top: WORLD_CENTER_Y - 12,
           zIndex: depthZ,
         }}
         onPointerDown={(e) => e.stopPropagation()}
