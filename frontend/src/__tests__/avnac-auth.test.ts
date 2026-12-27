@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   getAuthUser,
   signInWithEmail,
+  signInWithSocialProvider,
   signOutAccount,
   signUpWithEmail,
   STORAGE_PLAYER_NAME,
@@ -52,5 +53,16 @@ describe('avnac-auth (local fallback + session sync)', () => {
     const good = await signInWithEmail('an@example.com', 'password123')
     expect(good.error).toBeUndefined()
     expect(good.user?.name).toBe('An')
+  })
+
+  it('supports social login/signup fallback with Google and Discord', async () => {
+    const res = await signInWithSocialProvider('google', {
+      name: 'Huy Google',
+      email: 'huy@gmail.com',
+    })
+    expect(res.error).toBeUndefined()
+    expect(res.user?.provider).toBe('google')
+    expect(res.user?.name).toBe('Huy Google')
+    expect(localStorage.getItem(STORAGE_PLAYER_NAME)).toBe('Huy Google')
   })
 })

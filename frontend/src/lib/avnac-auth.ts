@@ -1,10 +1,13 @@
 import { getPublicApiBase } from './public-api-base'
 
+export type SocialProvider = 'google' | 'github' | 'discord' | 'facebook'
+
 export type AvnacUser = {
   id: string
   name: string
   email: string
   mode: 'cloud' | 'local'
+  provider?: SocialProvider | 'email'
 }
 
 export const STORAGE_CHIBI_ID = 'avnac-player-chibi-id'
@@ -255,4 +258,52 @@ export async function signOutAccount(): Promise<void> {
     /* ignore */
   }
   saveLocalSession(null)
+}
+
+const SOCIAL_PROVIDER_LABELS: Record<SocialProvider, string> = {
+  google: 'Google',
+  github: 'GitHub',
+  discord: 'Discord',
+  facebook: 'Facebook',
+}
+
+export async function signInWithSocialProvider(
+  provider: SocialProvider,
+  profile?: { name?: string; email?: string },
+): Promise<{ user?: AvnacUser; redirected?: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${getPublicApiBase()}/auth/sign-in/social`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({
+        provider,
+        callbackURL: typeof window !== 'undefined' ? window.location.href : '/',
+      }),
+    })
+    if (res.ok) {
+      const json = (await res.json()) as { url?: string; redirect?: boolean }
+      if (json.url && typeof window !== 'undefined') {
+        window.location.href = json.url
+        return { redirected: true }
+      }
+    }
+  } catch {
+    /* backend offline or OAuth not configured; use Studio Social Profile */
+  }
+
+  const label = SOCIAL_PROVIDER_LABELS[provider]
+  const cleanName = profile?.name?.trim() || `${label} User`
+  const cleanEmail =
+    profile?.email?.trim().toLowerCase() || `${provider}.studio@avnac.local`
+
+  const localUser: AvnacUser = {
+    id: crypto.randomUUID(),
+    name: cleanName,
+    email: cleanEmail,
+    mode: 'local',
+    provider,
+  }
+  saveLocalSession(localUser)
+  return { user: localUser }
 }
