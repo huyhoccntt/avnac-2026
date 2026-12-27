@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { PLAYABLE_CHIBIS, type PlayableChibi } from '../../data/playable-chibis'
 import { generateNpcCritique, STUDIO_NPCS, type StudioNpc } from '../../data/studio-npcs'
 import { createComment, type DocumentComment, fetchComments } from '../../lib/avnac-comments'
 import { idbGetEditorRecord } from '../../lib/avnac-editor-idb'
+import { getTransparentSpriteUrl } from '../../lib/sprite-cutout'
+import ChibiSelectorModal from './chibi-selector-modal'
 
 type Props = {
   documentId: string
@@ -11,6 +14,7 @@ type Props = {
 }
 
 type ReactionAnim = 'heart' | 'idea' | 'question' | 'spark' | 'wave' | null
+type IdleVariant = 'breathe' | 'inspect' | 'daydream' | 'nod'
 
 type ActorPos = {
   x: number
@@ -19,17 +23,20 @@ type ActorPos = {
   bubble: string | null
   walking?: boolean
   reaction?: ReactionAnim
+  idleVariant?: IdleVariant
 }
 
-const BASE_URL =
-  typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL ? import.meta.env.BASE_URL : '/'
+const STORAGE_CHIBI_ID = 'avnac-player-chibi-id'
+const STORAGE_PLAYER_NAME = 'avnac-player-name'
 
 const INITIAL_NPC_POSITIONS: Record<string, { x: number; y: number }> = {
-  'aria-director': { x: 18, y: 74 },
-  'kaito-noir': { x: 30, y: 80 },
-  'mika-craft': { x: 70, y: 78 },
-  'yuna-y2k': { x: 82, y: 72 },
+  'aria-director': { x: 17, y: 72 },
+  'kaito-noir': { x: 29, y: 79 },
+  'mika-craft': { x: 71, y: 77 },
+  'yuna-y2k': { x: 83, y: 70 },
 }
+
+const IDLE_VARIANTS: IdleVariant[] = ['breathe', 'inspect', 'daydream', 'nod']
 
 const QUICK_EMOJIS: Array<{ emoji: string; anim: Exclude<ReactionAnim, null> }> = [
   { emoji: '❤️', anim: 'heart' },
@@ -45,6 +52,37 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
 }
 
+function getIdleClass(variant?: IdleVariant): string {
+  if (variant === 'inspect') return 'animate-chibi-idle-inspect'
+  if (variant === 'daydream') return 'animate-chibi-idle-daydream'
+  if (variant === 'nod') return 'animate-chibi-idle-nod'
+  return 'animate-chibi-breathe'
+}
+
+function TransparentChibiImg({
+  src,
+  alt,
+  className,
+}: {
+  src: string
+  alt: string
+  className?: string
+}) {
+  const [resolvedSrc, setResolvedSrc] = useState(src)
+
+  useEffect(() => {
+    let cancelled = false
+    void getTransparentSpriteUrl(src).then(url => {
+      if (!cancelled) setResolvedSrc(url)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [src])
+
+  return <img src={resolvedSrc} alt={alt} draggable={false} className={className} />
+}
+
 export default function WorldNpcOverlay({
   documentId,
   visible,
@@ -53,18 +91,34 @@ export default function WorldNpcOverlay({
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [walkMode, setWalkMode] = useState(false)
+  const [selectorOpen, setSelectorOpen] = useState(false)
+  const [selectedChibiId, setSelectedChibiId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(STORAGE_CHIBI_ID) || 'dusk-bean'
+    } catch {
+      return 'dusk-bean'
+    }
+  })
+  const [playerName, setPlayerName] = useState<string>(() => {
+    try {
+      return localStorage.getItem(STORAGE_PLAYER_NAME) || 'Bạn'
+    } catch {
+      return 'Bạn'
+    }
+  })
   const [walkTarget, setWalkTarget] = useState<{ x: number; y: number } | null>(null)
   const [player, setPlayer] = useState<ActorPos>({
     x: 50,
-    y: 78,
+    y: 77,
     facing: 'right',
-    bubble: 'Dùng WASD / phím mũi tên hoặc bật Đi bộ để di chuyển!',
+    bubble: 'Dùng WASD / mũi tên hoặc bật Đi bộ để di chuyển!',
     walking: false,
     reaction: null,
+    idleVariant: 'breathe',
   })
   const [npcStates, setNpcStates] = useState<Record<string, ActorPos>>(() => {
     const out: Record<string, ActorPos> = {}
-    for (const npc of STUDIO_NPCS) {
+    for (const [idx, npc] of STUDIO_NPCS.entries()) {
       const base = INITIAL_NPC_POSITIONS[npc.id] ?? { x: 50, y: 75 }
       out[npc.id] = {
         x: base.x,
@@ -72,6 +126,7 @@ export default function WorldNpcOverlay({
         facing: base.x < 50 ? 'right' : 'left',
         bubble: npc.greeting,
         walking: false,
+        idleVariant: IDLE_VARIANTS[idx % IDLE_VARIANTS.length],
       }
     }
     return out
@@ -81,6 +136,9 @@ export default function WorldNpcOverlay({
   const [chatInput, setChatInput] = useState('')
   const [busyNpcId, setBusyNpcId] = useState<string | null>(null)
   const pressedKeysRef = useRef<Set<string>>(new Set())
+
+  const activeChibi =
+    PLAYABLE_CHIBIS.find(c => c.id === selectedChibiId) ?? PLAYABLE_CHIBIS[0]
 
   const refreshComments = useCallback(async () => {
     if (!documentId) return
@@ -93,13 +151,25 @@ export default function WorldNpcOverlay({
     void refreshComments()
     const timer = window.setTimeout(() => {
       setPlayer(prev =>
-        prev.bubble === 'Dùng WASD / phím mũi tên hoặc bật Đi bộ để di chuyển!'
+        prev.bubble === 'Dùng WASD / mũi tên hoặc bật Đi bộ để di chuyển!'
           ? { ...prev, bubble: null }
           : prev,
       )
     }, 5000)
     return () => window.clearTimeout(timer)
   }, [visible, refreshComments])
+
+  // Cycle idle poses naturally for player & NPCs
+  useEffect(() => {
+    if (!visible) return
+    const timer = window.setInterval(() => {
+      setPlayer(prev => ({
+        ...prev,
+        idleVariant: IDLE_VARIANTS[Math.floor(Math.random() * IDLE_VARIANTS.length)],
+      }))
+    }, 4500)
+    return () => window.clearInterval(timer)
+  }, [visible])
 
   // Gentle idle wandering for NPCs with grounded walk waddle
   useEffect(() => {
@@ -119,7 +189,7 @@ export default function WorldNpcOverlay({
           10,
           Math.min(90, Math.max(base.x - 10, Math.min(base.x + 10, cur.x + dx))),
         )
-        const clampedY = Math.max(58, Math.min(88, cur.y + dy))
+        const clampedY = Math.max(58, Math.min(86, cur.y + dy))
         next[pick.id] = {
           ...cur,
           x: clampedX,
@@ -134,10 +204,17 @@ export default function WorldNpcOverlay({
         setNpcStates(prev => {
           const cur = prev[pick.id]
           if (!cur?.walking) return prev
-          return { ...prev, [pick.id]: { ...cur, walking: false } }
+          return {
+            ...prev,
+            [pick.id]: {
+              ...cur,
+              walking: false,
+              idleVariant: IDLE_VARIANTS[Math.floor(Math.random() * IDLE_VARIANTS.length)],
+            },
+          }
         })
       }, 950)
-    }, 3200)
+    }, 3400)
     return () => {
       window.clearInterval(timer)
       if (stopTimer !== null) window.clearTimeout(stopTimer)
@@ -148,7 +225,7 @@ export default function WorldNpcOverlay({
   useEffect(() => {
     if (!visible) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (selectorOpen || isEditableTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
       const key = e.key.toLowerCase()
       if (
         key === 'w' ||
@@ -178,7 +255,7 @@ export default function WorldNpcOverlay({
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
     }
-  }, [visible])
+  }, [visible, selectorOpen])
 
   useEffect(() => {
     if (!visible) return
@@ -198,13 +275,13 @@ export default function WorldNpcOverlay({
 
       if (vx !== 0 || vy !== 0) {
         const len = Math.hypot(vx, vy)
-        const speed = 26 // % per second
+        const speed = 26
         const dx = (vx / len) * speed * dt
         const dy = (vy / len) * speed * dt
         setPlayer(prev => ({
           ...prev,
           x: Math.max(6, Math.min(94, prev.x + dx)),
-          y: Math.max(12, Math.min(90, prev.y + dy)),
+          y: Math.max(12, Math.min(88, prev.y + dy)),
           facing: dx !== 0 ? (dx > 0 ? 'right' : 'left') : prev.facing,
           walking: true,
         }))
@@ -223,7 +300,7 @@ export default function WorldNpcOverlay({
           return {
             ...prev,
             x: Math.max(6, Math.min(94, prev.x + dx)),
-            y: Math.max(12, Math.min(90, prev.y + dy)),
+            y: Math.max(12, Math.min(88, prev.y + dy)),
             facing: Math.abs(dx) > 0.01 ? (dx > 0 ? 'right' : 'left') : prev.facing,
             walking: true,
           }
@@ -243,8 +320,19 @@ export default function WorldNpcOverlay({
     if (!walkMode || !containerRef.current) return
     const rect = containerRef.current.getBoundingClientRect()
     const xPct = Math.max(6, Math.min(94, ((e.clientX - rect.left) / rect.width) * 100))
-    const yPct = Math.max(12, Math.min(90, ((e.clientY - rect.top) / rect.height) * 100))
+    const yPct = Math.max(12, Math.min(88, ((e.clientY - rect.top) / rect.height) * 100))
     setWalkTarget({ x: xPct, y: yPct })
+  }
+
+  const handleSelectChibi = (chibi: PlayableChibi, nextName: string) => {
+    setSelectedChibiId(chibi.id)
+    setPlayerName(nextName)
+    try {
+      localStorage.setItem(STORAGE_CHIBI_ID, chibi.id)
+      localStorage.setItem(STORAGE_PLAYER_NAME, nextName)
+    } catch {
+      /* ignore storage errors */
+    }
   }
 
   const triggerNpcReview = async (npc: StudioNpc) => {
@@ -302,7 +390,7 @@ export default function WorldNpcOverlay({
 
     if (persistComment) {
       await createComment(documentId, {
-        authorName: 'Bạn',
+        authorName: playerName,
         authorRole: 'user',
         body: clean,
       })
@@ -317,7 +405,7 @@ export default function WorldNpcOverlay({
     ? 'animate-chibi-walk'
     : player.reaction
       ? `animate-chibi-reaction-${player.reaction}`
-      : 'animate-chibi-breathe'
+      : getIdleClass(player.idleVariant)
 
   return (
     <div
@@ -327,26 +415,28 @@ export default function WorldNpcOverlay({
         walkMode ? 'pointer-events-auto cursor-crosshair' : 'pointer-events-none'
       }`}
     >
-      {/* Top-right controls hint pill (AvnaC World style) */}
-      <div className="pointer-events-auto absolute right-4 top-3 hidden rounded-lg border border-black/[0.08] bg-white/90 px-3 py-1.5 text-[11px] font-medium text-neutral-600 shadow-sm backdrop-blur sm:block">
-        WASD / Mũi tên: Di chuyển · {walkMode ? 'Click nền: Đi tới' : 'Click NPC: Nhận xét'}
+      {/* Top-right controls hint pill */}
+      <div className="pointer-events-auto absolute right-4 top-3 hidden items-center gap-2 rounded-full border border-black/[0.08] bg-white/90 px-3.5 py-1.5 text-[11px] font-medium text-neutral-600 shadow-sm backdrop-blur-md sm:flex">
+        <span>WASD / Mũi tên: Di chuyển</span>
+        <span className="text-neutral-300">•</span>
+        <span>{walkMode ? 'Click nền: Đi tới' : 'Click NPC: Nhận xét'}</span>
       </div>
 
-      {/* Click-to-walk target marker */}
+      {/* Click-to-walk target ripple */}
       {walkTarget ? (
         <div
           style={{ left: `${walkTarget.x}%`, top: `${walkTarget.y}%` }}
           className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
         >
-          <span className="block h-4 w-4 animate-ping rounded-full bg-amber-400/60" />
+          <span className="block h-5 w-5 animate-ping rounded-full bg-amber-400/70" />
         </div>
       ) : null}
 
-      {/* Studio NPC Chibis */}
+      {/* Studio NPC Chibis (Transparent Cutout) */}
       {STUDIO_NPCS.map(npc => {
         const st = npcStates[npc.id] ?? { x: 50, y: 75, facing: 'right', bubble: null }
         const isBusy = busyNpcId === npc.id
-        const npcAnimClass = st.walking ? 'animate-chibi-walk' : 'animate-chibi-breathe'
+        const npcAnimClass = st.walking ? 'animate-chibi-walk' : getIdleClass(st.idleVariant)
         return (
           <div
             key={npc.id}
@@ -355,9 +445,9 @@ export default function WorldNpcOverlay({
             className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-1000 ease-out"
           >
             {st.bubble ? (
-              <div className="relative mb-1.5 max-w-[210px] rounded-xl border border-black/15 bg-white px-2.5 py-1.5 text-center text-[11px] leading-snug text-neutral-800 shadow-[0_6px_18px_rgba(0,0,0,0.08)]">
+              <div className="relative mb-1.5 max-w-[215px] rounded-2xl border border-black/10 bg-white/95 px-3 py-1.5 text-center text-[11px] leading-snug text-neutral-800 shadow-[0_8px_24px_rgba(15,23,42,0.1)] backdrop-blur">
                 <p className="line-clamp-3">{st.bubble}</p>
-                <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-black/15 bg-white" />
+                <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-black/10 bg-white/95" />
               </div>
             ) : null}
 
@@ -374,62 +464,88 @@ export default function WorldNpcOverlay({
               >
                 {npc.name}
               </span>
-              <div className={`relative h-14 w-14 transition-transform group-hover:scale-110 ${npcAnimClass}`}>
-                <img
+              <div
+                className={`relative h-16 w-16 transition-transform group-hover:scale-110 ${npcAnimClass}`}
+              >
+                <TransparentChibiImg
                   src={npc.avatarSrc}
                   alt={npc.name}
-                  draggable={false}
-                  className={`h-full w-full object-contain mix-blend-multiply ${
+                  className={`h-full w-full object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.14)] ${
                     st.facing === 'left' ? '-scale-x-100' : ''
                   }`}
                 />
-                <span className="mx-auto -mt-1 block h-2 w-9 rounded-full bg-black/10 blur-[2px]" />
+                <span className="mx-auto -mt-1.5 block h-2 w-9 rounded-full bg-black/15 blur-[2px]" />
               </div>
             </button>
           </div>
         )
       })}
 
-      {/* Player Chibi ("Bạn") */}
-      <div
-        style={{ left: `${player.x}%`, top: `${player.y}%` }}
-        className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
-      >
-        {player.bubble ? (
-          <div className="relative mb-1.5 max-w-[200px] rounded-xl border border-black/20 bg-white px-2.5 py-1.5 text-center text-[11px] font-medium text-neutral-900 shadow-[0_6px_18px_rgba(0,0,0,0.1)]">
-            <p className="break-words">{player.bubble}</p>
-            <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-black/20 bg-white" />
-          </div>
-        ) : null}
-        <div className="flex flex-col items-center">
-          <span className="mb-0.5 rounded-full bg-neutral-900 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
-            Bạn
-          </span>
-          <div className={`relative h-16 w-16 ${playerAnimClass}`}>
-            <img
-              src={`${BASE_URL}npcs/player-bean.jpg`}
-              alt="Bạn"
-              draggable={false}
-              className={`h-full w-full object-contain mix-blend-multiply ${
-                player.facing === 'left' ? '-scale-x-100' : ''
-              }`}
-            />
-            <span className="mx-auto -mt-1 block h-2 w-10 rounded-full bg-black/15 blur-[2px]" />
+      {/* Player Chibi (Transparent Cutout) */}
+      {activeChibi ? (
+        <div
+          style={{ left: `${player.x}%`, top: `${player.y}%` }}
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+        >
+          {player.bubble ? (
+            <div className="relative mb-1.5 max-w-[210px] rounded-2xl border border-black/15 bg-white/95 px-3 py-1.5 text-center text-[11px] font-medium text-neutral-900 shadow-[0_8px_24px_rgba(15,23,42,0.12)] backdrop-blur">
+              <p className="break-words">{player.bubble}</p>
+              <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-black/15 bg-white/95" />
+            </div>
+          ) : null}
+          <div className="flex flex-col items-center">
+            <span
+              className="mb-0.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-sm"
+              style={{ backgroundColor: activeChibi.accentColor }}
+            >
+              {playerName}
+            </span>
+            <div className={`relative h-18 w-18 ${playerAnimClass}`}>
+              <TransparentChibiImg
+                src={activeChibi.src}
+                alt={playerName}
+                className={`h-full w-full object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.18)] ${
+                  player.facing === 'left' ? '-scale-x-100' : ''
+                }`}
+              />
+              <span
+                className={`mx-auto -mt-1.5 block h-2 rounded-full bg-black/15 blur-[2px] transition-all ${
+                  player.walking ? 'w-8 opacity-75' : 'w-11 opacity-100'
+                }`}
+              />
+            </div>
           </div>
         </div>
-      </div>
+      ) : null}
 
-      {/* Bottom-center Walk Mode toggle + quick emoji reactions */}
+      {/* Bottom-center Glassmorphic World Dock: Character Picker + Walk Mode + Reactions */}
       <div
         onClick={e => e.stopPropagation()}
-        className="pointer-events-auto absolute bottom-20 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/95 px-2.5 py-1 shadow-md backdrop-blur sm:bottom-5"
+        className="pointer-events-auto absolute bottom-20 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/90 px-2.5 py-1.5 shadow-[0_12px_32px_rgba(15,23,42,0.12)] backdrop-blur-xl sm:bottom-5"
       >
         <button
           type="button"
+          onClick={() => setSelectorOpen(true)}
+          className="flex h-8 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-2.5 text-[11.5px] font-semibold text-neutral-800 shadow-xs transition-colors hover:bg-neutral-100"
+          title="Đổi nhân vật và tên hiển thị"
+        >
+          {activeChibi ? (
+            <TransparentChibiImg
+              src={activeChibi.src}
+              alt={activeChibi.name}
+              className="h-5 w-5 object-contain"
+            />
+          ) : null}
+          <span className="max-w-[84px] truncate">{playerName}</span>
+          <span className="text-[10px] text-neutral-400">▾</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setWalkMode(v => !v)}
-          className={`flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-colors ${
+          className={`flex h-8 items-center gap-1 rounded-full px-3 text-[11.5px] font-semibold transition-all ${
             walkMode
-              ? 'bg-amber-400 text-neutral-950 shadow-sm'
+              ? 'bg-amber-400 text-neutral-950 shadow-sm ring-2 ring-amber-400/30'
               : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
           }`}
           title="Bật chế độ bấm vào màn hình để nhân vật đi bộ tới"
@@ -437,13 +553,15 @@ export default function WorldNpcOverlay({
           <span>👣</span>
           <span>{walkMode ? 'Đang đi bộ' : 'Đi bộ'}</span>
         </button>
+
         <span className="h-4 w-px bg-black/10" aria-hidden="true" />
+
         {QUICK_EMOJIS.map(({ emoji, anim }) => (
           <button
             key={emoji}
             type="button"
             onClick={() => void sendPlayerBubble(emoji, false, anim)}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-sm transition-transform hover:scale-115 hover:bg-neutral-100"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-sm transition-transform hover:scale-120 hover:bg-neutral-100"
             title={`Biểu cảm ${emoji}`}
           >
             {emoji}
@@ -451,25 +569,28 @@ export default function WorldNpcOverlay({
         ))}
       </div>
 
-      {/* Bottom-right Room Chat / Comment box (AvnaC World style) */}
+      {/* Bottom-right Room Chat / Comment box (Polished Glassmorphic Card) */}
       <div
         onClick={e => e.stopPropagation()}
-        className="pointer-events-auto absolute bottom-3 right-3 w-[270px] overflow-hidden rounded-xl border border-black/15 bg-white/95 shadow-lg backdrop-blur"
+        className="pointer-events-auto absolute bottom-3 right-3 w-[285px] overflow-hidden rounded-2xl border border-black/10 bg-white/95 shadow-[0_16px_40px_rgba(15,23,42,0.14)] backdrop-blur-xl"
       >
-        <div className="flex items-center justify-between bg-[#14161a] px-3 py-2 text-white">
+        <div className="flex items-center justify-between bg-gradient-to-r from-[#14161a] to-[#23272f] px-3.5 py-2.5 text-white">
           <button
             type="button"
             onClick={() => setChatOpen(v => !v)}
             className="flex items-center gap-1.5 text-[12px] font-semibold"
           >
-            <span>💬 Trò chuyện &amp; Comment ({comments.length})</span>
+            <span>💬 Trò chuyện &amp; Comment</span>
+            <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px]">
+              {comments.length}
+            </span>
           </button>
           <div className="flex items-center gap-1.5">
             {onOpenCommentsDrawer ? (
               <button
                 type="button"
                 onClick={onOpenCommentsDrawer}
-                className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] hover:bg-white/25"
+                className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium hover:bg-white/25"
               >
                 Chi tiết
               </button>
@@ -487,9 +608,9 @@ export default function WorldNpcOverlay({
 
         {chatOpen ? (
           <div className="flex flex-col">
-            <div className="max-h-36 space-y-1.5 overflow-y-auto p-2.5 text-[11px]">
+            <div className="max-h-40 space-y-2 overflow-y-auto p-3 text-[11.5px]">
               {comments.length === 0 ? (
-                <p className="text-center text-neutral-400">
+                <p className="py-2 text-center text-neutral-400">
                   Dùng WASD / Đi bộ để di chuyển, nhấn NPC để nhận xét!
                 </p>
               ) : (
@@ -498,14 +619,14 @@ export default function WorldNpcOverlay({
                     key={c.id}
                     className={`flex flex-col ${c.authorRole === 'user' ? 'items-end' : 'items-start'}`}
                   >
-                    <span className="mb-0.5 text-[9.5px] font-medium text-neutral-400">
+                    <span className="mb-0.5 text-[10px] font-medium text-neutral-400">
                       {c.authorName}
                       {c.targetLabel ? ` · ${c.targetLabel}` : ''}
                     </span>
                     <div
-                      className={`max-w-[92%] rounded-lg px-2.5 py-1.5 leading-snug ${
+                      className={`max-w-[92%] rounded-2xl px-3 py-1.5 leading-snug ${
                         c.authorRole === 'user'
-                          ? 'bg-[#14161a] text-white'
+                          ? 'bg-neutral-900 text-white'
                           : 'bg-neutral-100 text-neutral-800'
                       }`}
                     >
@@ -522,18 +643,18 @@ export default function WorldNpcOverlay({
                 setChatInput('')
                 void sendPlayerBubble(val, true)
               }}
-              className="flex items-center gap-1.5 border-t border-black/[0.08] p-2"
+              className="flex items-center gap-1.5 border-t border-black/[0.06] bg-neutral-50/70 p-2"
             >
               <input
                 type="text"
                 value={chatInput}
                 onChange={e => setChatInput(e.target.value)}
                 placeholder="Nhập bình luận cho tranh..."
-                className="min-w-0 flex-1 rounded-lg border border-black/10 bg-neutral-50 px-2.5 py-1.5 text-[11.5px] text-neutral-800 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none"
+                className="min-w-0 flex-1 rounded-full border border-black/10 bg-white px-3 py-1.5 text-[11.5px] text-neutral-800 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none"
               />
               <button
                 type="submit"
-                className="rounded-lg bg-neutral-900 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-neutral-800"
+                className="rounded-full bg-neutral-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-neutral-800"
               >
                 Gửi
               </button>
@@ -541,6 +662,15 @@ export default function WorldNpcOverlay({
           </div>
         ) : null}
       </div>
+
+      {/* Character Selector Modal */}
+      <ChibiSelectorModal
+        open={selectorOpen}
+        selectedId={selectedChibiId}
+        playerName={playerName}
+        onClose={() => setSelectorOpen(false)}
+        onSelect={handleSelectChibi}
+      />
     </div>
   )
 }
