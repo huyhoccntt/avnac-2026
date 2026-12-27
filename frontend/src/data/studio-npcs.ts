@@ -1,3 +1,6 @@
+const BASE_URL =
+  typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL ? import.meta.env.BASE_URL : '/'
+
 export type StudioNpc = {
   id: string
   name: string
@@ -5,6 +8,7 @@ export type StudioNpc = {
   styleTag: string
   accentColor: string
   avatarEmoji: string
+  avatarSrc: string
   tagline: string
   greeting: string
 }
@@ -27,6 +31,7 @@ export const STUDIO_NPCS: StudioNpc[] = [
     styleTag: 'Frutiger Aero',
     accentColor: '#06b6d4',
     avatarEmoji: '🫧',
+    avatarSrc: `${BASE_URL}npcs/npc-aria.jpg`,
     tagline: 'Luminous glass, airy spacing, and effortless visual hierarchy.',
     greeting: "Hey! I'm Aria. Let's give your layout some breathing room and crystal-clear focus.",
   },
@@ -37,6 +42,7 @@ export const STUDIO_NPCS: StudioNpc[] = [
     styleTag: 'Neon-Noir',
     accentColor: '#ff3366',
     avatarEmoji: '⚡',
+    avatarSrc: `${BASE_URL}npcs/npc-kaito.jpg`,
     tagline: 'Razor-sharp contrast, kinetic headlines, and moody atmosphere.',
     greeting: 'Yo, Kaito here. Ready to crank up the contrast and make that type hit harder?',
   },
@@ -47,6 +53,7 @@ export const STUDIO_NPCS: StudioNpc[] = [
     styleTag: 'Tactile Craft',
     accentColor: '#c85a32',
     avatarEmoji: '🧶',
+    avatarSrc: `${BASE_URL}npcs/npc-mika.jpg`,
     tagline: 'Warm paper textures, organic balance, and human-centered storytelling.',
     greeting: "Hi friend! I'm Mika—let's make sure your piece feels warm, grounded, and inviting.",
   },
@@ -57,6 +64,7 @@ export const STUDIO_NPCS: StudioNpc[] = [
     styleTag: 'Digi-Cute Y2K',
     accentColor: '#a3e635',
     avatarEmoji: '✨',
+    avatarSrc: `${BASE_URL}npcs/npc-yuna.jpg`,
     tagline: 'Playful stickers, chrome pops, and nostalgic 2000s energy.',
     greeting: "Hii~ Yuna in the studio! Let's sprinkle some Y2K sparkle and playful charm on this!",
   },

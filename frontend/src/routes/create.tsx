@@ -7,6 +7,7 @@ import DocumentMigrationDialog from '../components/document-migration-dialog'
 import EditorCommentsDrawer from '../components/editor-comments-drawer'
 import EditorExportMenu from '../components/editor-export-menu'
 import SceneEditor, { type SceneEditorHandle } from '../components/scene-editor'
+import WorldNpcOverlay from '../components/scene-editor/world-npc-overlay'
 import { buttonClassName, iconButtonClassName, Kicker, Surface, Text } from '../components/ui'
 import { useEditorUnsupportedOnThisDevice } from '../hooks/use-editor-device-support'
 import {
@@ -56,6 +57,7 @@ function CreatePage() {
   const [shareCopied, setShareCopied] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState(false)
   const [commentCount, setCommentCount] = useState(0)
+  const [worldMode, setWorldMode] = useState(true)
   const shareTimerRef = useRef<number | null>(null)
   const search = Route.useSearch()
   const id = search.id
@@ -260,6 +262,18 @@ function CreatePage() {
           </span>
           <button
             type="button"
+            onClick={() => setWorldMode(v => !v)}
+            className={buttonClassName({
+              variant: worldMode ? 'primary' : 'secondary',
+              size: 'sm',
+              className: 'h-9 shrink-0 rounded-full px-3.5 text-sm sm:h-10 sm:px-4',
+            })}
+            title="Bật/tắt chế độ nhân vật Chibi NPC trên bảng vẽ"
+          >
+            <span>{worldMode ? 'World NPCs: ON' : 'World NPCs: OFF'}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setCommentsOpen(true)}
             className={buttonClassName({
               variant: 'secondary',
@@ -292,7 +306,7 @@ function CreatePage() {
           />
         </div>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col px-3 py-3 sm:px-4 sm:py-4">
+      <div className="relative flex min-h-0 flex-1 flex-col px-3 py-3 sm:px-4 sm:py-4">
         {loadingDocument || legacyBlocked ? (
           <Surface
             variant="panel"
@@ -304,14 +318,22 @@ function CreatePage() {
             </Text>
           </Surface>
         ) : (
-          <SceneEditor
-            ref={editorRef}
-            persistId={id}
-            persistDisplayName={documentTitle}
-            onReadyChange={setEditorReady}
-            initialArtboardWidth={initialW}
-            initialArtboardHeight={initialH}
-          />
+          <>
+            <SceneEditor
+              ref={editorRef}
+              persistId={id}
+              persistDisplayName={documentTitle}
+              onReadyChange={setEditorReady}
+              initialArtboardWidth={initialW}
+              initialArtboardHeight={initialH}
+            />
+            <WorldNpcOverlay
+              documentId={id}
+              visible={worldMode && editorReady}
+              onCommentAdded={() => setCommentCount(c => c + 1)}
+              onOpenCommentsDrawer={() => setCommentsOpen(true)}
+            />
+          </>
         )}
       </div>
       <DocumentMigrationDialog
