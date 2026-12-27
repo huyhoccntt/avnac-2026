@@ -2,7 +2,9 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import AccountStudioControls from '../components/account-studio-controls'
 import NewCanvasDialog from '../components/new-canvas-dialog'
-import { getAllPlayableChibis } from '../data/playable-chibis'
+import ChibiSelectorModal from '../components/scene-editor/chibi-selector-modal'
+import HuyGuideModal from '../components/scene-editor/huy-guide-modal'
+import { getAllPlayableChibis, type PlayableChibi } from '../data/playable-chibis'
 import { TRENDING_TEMPLATES, type TrendingTemplate } from '../data/trending-templates'
 import {
   STORAGE_CHIBI_ID,
@@ -38,6 +40,10 @@ function CutoutChibi({ src, alt, className }: { src: string; alt: string; classN
 function StartPage() {
   const navigate = Route.useNavigate()
   const [newCanvasOpen, setNewCanvasOpen] = useState(false)
+  const [chibiOpen, setChibiOpen] = useState(false)
+  const [chibiTab, setChibiTab] = useState<'select' | 'create'>('select')
+  const [huyOpen, setHuyOpen] = useState(false)
+  const [huyTab, setHuyTab] = useState<'talk' | 'guide'>('guide')
   const [recentFiles, setRecentFiles] = useState<AvnacEditorIdbListItem[]>([])
   const [chibiId, setChibiId] = useState<string>(() => {
     try {
@@ -53,6 +59,17 @@ function StartPage() {
       return 'Bạn'
     }
   })
+
+  const handleSelectChibi = (chibi: PlayableChibi, nextName: string) => {
+    setChibiId(chibi.id)
+    setPlayerName(nextName)
+    try {
+      localStorage.setItem(STORAGE_CHIBI_ID, chibi.id)
+      localStorage.setItem(STORAGE_PLAYER_NAME, nextName)
+    } catch {
+      /* ignore */
+    }
+  }
 
   useEffect(() => {
     void idbListDocuments()
@@ -183,6 +200,133 @@ function StartPage() {
           </div>
         </section>
 
+        {/* Feature Launcher Hub */}
+        <section className="mb-10">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-neutral-900">
+                Trung tâm chức năng Avnac 2026
+              </h2>
+              <p className="text-xs text-neutral-500">
+                Sắp xếp đầy đủ công cụ thiết kế, thế giới Ga Tàu Hỏa, nhân vật Chibi và hướng dẫn
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => void startWorld4000()}
+              className="group flex items-start gap-3.5 rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/90 via-white to-pink-50/70 p-4 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md"
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-pink-600 text-lg text-white shadow-xs">
+                🚆
+              </span>
+              <div>
+                <div className="text-sm font-semibold text-indigo-950">
+                  Ga Tàu Hỏa · Thế giới 4000×4000
+                </div>
+                <p className="mt-0.5 text-xs text-neutral-600">
+                  Vào Trạm Dừng Chân ở giữa màn hình, zoom chuẩn 100%, di chuyển WASD &amp; gặp NPC.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setNewCanvasOpen(true)}
+              className="group flex items-start gap-3.5 rounded-2xl border border-black/[0.08] bg-white/90 p-4 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-black/20 hover:shadow-md"
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neutral-950 text-lg text-white shadow-xs">
+                🎨
+              </span>
+              <div>
+                <div className="text-sm font-semibold text-neutral-900">
+                  Tạo thiết kế mới (Canvas 100%)
+                </div>
+                <p className="mt-0.5 text-xs text-neutral-500">
+                  Chọn kích thước mạng xã hội, Vector Board, bảng màu 2026, mã QR &amp; xuất PDF/PNG.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setChibiTab('create')
+                setChibiOpen(true)
+              }}
+              className="group flex items-start gap-3.5 rounded-2xl border border-pink-200/80 bg-white/90 p-4 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-pink-300 hover:shadow-md"
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-pink-500 text-lg text-white shadow-xs">
+                ✨
+              </span>
+              <div>
+                <div className="text-sm font-semibold text-neutral-900">
+                  Tạo &amp; Cài đặt nhân vật Chibi
+                </div>
+                <p className="mt-0.5 text-xs text-neutral-500">
+                  Chọn 8 Chibi có sẵn hoặc tự tải ảnh lên tạo nhân vật riêng và đổi tên hiển thị.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setHuyTab('guide')
+                setHuyOpen(true)
+              }}
+              className="group flex items-start gap-3.5 rounded-2xl border border-black/[0.08] bg-white/90 p-4 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-black/20 hover:shadow-md"
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-lg text-neutral-950 shadow-xs">
+                📖
+              </span>
+              <div>
+                <div className="text-sm font-semibold text-neutral-900">
+                  Huy(Đẹp Gái) · Hướng dẫn &amp; Nói chuyện
+                </div>
+                <p className="mt-0.5 text-xs text-neutral-500">
+                  Xem hướng dẫn chi tiết toàn bộ chức năng và trò chuyện cùng Takanashi Hoshino.
+                </p>
+              </div>
+            </button>
+
+            <Link
+              to="/files"
+              className="group flex items-start gap-3.5 rounded-2xl border border-black/[0.08] bg-white/90 p-4 text-left no-underline shadow-xs transition-all hover:-translate-y-0.5 hover:border-black/20 hover:shadow-md"
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-lg text-white shadow-xs">
+                📁
+              </span>
+              <div>
+                <div className="text-sm font-semibold text-neutral-900">
+                  Quản lý tệp &amp; Đồng bộ ({recentFiles.length})
+                </div>
+                <p className="mt-0.5 text-xs text-neutral-500">
+                  Mở lại bản thiết kế đã lưu, nhập/xuất file JSON và chia sẻ link trực tuyến.
+                </p>
+              </div>
+            </Link>
+
+            <Link
+              to="/sponsor"
+              className="group flex items-start gap-3.5 rounded-2xl border border-black/[0.08] bg-white/90 p-4 text-left no-underline shadow-xs transition-all hover:-translate-y-0.5 hover:border-black/20 hover:shadow-md"
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-600 text-lg text-white shadow-xs">
+                ⭐
+              </span>
+              <div>
+                <div className="text-sm font-semibold text-neutral-900">
+                  Ủng hộ dự án / Gói VIP
+                </div>
+                <p className="mt-0.5 text-xs text-neutral-500">
+                  Khám phá thông tin VIP và đồng hành phát triển cùng Avnac 2026.
+                </p>
+              </div>
+            </Link>
+          </div>
+        </section>
+
         {/* Trending 2026 Quick Start Templates */}
         <section className="mb-10">
           <div className="mb-4 flex items-center justify-between">
@@ -270,6 +414,17 @@ function StartPage() {
       </div>
 
       <NewCanvasDialog open={newCanvasOpen} onClose={() => setNewCanvasOpen(false)} />
+
+      <ChibiSelectorModal
+        open={chibiOpen}
+        initialTab={chibiTab}
+        selectedId={chibiId}
+        playerName={playerName}
+        onClose={() => setChibiOpen(false)}
+        onSelect={handleSelectChibi}
+      />
+
+      <HuyGuideModal open={huyOpen} initialTab={huyTab} onClose={() => setHuyOpen(false)} />
     </main>
   )
 }

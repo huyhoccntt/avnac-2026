@@ -135,7 +135,8 @@ export default function WorldNpcOverlay({
     return out
   })
   const [comments, setComments] = useState<DocumentComment[]>([])
-  const [chatOpen, setChatOpen] = useState(true)
+  const [worldActorsVisible, setWorldActorsVisible] = useState(true)
+  const [chatOpen, setChatOpen] = useState(false)
   const [chatInput, setChatInput] = useState('')
   const [busyNpcId, setBusyNpcId] = useState<string | null>(null)
   const pressedKeysRef = useRef<Set<string>>(new Set())
@@ -436,7 +437,7 @@ export default function WorldNpcOverlay({
       ) : null}
 
       {/* Studio NPC Chibis (Transparent Cutout) */}
-      {STUDIO_NPCS.map(npc => {
+      {worldActorsVisible && STUDIO_NPCS.map(npc => {
         const st = npcStates[npc.id] ?? { x: 50, y: 75, facing: 'right', bubble: null }
         const isBusy = busyNpcId === npc.id
         const npcAnimClass = st.walking ? 'animate-chibi-walk' : getIdleClass(st.idleVariant)
@@ -485,7 +486,7 @@ export default function WorldNpcOverlay({
       })}
 
       {/* Player Chibi (Transparent Cutout) */}
-      {activeChibi ? (
+      {worldActorsVisible && activeChibi ? (
         <div
           style={{ left: `${player.x}%`, top: `${player.y}%` }}
           className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
@@ -521,7 +522,7 @@ export default function WorldNpcOverlay({
         </div>
       ) : null}
 
-      {/* Bottom-left Glassmorphic World Dock: Character Picker + Walk Mode + Reactions (no overlap with bottom-center Editor tools) */}
+      {/* Bottom-left Glassmorphic World Dock: Character Picker + Walk Mode + Recenter + Show/Hide World + Reactions */}
       <div
         onClick={e => e.stopPropagation()}
         className="pointer-events-auto absolute bottom-2 left-3 flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-1 rounded-full border border-black/[0.08] bg-white/95 px-2 py-1 shadow-[0_10px_28px_rgba(15,23,42,0.12)] backdrop-blur-xl sm:bottom-3 sm:left-4 sm:gap-1.5 sm:px-2.5 sm:py-1.5"
@@ -555,6 +556,40 @@ export default function WorldNpcOverlay({
         >
           <span>👣</span>
           <span>{walkMode ? 'Đang đi bộ' : 'Đi bộ'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setWorldActorsVisible(true)
+            setPlayer(prev => ({
+              ...prev,
+              x: 50,
+              y: 68,
+              facing: 'right',
+              walking: false,
+              bubble: 'Đã về Ga Avnac! 🚆',
+            }))
+          }}
+          className="flex h-7 items-center gap-1 rounded-full bg-indigo-50 px-2.5 text-[11px] font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 sm:h-8 sm:text-[11.5px]"
+          title="Đưa nhân vật về giữa Ga Tàu Hỏa"
+        >
+          <span>🚆</span>
+          <span className="hidden md:inline">Về Ga</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setWorldActorsVisible(v => !v)}
+          className={`flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-colors sm:h-8 sm:text-[11.5px] ${
+            worldActorsVisible
+              ? 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+              : 'bg-neutral-900 text-white hover:bg-neutral-800'
+          }`}
+          title="Ẩn/Hiện Ga Tàu và các nhân vật để tập trung vẽ"
+        >
+          <span>{worldActorsVisible ? '👁' : '✨'}</span>
+          <span className="hidden md:inline">{worldActorsVisible ? 'Ẩn Ga' : 'Hiện Ga'}</span>
         </button>
 
         <span className="h-4 w-px bg-black/10" aria-hidden="true" />
@@ -667,6 +702,7 @@ export default function WorldNpcOverlay({
       </div>
 
       {/* Trạm Dừng Chân Ga Tàu Hỏa & NPC Huy(Đẹp Gái) — Takanashi Hoshino */}
+      {worldActorsVisible ? (
       <div
         onClick={e => e.stopPropagation()}
         className="pointer-events-auto absolute left-1/2 top-[15%] z-10 flex -translate-x-1/2 flex-col items-center"
@@ -788,6 +824,7 @@ export default function WorldNpcOverlay({
           </div>
         </div>
       </div>
+      ) : null}
 
       {/* Character Selector Modal */}
       <ChibiSelectorModal

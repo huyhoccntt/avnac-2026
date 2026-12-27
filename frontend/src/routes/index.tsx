@@ -653,20 +653,54 @@ function Landing() {
               </div>
             </div>
 
-            <div className="relative mx-auto w-full max-w-md rounded-3xl border border-white/60 bg-white/80 p-6 shadow-[0_24px_70px_rgba(15,23,42,0.12)] backdrop-blur-xl">
+            <div className="relative mx-auto w-full max-w-md rounded-3xl border border-indigo-200/80 bg-white/88 p-6 shadow-[0_24px_70px_rgba(79,70,229,0.14)] backdrop-blur-xl">
+              {/* Striped Awning Roof */}
+              <div className="absolute -top-2.5 left-5 right-5 h-3 rounded-t-2xl bg-[repeating-linear-gradient(90deg,#6366f1_0_14px,#ec4899_14px_28px)] opacity-90 shadow-xs" />
+
+              {/* Floating Sparkles */}
+              <span className="animate-station-sparkle pointer-events-none absolute -left-3 top-8 text-sm text-pink-400">
+                ✦
+              </span>
+              <span
+                className="animate-station-sparkle pointer-events-none absolute -right-3 top-14 text-xs text-indigo-400"
+                style={{ animationDelay: "0.9s" }}
+              >
+                ✧
+              </span>
+
               <div className="flex items-center justify-between border-b border-black/[0.06] pb-3">
                 <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full bg-pink-500" />
+                  <span className="animate-station-signal h-2.5 w-2.5 rounded-full bg-pink-500" />
                   <span className="text-xs font-bold tracking-wide text-indigo-950">
-                    TRẠM DỪNG CHÂN · 4000×4000
+                    🚆 GA AVNAC · TRẠM DỪNG CHÂN
                   </span>
                 </div>
-                <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-indigo-700">
-                  Live World
+                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-700">
+                  4000×4000 LIVE
                 </span>
               </div>
 
-              <div className="my-5 flex flex-col items-center text-center">
+              {/* Animated Train & Track */}
+              <div className="relative mt-3 flex flex-col items-center overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-b from-sky-50/90 to-indigo-50/70 px-4 pt-3 pb-2">
+                <div className="pointer-events-none absolute left-14 top-1 flex gap-1.5">
+                  <span className="animate-station-steam h-2 w-2 rounded-full bg-white/90 shadow-xs" />
+                  <span
+                    className="animate-station-steam h-2.5 w-2.5 rounded-full bg-pink-100/80"
+                    style={{ animationDelay: "0.7s" }}
+                  />
+                </div>
+                <div className="animate-train-glide flex items-center gap-1.5 text-base leading-none">
+                  <span>🚂</span>
+                  <span className="rounded-md bg-indigo-600 px-2 py-0.5 text-[9.5px] font-bold text-white shadow-xs">
+                    AVNAC EXPRESS
+                  </span>
+                  <span>🚃</span>
+                  <span>🚃</span>
+                </div>
+                <div className="mt-2 h-1.5 w-full rounded-full bg-[repeating-linear-gradient(90deg,#64748b_0_6px,transparent_6px_12px)] opacity-75" />
+              </div>
+
+              <div className="my-4 flex flex-col items-center text-center">
                 <div className="relative mb-2 rounded-2xl border border-pink-200 bg-pink-50/90 px-4 py-2 text-xs font-semibold text-neutral-800 shadow-xs">
                   “nạp víp để mở tất cả các chức năng”
                   <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-pink-200 bg-pink-50/90" />
@@ -674,7 +708,7 @@ function Landing() {
                 <img
                   src={hoshinoSrc}
                   alt="NPC Huy(Đẹp Gái)"
-                  className="h-32 w-32 animate-chibi-idle-daydream object-contain drop-shadow-[0_8px_16px_rgba(0,0,0,0.15)]"
+                  className="h-28 w-28 animate-chibi-idle-daydream object-contain drop-shadow-[0_8px_16px_rgba(0,0,0,0.15)]"
                   draggable={false}
                 />
                 <span className="mt-1 rounded-full bg-gradient-to-r from-pink-500 to-indigo-600 px-3 py-0.5 text-[11px] font-semibold text-white shadow-xs">
@@ -682,19 +716,29 @@ function Landing() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 border-t border-black/[0.06] pt-4 text-center text-[11px] font-semibold text-neutral-700">
-                <div className="rounded-xl bg-neutral-50 px-2 py-2">
+              <div className="grid grid-cols-3 gap-2 border-t border-black/[0.06] pt-3.5 text-center text-[11px] font-semibold text-neutral-700">
+                <button
+                  type="button"
+                  onClick={startWorld4000}
+                  className="cursor-pointer rounded-xl bg-indigo-50/70 px-2 py-2 transition-colors hover:bg-indigo-100/80"
+                >
+                  <div className="text-sm">🚆</div>
+                  <div className="mt-0.5 text-indigo-900">Vào Ga Tàu</div>
+                </button>
+                <Link
+                  to="/start"
+                  className="rounded-xl bg-pink-50/70 px-2 py-2 text-neutral-700 no-underline transition-colors hover:bg-pink-100/80"
+                >
                   <div className="text-sm">🎨</div>
-                  <div className="mt-0.5">Mẫu 2026</div>
-                </div>
-                <div className="rounded-xl bg-neutral-50 px-2 py-2">
-                  <div className="text-sm">👣</div>
-                  <div className="mt-0.5">8 Chibi WASD</div>
-                </div>
-                <div className="rounded-xl bg-neutral-50 px-2 py-2">
-                  <div className="text-sm">💬</div>
-                  <div className="mt-0.5">NPC &amp; Comment</div>
-                </div>
+                  <div className="mt-0.5 text-pink-900">Mẫu 2026</div>
+                </Link>
+                <Link
+                  to="/files"
+                  className="rounded-xl bg-neutral-100/80 px-2 py-2 text-neutral-700 no-underline transition-colors hover:bg-neutral-200/80"
+                >
+                  <div className="text-sm">📁</div>
+                  <div className="mt-0.5 text-neutral-900">Tệp của tôi</div>
+                </Link>
               </div>
             </div>
           </div>

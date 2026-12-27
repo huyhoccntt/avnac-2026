@@ -1,6 +1,6 @@
 import { ArrowDown01Icon, CloudUploadIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { usePostHog } from 'posthog-js/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import AccountStudioControls from '../components/account-studio-controls'
@@ -359,7 +359,21 @@ function FilesPage() {
       <div className="relative z-[1] flex flex-1 flex-col">
         <div className="pointer-events-none fixed inset-x-0 top-0 z-[200] pt-4 sm:pt-5">
           <div className="pointer-events-auto mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-5 sm:px-8">
-            <AccountStudioControls />
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/"
+                className="inline-flex h-9 items-center rounded-full border border-black/10 bg-white/90 px-3.5 text-xs font-semibold text-neutral-900 no-underline shadow-xs backdrop-blur hover:bg-white"
+              >
+                Avnac 2026
+              </Link>
+              <Link
+                to="/start"
+                className="inline-flex h-9 items-center rounded-full border border-black/10 bg-white/80 px-3 text-xs font-semibold text-neutral-700 no-underline shadow-xs backdrop-blur hover:bg-white"
+              >
+                Trang bắt đầu
+              </Link>
+              <AccountStudioControls />
+            </div>
             <div ref={actionsRef} className="relative flex shrink-0">
               <button
                 type="button"
