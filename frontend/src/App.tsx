@@ -48,6 +48,7 @@ import {
 } from './services/googleAuth';
 import {
   getVpsSocketUrl,
+  restoreSupabaseSession,
   vpsLogout,
   vpsSyncFirebaseSession,
   vpsUpdateProfile,
@@ -482,6 +483,38 @@ export default function App() {
       }
     );
     return unsubscribe;
+  }, []);
+
+  // Restore existing Supabase Cloud session on mount
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const restored = await restoreSupabaseSession();
+        if (!active || !restored) return;
+        setVpsUser(restored);
+        const nextProfile: SavedProfile = {
+          ...selfProfileRef.current,
+          name: restored.displayName || selfProfileRef.current.name,
+          avatarId: restored.avatarId || selfProfileRef.current.avatarId,
+        };
+        selfProfileRef.current = nextProfile;
+        setSelfProfile(nextProfile);
+        saveProfileToStorage(nextProfile);
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === selfIdRef.current
+              ? { ...u, name: nextProfile.name, avatarId: nextProfile.avatarId }
+              : u
+          )
+        );
+      } catch {
+        // Guest mode fallback when offline or unauthenticated
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Hybrid Firebase Auth -> VPS SQLite session restoration (zero tokens in localStorage)

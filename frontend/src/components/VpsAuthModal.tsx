@@ -136,7 +136,7 @@ export const VpsAuthModal: React.FC<VpsAuthModalProps> = ({
         const res = await vpsLogin({ identifier, password });
         setPassword('');
         onAuthSuccess(res.user);
-        setStatusMsg(`Xin chào ${res.user.displayName}! Đã đồng bộ hồ sơ từ VPS.`);
+        setStatusMsg(`Xin chào ${res.user.displayName}! Đã đồng bộ hồ sơ từ Supabase.`);
       } else {
         const res = await vpsRegister({
           username,
@@ -147,10 +147,10 @@ export const VpsAuthModal: React.FC<VpsAuthModalProps> = ({
         });
         setPassword('');
         onAuthSuccess(res.user);
-        setStatusMsg(`Đã tạo tài khoản @${res.user.username} trên VPS thành công.`);
+        setStatusMsg(`Đã tạo tài khoản @${res.user.username} trên Supabase thành công.`);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Không thể xác thực với máy chủ VPS.');
+      setErrorMsg(err instanceof Error ? err.message : 'Không thể xác thực với Supabase.');
     } finally {
       setSubmitting(false);
     }
@@ -168,9 +168,9 @@ export const VpsAuthModal: React.FC<VpsAuthModalProps> = ({
         document: doc,
       });
       setBoards((prev) => [saved, ...prev.filter((b) => b.id !== saved.id)]);
-      setStatusMsg(`Đã lưu bảng "${saved.title}" vào Database VPS.`);
+      setStatusMsg(`Đã lưu bảng "${saved.title}" lên Supabase PostgreSQL.`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Lưu bảng lên VPS thất bại.');
+      setErrorMsg(err instanceof Error ? err.message : 'Lưu bảng lên Supabase thất bại.');
     } finally {
       setSubmitting(false);
     }
@@ -184,9 +184,9 @@ export const VpsAuthModal: React.FC<VpsAuthModalProps> = ({
       const detail = await vpsGetBoard(boardId);
       const parsed = parseBoardDocument(JSON.parse(detail.documentJson));
       onLoadDocument(parsed);
-      setStatusMsg(`Đã mở lại bài giảng "${detail.title}" từ VPS.`);
+      setStatusMsg(`Đã mở lại bài giảng "${detail.title}" từ Supabase.`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Không thể tải bài giảng từ VPS.');
+      setErrorMsg(err instanceof Error ? err.message : 'Không thể tải bài giảng từ Supabase.');
     } finally {
       setBusyBoardId(null);
     }
@@ -199,7 +199,7 @@ export const VpsAuthModal: React.FC<VpsAuthModalProps> = ({
     try {
       await vpsDeleteBoard(boardId);
       setBoards((prev) => prev.filter((b) => b.id !== boardId));
-      setStatusMsg('Đã xóa bài giảng khỏi Database VPS.');
+      setStatusMsg('Đã xóa bài giảng khỏi Supabase PostgreSQL.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Xóa bài giảng thất bại.');
     } finally {
@@ -213,28 +213,28 @@ export const VpsAuthModal: React.FC<VpsAuthModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="vps-auth-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px] animate-backdrop-fade"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md max-h-[88vh] overflow-y-auto bg-white border border-slate-200 shadow-2xl">
+      <div className="w-full max-w-md max-h-[88vh] overflow-y-auto bg-white border border-slate-200 shadow-2xl animate-modal-pop-in">
         <div className="h-1.5 w-full bg-[#111827] flex">
-          <div className="w-24 bg-[#2563EB]" />
-          <div className="w-12 bg-slate-500" />
+          <div className="w-24 bg-[#10B981]" />
+          <div className="w-12 bg-[#2563EB]" />
           <div className="w-6 bg-[#FACC15]" />
         </div>
 
         <div className="px-6 pt-5 pb-4 border-b border-slate-100 flex items-start justify-between gap-3">
           <div>
-            <span className="inline-flex items-center gap-1.5 font-mono-tech text-[10px] font-semibold tracking-[0.18em] text-[#2563EB] uppercase">
+            <span className="inline-flex items-center gap-1.5 font-mono-tech text-[10px] font-semibold tracking-[0.18em] text-[#059669] uppercase">
               <Database className="h-3 w-3" />
-              <span>ANVA // VPS ACCOUNT DB</span>
+              <span>ANCAV // SUPABASE CLOUD DB</span>
             </span>
             <h2 id="vps-auth-title" className="mt-1 font-display text-lg font-bold text-[#111827]">
               {vpsUser
                 ? t(`Xin chào, ${vpsUser.displayName}`, `Welcome, ${vpsUser.displayName}`)
-                : t('Tài khoản ANCAV World', 'ANCAV World Account')}
+                : t('Tài khoản Supabase · ANCAV World', 'Supabase Account · ANCAV World')}
             </h2>
             <p className="mt-0.5 font-mono-tech text-[10px] text-slate-400 truncate max-w-[280px]">
               {configuredEndpoint}
