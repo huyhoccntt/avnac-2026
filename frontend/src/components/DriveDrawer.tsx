@@ -215,7 +215,7 @@ export const DriveDrawer: React.FC<DriveDrawerProps> = ({
       onLoadDocument(parsed, null);
       setStatusMsg(`Đã mở phiên bài giảng "${parsed.title}" từ máy tính.`);
     } catch {
-      setErrorMsg('Tệp JSON không đúng định dạng bài giảng Anva World.');
+      setErrorMsg('Tệp JSON không đúng định dạng bài giảng ANCAV World.');
     }
   };
 

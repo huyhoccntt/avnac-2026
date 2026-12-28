@@ -234,7 +234,7 @@ export const VpsAuthModal: React.FC<VpsAuthModalProps> = ({
             <h2 id="vps-auth-title" className="mt-1 font-display text-lg font-bold text-[#111827]">
               {vpsUser
                 ? t(`Xin chào, ${vpsUser.displayName}`, `Welcome, ${vpsUser.displayName}`)
-                : t('Tài khoản Anva World', 'Anva World Account')}
+                : t('Tài khoản ANCAV World', 'ANCAV World Account')}
             </h2>
             <p className="mt-0.5 font-mono-tech text-[10px] text-slate-400 truncate max-w-[280px]">
               {configuredEndpoint}

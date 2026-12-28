@@ -24,7 +24,7 @@ export const SignedOutLanding: React.FC<SignedOutLandingProps> = ({
           <a
             href="#top"
             className="flex items-center whitespace-nowrap shrink-0"
-            aria-label="Anva World"
+            aria-label="ANCAV World"
           >
             <AnvaLogo size="md" />
           </a>
@@ -149,7 +149,7 @@ export const SignedOutLanding: React.FC<SignedOutLandingProps> = ({
             <div className="relative flex-1 min-h-[300px] bg-[#111827] border border-slate-200 overflow-hidden">
               <img
                 src={HERO_STUDIO_IMAGE}
-                alt="Không gian học trực tuyến Anva World phong cách Endfield × Ananta"
+                alt="Không gian học trực tuyến ANCAV World phong cách Endfield × Ananta"
                 referrerPolicy="no-referrer"
                 className="h-full w-full object-cover"
               />

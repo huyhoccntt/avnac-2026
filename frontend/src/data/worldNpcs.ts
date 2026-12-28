@@ -68,7 +68,7 @@ export const WORLD_NPCS: WorldNpcDefinition[] = [
     ],
     guideSections: [
       {
-        title: 'Phím tắt nhanh trong Avna World',
+        title: 'Phím tắt nhanh trong ANCAV World',
         desc: 'W A S D / Mũi tên: Di chuyển nhân vật · Space + Kéo: Trượt bản đồ · Cuộn chuột: Phóng to / thu nhỏ · Delete: Xóa vật thể đang chọn · Esc: Thoát nhập chữ.',
       },
       {

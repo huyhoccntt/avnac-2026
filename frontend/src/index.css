@@ -1420,7 +1420,92 @@
   .animate-author-zone-pulse,
   .animate-object-frame-once,
   .animate-chat-bubble-in,
-  .animate-summon-alert-blink {
+  .animate-summon-alert-blink,
+  .animate-ancav-logo-rise,
+  .animate-ancav-halo-breathe,
+  .animate-ancav-orbit-slow,
+  .animate-ancav-cta-enter,
+  .animate-ancav-shockwave {
     animation: none;
   }
 }
+
+@keyframes ancav-logo-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.92);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes ancav-halo-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes ancav-orbit-slow {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ancav-cta-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes ancav-shockwave {
+  0% {
+    opacity: 0;
+    transform: scale(0.15);
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(4.2);
+  }
+}
+
+.animate-ancav-logo-rise {
+  animation: ancav-logo-rise 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-ancav-halo-breathe {
+  animation: ancav-halo-breathe 3.2s ease-in-out infinite;
+}
+
+.animate-ancav-orbit-slow {
+  animation: ancav-orbit-slow 24s linear infinite;
+}
+
+.animate-ancav-cta-enter {
+  animation: ancav-cta-enter 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-ancav-shockwave {
+  animation: ancav-shockwave 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0.25s forwards;
+}
+

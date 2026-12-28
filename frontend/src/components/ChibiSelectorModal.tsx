@@ -221,7 +221,7 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
             <div>
               {isEntryLayer && (
                 <span className="inline-block mb-1 font-mono-tech text-[10px] font-semibold tracking-[0.22em] text-[#2563EB] uppercase">
-                  {t('ANVA WORLD // CHỌN NHÂN VẬT KHỞI HÀNH', 'ANVA WORLD // SELECT CHARACTER')}
+                  {t('ANCAV WORLD // CHỌN NHÂN VẬT KHỞI HÀNH', 'ANCAV WORLD // SELECT CHARACTER')}
                 </span>
               )}
               <h2 id="chibi-modal-title" className="font-display text-xl font-bold text-[#111827]">
@@ -230,7 +230,7 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
               <p className="mt-1 text-xs text-slate-500">
                 {t(
                   'Hãy chọn nhân vật để bắt đầu tham gia thế giới.',
-                  'Choose a character to enter Anva World.'
+                  'Choose a character to enter ANCAV World.'
                 )}
               </p>
             </div>
@@ -578,7 +578,7 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
               className="px-6 py-2.5 text-sm font-semibold text-white bg-[#2563EB] hover:bg-blue-700 transition-colors"
             >
               {isEntryLayer
-                ? t('Vào Anva World', 'Enter Anva World')
+                ? t('Vào ANCAV World', 'Enter ANCAV World')
                 : t('Áp dụng nhân vật', 'Apply Character')}
             </button>
           </div>

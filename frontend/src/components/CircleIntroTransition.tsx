@@ -86,7 +86,11 @@ export const CircleIntroTransition: React.FC<CircleIntroTransitionProps> = ({ on
         <AnvaLogo size="lg" />
       </div>
 
-      {/* Beat 1 (White Runs First): Crisp White/Ice Double-Ring Wave contracting & sweeping around the logo */}
+      {/* Beat 1 (White Runs First): Crisp White/Ice Double-Ring Wave + Kinetic Shockwave */}
+      <div
+        aria-hidden="true"
+        className="animate-ancav-shockwave pointer-events-none absolute z-20 h-[28vmax] w-[28vmax] rounded-full border-[4px] border-[#38BDF8]/80 shadow-[0_0_48px_rgba(37,99,235,0.45)]"
+      />
       <div
         aria-hidden="true"
         className="animate-opener-white-wave pointer-events-none absolute z-20 w-[34vmax] h-[34vmax] rounded-full border-[14px] border-white shadow-[0_0_0_2px_rgba(226,232,240,0.85),inset_0_0_0_3px_rgba(37,99,235,0.14)] bg-white/70"

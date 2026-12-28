@@ -115,7 +115,7 @@ import { buildPressureRibbon, DEFAULT_STYLUS_CONFIG, StylusConfig } from './util
 import { computeBoundaryGlitchIntensity, INFO_CENTER_OBSTACLES } from './utils/worldCollision';
 import { WorldSpatialStore } from './utils/worldSpatialStore';
 
-export const DEFAULT_PUBLIC_ROOM_ID = 'ANVA-01';
+export const DEFAULT_PUBLIC_ROOM_ID = 'ANCAV-01';
 const PROFILE_STORAGE_KEY = 'anva_self_profile_v1';
 const CLIENT_ID_STORAGE_KEY = 'anva_tab_client_id_v1';
 
@@ -205,7 +205,7 @@ export default function App() {
 
   // Room & Board Content State
   const [roomId, setRoomId] = useState<string>(() => getInitialRoomId());
-  const [lessonTitle, setLessonTitle] = useState('Anva World');
+  const [lessonTitle, setLessonTitle] = useState('ANCAV World');
   const [activeDriveFileId, setActiveDriveFileId] = useState<string | null>(null);
   const [strokes, setStrokes] = useState<StrokeItem[]>([]);
   const [texts, setTexts] = useState<TextItem[]>([]);
@@ -2467,7 +2467,7 @@ export default function App() {
       {entryPhase === 'loading' && <SplashLoaderScreen onLoaded={handleLoaderComplete} />}
       {entryPhase === 'opener' && <CircleIntroTransition onComplete={handleIntroComplete} />}
 
-      {/* Live Anva World Workspace — stays non-interactive behind the frosted blur veil until character selection finishes */}
+      {/* Live ANCAV World Workspace — stays non-interactive behind the frosted blur veil until character selection finishes */}
       <div
         data-testid="anva-world-shell"
         className={`flex-1 min-h-0 flex flex-col ${
@@ -2697,7 +2697,7 @@ export default function App() {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `avna-world-${roomId.toLowerCase()}.json`;
+            a.download = `ancav-world-${roomId.toLowerCase()}.json`;
             a.click();
             URL.revokeObjectURL(url);
             showToast(t('Đã tải file JSON bảng trắng về máy!', 'Downloaded board JSON!'));
@@ -2711,7 +2711,7 @@ export default function App() {
                   handleLoadDocument(parsed, null);
                   showToast(t('Đã nhập bảng trắng từ file JSON!', 'Loaded board from JSON!'));
                 } else {
-                  showToast(t('File JSON không đúng định dạng Avna World.', 'Invalid Avna World JSON.'));
+                  showToast(t('File JSON không đúng định dạng ANCAV World.', 'Invalid ANCAV World JSON.'));
                 }
               } catch {
                 showToast(t('Không đọc được file JSON này.', 'Failed to parse JSON file.'));
@@ -2834,7 +2834,7 @@ export default function App() {
       </main>
       </div>
 
-      {/* Viewport-scoped frosted blur veil during transition & character select so sharp Anva World never peeks early */}
+      {/* Viewport-scoped frosted blur veil during transition & character select so sharp ANCAV World never peeks early */}
       <div
         aria-hidden="true"
         data-testid="pregame-blur-veil"

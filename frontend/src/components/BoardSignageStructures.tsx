@@ -58,7 +58,7 @@ export const BoardSignageStructures: React.FC = React.memo(() => {
   return (
     <>
       {/* ========================================================================
-          LAYER 0: ANVA INFO CENTER ZONE FRAME (LOWEST GROUND LAYER)
+          LAYER 0: ANCAV INFO CENTER ZONE FRAME (LOWEST GROUND LAYER)
           Border-only translucent blue perimeter with subtle 4-corner animation.
           Zero interior fill and zero visible walkway markings — sits flat on the
           board surface beneath shadows, drawings, shapes, and all 2.5D entities.
@@ -121,7 +121,7 @@ export const BoardSignageStructures: React.FC = React.memo(() => {
           <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-3 bg-[#FAFBFC] flex items-center gap-2">
             <span className="h-px w-6 bg-[#2563EB]/30" />
             <span className="font-mono-tech text-[8.5px] font-semibold tracking-[0.3em] text-[#2563EB]/55 uppercase whitespace-nowrap">
-              ANVA · INFO CENTER
+              ANCAV · INFO CENTER
             </span>
             <span className="h-px w-6 bg-[#2563EB]/30" />
           </div>

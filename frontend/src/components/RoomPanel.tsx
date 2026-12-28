@@ -133,7 +133,7 @@ export const RoomPanel: React.FC<RoomPanelProps> = ({
               .toUpperCase()
               .replace(/[^A-Z0-9_-]/g, '');
             const code =
-              customClean && customClean !== 'ANVA-01'
+              customClean && customClean !== 'ANCAV-01'
                 ? customClean
                 : `ANVA-P${Math.floor(100 + Math.random() * 900)}`;
             setJoinInput(code);
@@ -147,7 +147,7 @@ export const RoomPanel: React.FC<RoomPanelProps> = ({
               {t('Tạo phòng riêng (Mở Micro)', 'Create Private Room (Voice)')}
             </label>
             <span className="text-[10.5px] font-medium text-slate-500 whitespace-nowrap">
-              {roomId.trim().toUpperCase() === 'ANVA-01'
+              {roomId.trim().toUpperCase() === 'ANCAV-01'
                 ? t('Phòng chung', 'Public Lobby')
                 : t('Phòng riêng', 'Private Room')}
             </span>
