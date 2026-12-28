@@ -63,16 +63,6 @@ function buildSystemInstruction(ctx: BoardAiContext): string {
 function buildOfflineReply(prompt: string, ctx: BoardAiContext): string {
   const lower = prompt.toLowerCase();
 
-  if (lower.includes('tóm tắt') || lower.includes('summary') || lower.includes('bảng')) {
-    if (ctx.textSamples.length === 0) {
-      return `Hiện bảng phòng ${ctx.roomId} có ${ctx.strokeCount} nét vẽ, ${ctx.shapeCount} hình khối và ${ctx.imageCount} ảnh (chưa có khung chữ nào).\n• Mẹo: Chọn công cụ Chữ (T) bên trái, bấm vào bảng để ghi ý chính rồi nhờ mình tóm tắt lại nhé!`;
-    }
-    return `Tóm tắt nhanh các nội dung chữ trên bảng (${ctx.textSamples.length} mục):\n${ctx.textSamples
-      .slice(0, 6)
-      .map((s, i) => `${i + 1}. ${s}`)
-      .join('\n')}\n• Bấm "Ghim lên bảng" để dán bản tóm tắt này ngay cạnh nhân vật của bạn!`;
-  }
-
   if (lower.includes('sơ đồ') || lower.includes('ý tưởng') || lower.includes('brainstorm')) {
     return `Khung sơ đồ ý tưởng nhanh cho ${ctx.userName}:\n1. Mục tiêu chính: Xác định 1 kết quả rõ ràng nhất\n2. 3 nhánh triển khai: Ý tưởng → Thiết kế → Kiểm thử\n3. Hành động ngay: Dán 3 khối chữ xung quanh tâm bảng và nối bằng mũi tên\n• Bấm "Ghim lên bảng" để thả khung này lên bảng trắng luôn nhé!`;
   }
@@ -83,6 +73,16 @@ function buildOfflineReply(prompt: string, ctx: BoardAiContext): string {
 
   if (lower.includes('ôn tập') || lower.includes('lịch') || lower.includes('học')) {
     return `Lịch ôn tập ngắt quãng 7 ngày (Ebbinghaus):\n• Ngày 1: Đọc hiểu & vẽ sơ đồ tư duy ngay trên bảng ANCAV\n• Ngày 3: Ôn nhanh lại các khung chữ chính (15 phút)\n• Ngày 7: Tự kiểm tra không nhìn tài liệu & đánh dấu màu phần hay quên`;
+  }
+
+  if (lower.includes('tóm tắt') || lower.includes('summary') || lower.includes('bảng')) {
+    if (ctx.textSamples.length === 0) {
+      return `Hiện bảng phòng ${ctx.roomId} có ${ctx.strokeCount} nét vẽ, ${ctx.shapeCount} hình khối và ${ctx.imageCount} ảnh (chưa có khung chữ nào).\n• Mẹo: Chọn công cụ Chữ (T) bên trái, bấm vào bảng để ghi ý chính rồi nhờ mình tóm tắt lại nhé!`;
+    }
+    return `Tóm tắt nhanh các nội dung chữ trên bảng (${ctx.textSamples.length} mục):\n${ctx.textSamples
+      .slice(0, 6)
+      .map((s, i) => `${i + 1}. ${s}`)
+      .join('\n')}\n• Bấm "Ghim lên bảng" để dán bản tóm tắt này ngay cạnh nhân vật của bạn!`;
   }
 
   return `Chào ${ctx.userName}! Mình là trợ lý Gemini AI của ANCAV World.\n• Bạn đang ở chế độ Trợ lý nhanh (chưa gắn API Key).\n• Bạn có thể bấm nút 🔑 phía trên để dán Gemini API Key (chạy model gemini-helium thật), hoặc dùng ngay các nút gợi ý để tạo ghi chú và ghim thẳng lên bảng!`;

@@ -70,7 +70,7 @@ export const WorldMinimap: React.FC<WorldMinimapProps> = React.memo(
         data-board-interactive="true"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
-        className="pointer-events-auto absolute top-14 right-3 z-[35] select-none"
+        className="pointer-events-auto absolute bottom-16 right-3 z-[35] select-none"
       >
         <input
           ref={importRef}

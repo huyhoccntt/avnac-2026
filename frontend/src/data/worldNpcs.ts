@@ -26,8 +26,8 @@ export const WORLD_NPCS: WorldNpcDefinition[] = [
     sprite: assetUrl('/npcs/npc-huy-hoshino.jpg'),
     badgeColor: '#EC4899',
     bubbleText: 'nạp víp để mở tất cả các chức năng',
-    offsetX: -335,
-    offsetY: 16,
+    offsetX: -275,
+    offsetY: 20,
     dialogs: [
       'nạp víp để mở tất cả các chức năng',
       'nạp víp để mở tất cả các chức năng (đùa thôi, mọi chức năng đều đang mở sẵn cho bạn rồi đó ~)',
@@ -84,7 +84,7 @@ export const WORLD_NPCS: WorldNpcDefinition[] = [
     sprite: assetUrl('/src/assets/images/chibi_dusk_flat_1798140471937.jpg'),
     badgeColor: '#0D9488',
     bubbleText: 'Tự tải ảnh Chibi lên tạo nhân vật riêng được rồi đó ~',
-    offsetX: -485,
+    offsetX: -545,
     offsetY: 22,
     dialogs: [
       'Hmm... muốn hóa thân thành nhân vật yêu thích? Mở bảng chọn nhân vật rồi bấm "+ Tạo nhân vật riêng", hệ thống tự tách nền trắng cho bạn luôn.',
