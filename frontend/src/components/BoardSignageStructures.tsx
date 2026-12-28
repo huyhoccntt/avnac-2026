@@ -10,6 +10,7 @@ import { WORLD_CENTER_X, WORLD_CENTER_Y } from '../types/board';
 import { computeDepthZIndex, INFO_CENTER_OBSTACLES } from '../utils/worldCollision';
 import { AnvaLogo } from './AnvaLogo';
 import { HuyNpcStation } from './HuyNpcStation';
+import { VipShopNpc } from './VipShopNpc';
 
 /**
  * 2.5D MMORPG Info Center Architectural Plaza (TS Online × Arknights Endfield × Wuling).
@@ -401,11 +402,11 @@ export const BoardSignageStructures: React.FC = React.memo(() => {
               </div>
             </div>
 
-            {/* Bottom Info Ticker Strip (Auto-Cycling with Slide Animation & Progress Bar) */}
+            {/* Bottom Info Ticker Strip (Auto-Cycling with Fixed Height — Zero Layout Jump) */}
             <div
               onMouseEnter={() => setIsFactPaused(true)}
               onMouseLeave={() => setIsFactPaused(false)}
-              className="pointer-events-auto relative min-h-[46px] px-5 py-2.5 bg-[#111827] text-white flex items-center justify-between gap-3 border-t border-slate-800 overflow-hidden"
+              className="pointer-events-auto relative h-[48px] px-5 bg-[#111827] text-white flex items-center justify-between gap-3 border-t border-slate-800 overflow-hidden"
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
                 <span className="h-3.5 w-1 bg-[#2563EB] shrink-0" aria-hidden="true" />
@@ -931,6 +932,7 @@ export const BoardSignageStructures: React.FC = React.memo(() => {
         </div>
       ))}
       <HuyNpcStation />
+      <VipShopNpc />
     </>
   );
 });
