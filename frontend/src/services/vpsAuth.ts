@@ -241,6 +241,44 @@ export async function vpsSyncFirebaseSession(
   return data.user;
 }
 
+function getAppRedirectUrl(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
+export async function vpsSignInWithOAuth(provider: 'google' | 'discord' | 'github'): Promise<void> {
+  if (!isSupabaseConfigured()) {
+    throw new Error('Chưa cấu hình Supabase để đăng nhập mạng xã hội.');
+  }
+  const supabase = getSupabaseClient();
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider,
+    options: {
+      redirectTo: getAppRedirectUrl(),
+    },
+  });
+  if (error) {
+    throw new Error(error.message || `Không thể đăng nhập bằng ${provider}.`);
+  }
+}
+
+export async function vpsResetPassword(email: string): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Vui lòng nhập đúng địa chỉ Email để đặt lại mật khẩu.');
+  }
+  if (!isSupabaseConfigured()) {
+    throw new Error('Tính năng đặt lại mật khẩu yêu cầu kết nối Supabase.');
+  }
+  const supabase = getSupabaseClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+    redirectTo: getAppRedirectUrl(),
+  });
+  if (error) {
+    throw new Error(error.message || 'Không thể gửi email đặt lại mật khẩu.');
+  }
+}
+
 export async function vpsRegister(input: {
   username: string;
   email: string;
@@ -259,6 +297,7 @@ export async function vpsRegister(input: {
       email: cleanEmail,
       password: input.password,
       options: {
+        emailRedirectTo: getAppRedirectUrl(),
         data: {
           username: cleanUsername,
           display_name: displayName,
@@ -305,13 +344,40 @@ export async function vpsLogin(input: {
   password: string;
 }): Promise<{ user: VpsUser; token: string }> {
   if (isSupabaseConfigured()) {
-    const email = input.identifier.trim().toLowerCase();
-    if (!email.includes('@')) {
-      throw new Error('Vui lòng nhập đúng địa chỉ Email đã đăng ký trên Supabase.');
-    }
+    const cleanId = input.identifier.trim().toLowerCase();
     const supabase = getSupabaseClient();
+
+    // Support username login via server-side Edge Function (never leaks email to client)
+    if (!cleanId.includes('@')) {
+      const { data: fnData, error: fnError } = await supabase.functions.invoke<{
+        access_token?: string;
+        refresh_token?: string;
+        error?: string;
+      }>('ancav-login', {
+        body: { identifier: cleanId, password: input.password },
+      });
+
+      if (fnError || !fnData?.access_token || !fnData?.refresh_token) {
+        throw new Error(fnData?.error || 'Tên đăng nhập hoặc mật khẩu không đúng.');
+      }
+
+      const { data: sessionRes, error: setErr } = await supabase.auth.setSession({
+        access_token: fnData.access_token,
+        refresh_token: fnData.refresh_token,
+      });
+
+      if (setErr || !sessionRes.session || !sessionRes.user) {
+        throw new Error(setErr?.message || 'Không thể khởi tạo phiên đăng nhập Supabase.');
+      }
+
+      inMemoryBearerToken = sessionRes.session.access_token;
+      activeAuthKind = 'supabase';
+      const user = await ensureSupabaseProfile(sessionRes.user);
+      return { user, token: sessionRes.session.access_token };
+    }
+
     const { data, error } = await supabase.auth.signInWithPassword({
-      email,
+      email: cleanId,
       password: input.password,
     });
 

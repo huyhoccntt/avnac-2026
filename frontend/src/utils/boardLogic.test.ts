@@ -1216,3 +1216,51 @@ test('boardPermissions offline-author rules: images allow layer/move when author
   assert.equal(canUserDeleteElement('user-a', 'user-b'), false);
 });
 
+import {
+  pickRoomHostId,
+  sanitizeRoomChatText,
+  translateClientEmit,
+} from './realtimeProtocol';
+
+test('realtimeProtocol: translates strokes, movement, chat, clears, and elects earliest-joined host', () => {
+  const sender = { id: 'u-1', name: 'Mochi', avatarId: 'mochi', role: 'student' as const };
+
+  const strokeAction = translateClientEmit(
+    'stroke:add',
+    { id: 's-1', points: [], color: '#000', width: 3, tool: 'pen', authorId: '' },
+    sender
+  );
+  assert.equal(strokeAction?.broadcastEvent, 'stroke:add');
+  assert.equal((strokeAction?.broadcastPayload as { authorId: string }).authorId, 'u-1');
+  assert.equal(strokeAction?.mutatesBoard, true);
+
+  const clearAction = translateClientEmit('board:clear', undefined, sender);
+  assert.equal(clearAction?.broadcastEvent, 'board:clear-author');
+  assert.equal(clearAction?.broadcastPayload, 'u-1');
+
+  const moveAction = translateClientEmit(
+    'move:action',
+    { kind: 'walkTo', x: 2600, y: 2520, f: 'R', seq: 3 },
+    sender,
+    12345
+  );
+  assert.equal(moveAction?.broadcastEvent, 'world:move-action');
+  assert.equal(moveAction?.throttleBucket, 'move');
+  assert.equal((moveAction?.broadcastPayload as { id: string; t: number }).id, 'u-1');
+  assert.equal((moveAction?.broadcastPayload as { t: number }).t, 12345);
+
+  const chatAction = translateClientEmit('chat:send', { text: '  Xin chào   fuck  world  ' }, sender, 999);
+  assert.equal(chatAction?.broadcastEvent, 'chat:message');
+  assert.equal(chatAction?.localEchoEvent, 'chat:message');
+  assert.equal((chatAction?.broadcastPayload as { text: string }).text, 'Xin chào *** world');
+  assert.equal(sanitizeRoomChatText('   '), '');
+
+  const hostId = pickRoomHostId([
+    { user: { id: 'late' } as never, joinedAt: 2000 },
+    { user: { id: 'first' } as never, joinedAt: 1000 },
+    { user: { id: 'mid' } as never, joinedAt: 1500 },
+  ]);
+  assert.equal(hostId, 'first');
+});
+
+

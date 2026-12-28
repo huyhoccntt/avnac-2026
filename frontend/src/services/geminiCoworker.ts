@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 
 const GEMINI_KEY_STORAGE = 'ancav_gemini_api_key_v1';
 const DEFAULT_GEMINI_MODEL = 'gemini-helium';
@@ -21,14 +21,11 @@ export interface GeminiTurnResult {
 }
 
 export function getSavedGeminiApiKey(): string {
-  const envKey = (
-    (import.meta as { env?: { VITE_GEMINI_API_KEY?: string } }).env?.VITE_GEMINI_API_KEY ?? ''
-  ).trim();
-  if (typeof window === 'undefined') return envKey;
+  if (typeof window === 'undefined') return '';
   try {
-    return (window.localStorage.getItem(GEMINI_KEY_STORAGE) || envKey).trim();
+    return (window.localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
   } catch {
-    return envKey;
+    return '';
   }
 }
 
@@ -85,7 +82,7 @@ function buildOfflineReply(prompt: string, ctx: BoardAiContext): string {
       .join('\n')}\n• Bấm "Ghim lên bảng" để dán bản tóm tắt này ngay cạnh nhân vật của bạn!`;
   }
 
-  return `Chào ${ctx.userName}! Mình là trợ lý Gemini AI của ANCAV World.\n• Bạn đang ở chế độ Trợ lý nhanh (chưa gắn API Key).\n• Bạn có thể bấm nút 🔑 phía trên để dán Gemini API Key (chạy model gemini-helium thật), hoặc dùng ngay các nút gợi ý để tạo ghi chú và ghim thẳng lên bảng!`;
+  return `Chào ${ctx.userName}! Mình là trợ lý Gemini AI của ANCAV World.\n• Bạn đang ở chế độ Trợ lý nhanh (Offline).\n• Đăng nhập tài khoản Supabase (khi admin gắn GEMINI_API_KEY trên Edge Function) hoặc bấm 🔑 để nhập API Key cá nhân để dùng Gemini trực tiếp!`;
 }
 
 export async function askGeminiCoworker(
@@ -93,29 +90,73 @@ export async function askGeminiCoworker(
   ctx: BoardAiContext,
   previousInteractionId?: string
 ): Promise<GeminiTurnResult> {
-  const apiKey = getSavedGeminiApiKey();
+  const systemInstruction = buildSystemInstruction(ctx);
 
-  if (!apiKey) {
+  // 1. Prefer secure server-side Supabase Edge Function (`ancav-gemini`) when signed in
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = getSupabaseClient();
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData.session) {
+        const { data, error } = await supabase.functions.invoke<{
+          text?: string;
+          interactionId?: string;
+          model?: string;
+          error?: string;
+        }>('ancav-gemini', {
+          body: {
+            prompt,
+            systemInstruction,
+            previousInteractionId,
+          },
+        });
+
+        if (!error && data?.text) {
+          return {
+            text: data.text.trim(),
+            interactionId: data.interactionId,
+            mode: 'live-gemini',
+            modelLabel: `${data.model || DEFAULT_GEMINI_MODEL} (Cloud Edge)`,
+          };
+        }
+        if (data?.error === 'rate_limited') {
+          return {
+            text: 'Bạn gửi hơi nhanh (giới hạn 12 lượt/phút). Vui lòng chờ vài giây rồi thử lại nhé!',
+            mode: 'offline-helper',
+            modelLabel: 'Giới hạn tốc độ',
+          };
+        }
+      }
+    } catch {
+      // Fall through to optional local key or offline helper
+    }
+  }
+
+  // 2. Optional user-supplied personal API key (dynamically imports @google/genai to keep initial bundle small)
+  const apiKey = getSavedGeminiApiKey();
+  if (apiKey) {
+    const { GoogleGenAI } = await import('@google/genai');
+    const client = new GoogleGenAI({ apiKey });
+    const interaction = await client.interactions.create({
+      model: DEFAULT_GEMINI_MODEL,
+      input: prompt,
+      system_instruction: systemInstruction,
+      previous_interaction_id: previousInteractionId,
+    });
+
+    const text = (interaction.output_text || '').trim();
     return {
-      text: buildOfflineReply(prompt, ctx),
-      mode: 'offline-helper',
-      modelLabel: 'Trợ lý nhanh (Offline)',
+      text: text || 'Gemini đã xử lý xong nhưng chưa trả về nội dung chữ.',
+      interactionId: interaction.id,
+      mode: 'live-gemini',
+      modelLabel: DEFAULT_GEMINI_MODEL,
     };
   }
 
-  const client = new GoogleGenAI({ apiKey });
-  const interaction = await client.interactions.create({
-    model: DEFAULT_GEMINI_MODEL,
-    input: prompt,
-    system_instruction: buildSystemInstruction(ctx),
-    previous_interaction_id: previousInteractionId,
-  });
-
-  const text = (interaction.output_text || '').trim();
+  // 3. Offline instant helper fallback
   return {
-    text: text || 'Gemini đã xử lý xong nhưng chưa trả về nội dung chữ.',
-    interactionId: interaction.id,
-    mode: 'live-gemini',
-    modelLabel: DEFAULT_GEMINI_MODEL,
+    text: buildOfflineReply(prompt, ctx),
+    mode: 'offline-helper',
+    modelLabel: 'Trợ lý nhanh (Offline)',
   };
 }

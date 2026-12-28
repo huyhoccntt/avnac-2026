@@ -54,6 +54,8 @@ import {
   vpsUpdateProfile,
   type VpsUser,
 } from './services/vpsAuth';
+import { createSupabaseRealtimeSocket } from './services/realtimeSocket';
+import { isSupabaseConfigured } from './services/supabaseClient';
 import {
   AuthorBoardSlice,
   BarrierZoneItem,
@@ -633,14 +635,27 @@ export default function App() {
 
   const inWorkspace = true;
 
-  // Connect real-time Socket.IO room when inside workspace (uses VITE_VPS_SOCKET_URL / VITE_VPS_API_URL when configured)
+  // Connect real-time multiplayer room: uses Supabase Realtime on static hosting (GitHub Pages),
+  // or falls back to Socket.IO when VITE_VPS_SOCKET_URL / VITE_VPS_API_URL is explicitly configured.
   useEffect(() => {
     if (!inWorkspace) return;
 
-    const socket = io(getVpsSocketUrl(), {
-      transports: ['websocket', 'polling'],
-      reconnection: true,
-    });
+    const hasCustomVpsSocket = Boolean(
+      (import.meta.env.VITE_VPS_SOCKET_URL ?? '').trim() ||
+        (import.meta.env.VITE_VPS_API_URL ?? '').trim()
+    );
+
+    const socket: Socket =
+      !hasCustomVpsSocket && isSupabaseConfigured()
+        ? (createSupabaseRealtimeSocket(
+            roomId,
+            () => boardStateRef.current,
+            () => lessonTitle
+          ) as unknown as Socket)
+        : io(getVpsSocketUrl(), {
+            transports: ['websocket', 'polling'],
+            reconnection: true,
+          });
     socketRef.current = socket;
 
     const joinRoom = () => {
