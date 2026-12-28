@@ -130,7 +130,7 @@ export const GeminiAssistantPanel: React.FC<GeminiAssistantPanelProps> = ({
       data-board-interactive="true"
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
-      className="pointer-events-auto fixed bottom-20 right-4 z-[70] flex w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+      className="animate-modal-pop-in pointer-events-auto fixed bottom-20 right-4 z-[70] flex w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
     >
       {/* Header */}
       <div className="flex items-center justify-between bg-[#0F172A] px-4 py-3 text-white">

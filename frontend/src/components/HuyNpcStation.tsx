@@ -51,11 +51,12 @@ export const HuyNpcStation: React.FC = React.memo(() => {
 
   return (
     <>
-      {WORLD_NPCS.map((npc) => {
+      {WORLD_NPCS.map((npc, idx) => {
         const left = WORLD_CENTER_X + npc.offsetX;
         const top = WORLD_CENTER_Y + npc.offsetY;
         const depthZ = computeDepthZIndex(top + 95);
         const spriteSrc = sprites[npc.id] ?? npc.sprite;
+        const staggerDelay = `${idx * 0.65}s`;
 
         return (
           <div
@@ -68,7 +69,10 @@ export const HuyNpcStation: React.FC = React.memo(() => {
             onClick={(e) => e.stopPropagation()}
           >
             {/* Speech bubble */}
-            <div className="relative mb-1.5 max-w-[200px] rounded-2xl border border-slate-200/90 bg-white/95 px-3 py-1.5 text-center text-[11px] font-semibold text-slate-800 shadow-md backdrop-blur">
+            <div
+              className="animate-npc-bubble-float relative mb-1.5 max-w-[200px] rounded-2xl border border-slate-200/90 bg-white/95 px-3 py-1.5 text-center text-[11px] font-semibold text-slate-800 shadow-md backdrop-blur"
+              style={{ animationDelay: staggerDelay }}
+            >
               “{npc.bubbleText}”
               <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-slate-200/90 bg-white/95" />
             </div>
@@ -81,7 +85,7 @@ export const HuyNpcStation: React.FC = React.memo(() => {
               title={`Nhấn để nói chuyện & xem hướng dẫn từ ${npc.name}`}
             >
               <span
-                className="mb-0.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold text-white shadow-sm"
+                className="mb-0.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold text-white shadow-sm transition-transform duration-200 group-hover:-translate-y-0.5"
                 style={{ backgroundColor: npc.badgeColor }}
               >
                 {npc.name}
@@ -90,7 +94,8 @@ export const HuyNpcStation: React.FC = React.memo(() => {
                 src={spriteSrc}
                 alt={npc.name}
                 draggable={false}
-                className="h-24 w-24 object-contain transition-transform duration-200 group-hover:scale-110 drop-shadow-[0_6px_12px_rgba(15,23,42,0.18)]"
+                style={{ animationDelay: staggerDelay }}
+                className="animate-npc-breathe h-24 w-24 object-contain transition-transform duration-200 group-hover:scale-110 drop-shadow-[0_6px_12px_rgba(15,23,42,0.18)]"
               />
               <span className="-mt-1.5 block h-2.5 w-14 rounded-full bg-slate-900/18 blur-[2px]" />
             </button>
@@ -100,14 +105,14 @@ export const HuyNpcStation: React.FC = React.memo(() => {
               <button
                 type="button"
                 onClick={() => openNpcDialog(npc, 'talk')}
-                className="rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700 shadow-xs hover:bg-slate-50 cursor-pointer"
+                className="rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700 shadow-xs transition-all hover:-translate-y-0.5 hover:bg-slate-50 cursor-pointer"
               >
                 💬 Nói chuyện
               </button>
               <button
                 type="button"
                 onClick={() => openNpcDialog(npc, 'guide')}
-                className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-xs hover:bg-slate-800 cursor-pointer"
+                className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-xs transition-all hover:-translate-y-0.5 hover:bg-slate-800 cursor-pointer"
               >
                 📖 Hướng dẫn
               </button>
@@ -124,7 +129,7 @@ export const HuyNpcStation: React.FC = React.memo(() => {
             role="dialog"
             aria-modal="true"
             aria-label={`NPC ${activeNpc.name}`}
-            className="fixed inset-0 z-[12000] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+            className="animate-backdrop-fade fixed inset-0 z-[12000] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
             onPointerDown={(e) => {
               e.stopPropagation();
               if (e.target === e.currentTarget) setActiveNpc(null);
@@ -135,7 +140,7 @@ export const HuyNpcStation: React.FC = React.memo(() => {
             }}
           >
             <div
-              className="w-full max-w-xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
+              className="animate-modal-pop-in w-full max-w-xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >

@@ -1538,4 +1538,79 @@
   animation: fact-progress 5s linear forwards;
 }
 
+/* Living NPC Plaza & Springy Modal UI Animations (GPU-accelerated) */
+@keyframes npc-breathe {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) scale(1.015, 0.985);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) scale(0.99, 1.02);
+  }
+}
+
+@keyframes npc-bubble-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+@keyframes vip-glow-ring {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes modal-pop-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes backdrop-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.animate-npc-breathe {
+  transform-origin: bottom center;
+  animation: npc-breathe 2.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.animate-npc-bubble-float {
+  animation: npc-bubble-float 3.4s ease-in-out infinite;
+}
+
+.animate-vip-glow-ring {
+  animation: vip-glow-ring 2.6s ease-in-out infinite;
+}
+
+.animate-modal-pop-in {
+  animation: modal-pop-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-backdrop-fade {
+  animation: backdrop-fade 0.2s ease-out forwards;
+}
+
+
 

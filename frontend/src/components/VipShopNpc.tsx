@@ -139,7 +139,10 @@ export const VipShopNpc: React.FC = React.memo(() => {
         onClick={(e) => e.stopPropagation()}
       >
         {/* Speech bubble */}
-        <div className="relative mb-1.5 max-w-[205px] rounded-2xl border border-amber-300 bg-amber-50/95 px-3 py-1.5 text-center text-[11px] font-semibold text-amber-950 shadow-md backdrop-blur">
+        <div
+          className="animate-npc-bubble-float relative mb-1.5 max-w-[205px] rounded-2xl border border-amber-300 bg-amber-50/95 px-3 py-1.5 text-center text-[11px] font-semibold text-amber-950 shadow-md backdrop-blur"
+          style={{ animationDelay: '0.4s' }}
+        >
           “Mở ANCAV Spark / Hyper — Hào quang Chibi cực chất ✨”
           <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-amber-300 bg-amber-50/95" />
         </div>
@@ -151,10 +154,10 @@ export const VipShopNpc: React.FC = React.memo(() => {
             setStatusNotice(null);
             setOpen(true);
           }}
-          className="group flex flex-col items-center cursor-pointer focus:outline-none"
+          className="group relative flex flex-col items-center cursor-pointer focus:outline-none"
           title="Mở Cửa Hàng Hào Quang ANCAV (Nạp VIP)"
         >
-          <span className="mb-0.5 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-sm">
+          <span className="mb-0.5 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-sm transition-transform duration-200 group-hover:-translate-y-0.5">
             <Crown className="h-3 w-3" />
             <span>Trạm Nạp VIP</span>
           </span>
@@ -162,9 +165,10 @@ export const VipShopNpc: React.FC = React.memo(() => {
             src={spriteSrc}
             alt="NPC Trạm Nạp VIP ANCAV"
             draggable={false}
-            className="h-24 w-24 object-contain transition-transform duration-200 group-hover:scale-110 drop-shadow-[0_6px_12px_rgba(217,119,6,0.28)]"
+            style={{ animationDelay: '0.4s' }}
+            className="animate-npc-breathe relative z-10 h-24 w-24 object-contain transition-transform duration-200 group-hover:scale-110 drop-shadow-[0_6px_12px_rgba(217,119,6,0.28)]"
           />
-          <span className="-mt-1.5 block h-2.5 w-14 rounded-full bg-amber-900/20 blur-[2px]" />
+          <span className="animate-vip-glow-ring -mt-2 block h-3.5 w-16 rounded-full bg-amber-400/45 blur-[4px]" />
         </button>
 
         <button
@@ -173,7 +177,7 @@ export const VipShopNpc: React.FC = React.memo(() => {
             setStatusNotice(null);
             setOpen(true);
           }}
-          className="mt-1.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 px-3 py-0.5 text-[10px] font-bold text-white shadow-sm hover:opacity-95 cursor-pointer"
+          className="mt-1.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 px-3 py-0.5 text-[10px] font-bold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:opacity-95 cursor-pointer"
         >
           ✨ Cửa hàng Hào Quang
         </button>
@@ -187,7 +191,7 @@ export const VipShopNpc: React.FC = React.memo(() => {
             role="dialog"
             aria-modal="true"
             aria-label="Cửa Hàng Hào Quang ANCAV"
-            className="fixed inset-0 z-[12000] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm"
+            className="animate-backdrop-fade fixed inset-0 z-[12000] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm"
             onPointerDown={(e) => {
               e.stopPropagation();
               if (e.target === e.currentTarget) setOpen(false);
@@ -198,7 +202,7 @@ export const VipShopNpc: React.FC = React.memo(() => {
             }}
           >
             <div
-              className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-2xl"
+              className="animate-modal-pop-in w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-2xl"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >

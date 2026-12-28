@@ -202,14 +202,14 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
   return (
     <div
       data-testid={isEntryLayer ? 'character-select-entry-layer' : 'chibi-selector-modal'}
-      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+      className={`animate-backdrop-fade fixed inset-0 z-50 flex items-center justify-center p-4 ${
         isEntryLayer ? 'bg-slate-900/14' : 'bg-slate-950/55'
       }`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="chibi-modal-title"
     >
-      <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto bg-white border border-slate-200 shadow-2xl">
+      <div className="animate-modal-pop-in w-full max-w-3xl max-h-[90vh] overflow-y-auto bg-white border border-slate-200 shadow-2xl">
         <div className="h-1.5 w-full bg-[#111827] flex">
           <div className="w-24 bg-[#2563EB]" />
           <div className="w-12 bg-slate-500" />
