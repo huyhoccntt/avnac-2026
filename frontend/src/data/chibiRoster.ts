@@ -32,7 +32,7 @@ export interface ChibiCharacter {
   name: string;
   title: string;
   group: CharacterGroup;
-  ownerName: 'Nian' | 'Dusk' | 'Femme Soule' | 'Min' | 'Usagi';
+  ownerName: string;
   paletteLabel: string;
   description: string;
   image: string;
@@ -47,6 +47,8 @@ export interface ChibiCharacter {
   walkMotionClass?: string;
   /** Highlights newly added roster characters with a corner "Mới" / "New" tag */
   isNew?: boolean;
+  /** True when created by the user via Custom Chibi Creator */
+  isCustom?: boolean;
   signatureIdles: IdleAnimationKind[];
   accentColor: string;
   secondaryColor: string;
@@ -355,10 +357,111 @@ export const CHIBI_ROSTER: ChibiCharacter[] = [
       castOpacity: 0.14,
     },
   },
+  {
+    id: 'hoshino',
+    name: 'Hoshino',
+    title: 'Huy(Đẹp Gái) · Blue Archive',
+    group: 'Nhân vật chính',
+    ownerName: 'Hoshino',
+    paletteLabel: 'Hồng phấn · Xanh đêm',
+    description: 'Takanashi Hoshino phong cách Chibi siêu đáng yêu — chuyên hướng dẫn và tấu hài ở Trạm Dừng Chân.',
+    image: assetUrl('/npcs/npc-huy-hoshino.jpg'),
+    isNew: true,
+    signatureIdles: ['daydream', 'dozeOff', 'handsOnHips', 'scratchHead', 'shyFidget', 'smugNod'],
+    accentColor: '#EC4899',
+    secondaryColor: '#6366F1',
+    recommendedRole: 'student',
+    defaultFacing: 'left',
+    legRig: { hipY: 73, leftX: 37, splitX: 51.5, rightX: 66 },
+    shadowConfig: {
+      liftPx: 8,
+      contactWidth: 44,
+      contactHeight: 11,
+      castShiftX: 6,
+      castScaleY: 0.24,
+      castSkewDeg: -26,
+      castOpacity: 0.15,
+    },
+  },
 ];
 
+const CUSTOM_CHIBIS_STORAGE_KEY = 'anva_custom_chibis_v1';
+
+export function loadCustomChibis(): ChibiCharacter[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_CHIBIS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is ChibiCharacter =>
+        Boolean(item && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.image === 'string')
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomChibi(input: {
+  name: string;
+  title?: string;
+  image: string;
+  accentColor?: string;
+  defaultFacing?: 'left' | 'right';
+}): ChibiCharacter {
+  const created: ChibiCharacter = {
+    id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: input.name.trim() || 'Chibi Riêng',
+    title: input.title?.trim() || 'Nhân vật tự tạo',
+    group: 'Nhân vật chính',
+    ownerName: input.name.trim() || 'Custom',
+    paletteLabel: 'Tự thiết kế',
+    description: 'Nhân vật Chibi do bạn tự tạo và lưu ngay trên trình duyệt.',
+    image: input.image,
+    isNew: true,
+    isCustom: true,
+    signatureIdles: ['daydream', 'handsOnHips', 'scratchHead', 'smugNod', 'humMusic'],
+    accentColor: input.accentColor || '#2563EB',
+    secondaryColor: '#EC4899',
+    recommendedRole: 'student',
+    defaultFacing: input.defaultFacing ?? 'left',
+    legRig: { hipY: 73, leftX: 37, splitX: 51.5, rightX: 66 },
+    shadowConfig: {
+      liftPx: 8,
+      contactWidth: 44,
+      contactHeight: 11,
+      castShiftX: 6,
+      castScaleY: 0.24,
+      castSkewDeg: -26,
+      castOpacity: 0.15,
+    },
+  };
+  const next = [created, ...loadCustomChibis()].slice(0, 12);
+  try {
+    window.localStorage.setItem(CUSTOM_CHIBIS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore quota errors
+  }
+  return created;
+}
+
+export function deleteCustomChibi(id: string): ChibiCharacter[] {
+  const next = loadCustomChibis().filter((c) => c.id !== id);
+  try {
+    window.localStorage.setItem(CUSTOM_CHIBIS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
+export function getAllChibis(): ChibiCharacter[] {
+  return [...CHIBI_ROSTER, ...loadCustomChibis()];
+}
+
 export function getChibiById(id: string): ChibiCharacter {
-  return CHIBI_ROSTER.find((c) => c.id === id) ?? CHIBI_ROSTER[0];
+  return getAllChibis().find((c) => c.id === id) ?? CHIBI_ROSTER[0];
 }
 
 export function getCharacterSpriteForIdle(

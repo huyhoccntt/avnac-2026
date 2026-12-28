@@ -1,4 +1,4 @@
-const BASE_URL = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
+const BASE_URL = ((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/').replace(/\/?$/, '/');
 
 export function assetUrl(path: string): string {
   if (!path) return path;

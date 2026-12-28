@@ -384,7 +384,7 @@ test('boardFonts: prioritizes website typography fonts (HarmonyOS Sans, Novecent
 });
 
 test('characterBehavior: Femme Soule drinks when idle, gets tipsy then drunk, and staggers wobblily', () => {
-  assert.equal(CHIBI_ROSTER.length, 9);
+  assert.equal(CHIBI_ROSTER.length, 10);
   const femme = getChibiById('femme_soul');
   assert.equal(femme.name, 'Femme Soule');
   assert.equal(femme.group, 'Nhân vật chính');

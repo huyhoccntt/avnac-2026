@@ -1,10 +1,48 @@
-import React, { useEffect, useState } from 'react';
-import { Check, X } from 'lucide-react';
-import { CHIBI_ROSTER, CharacterGroup, getChibiById } from '../data/chibiRoster';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import {
+  CHIBI_ROSTER,
+  CharacterGroup,
+  ChibiCharacter,
+  deleteCustomChibi,
+  getAllChibis,
+  getChibiById,
+  saveCustomChibi,
+} from '../data/chibiRoster';
 import { useLanguage } from '../i18n/LanguageContext';
 import { UserRole } from '../types/board';
 import { getCachedTransparentSpriteUrl, getTransparentSpriteUrl } from '../utils/spriteCutout';
 import { resolveCharacterDisplayName } from '../utils/worldCollision';
+
+const CUSTOM_ACCENT_COLORS = ['#EC4899', '#2563EB', '#10B981', '#F59E0B', '#8B5CF6', '#EF4444'];
+
+function compressImageToDataUrl(file: File, maxSize = 360): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image'));
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 interface ChibiSelectorModalProps {
   open: boolean;
@@ -28,13 +66,23 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
   onClose,
 }) => {
   const { t } = useLanguage();
+  const [roster, setRoster] = useState<ChibiCharacter[]>(() => getAllChibis());
   const [avatarId, setAvatarId] = useState(currentAvatarId);
   const [customName, setCustomName] = useState('');
   const [role, setRole] = useState<UserRole>(canSelectHost ? currentRole : 'student');
   const [groupFilter, setGroupFilter] = useState<'all' | CharacterGroup>('all');
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  const [draftName, setDraftName] = useState('');
+  const [draftColor, setDraftColor] = useState('#EC4899');
+  const [draftFacing, setDraftFacing] = useState<'left' | 'right'>('left');
+  const [draftImage, setDraftImage] = useState<string | null>(null);
+  const [draftPreview, setDraftPreview] = useState<string | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const [transparentSprites, setTransparentSprites] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
-    CHIBI_ROSTER.forEach((char) => {
+    getAllChibis().forEach((char) => {
       const cached = getCachedTransparentSpriteUrl(char.image);
       if (cached) initial[char.image] = cached;
     });
@@ -43,9 +91,9 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    setRoster(getAllChibis());
     setAvatarId(currentAvatarId);
     const defaultChar = getChibiById(currentAvatarId);
-    // Keep input empty when using the character's default name so switching characters adopts each character's default cleanly
     const isUsingDefault =
       !currentName.trim() ||
       currentName.trim().toLowerCase() === defaultChar.name.trim().toLowerCase();
@@ -57,7 +105,7 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
   useEffect(() => {
     if (!open) return;
     let active = true;
-    CHIBI_ROSTER.forEach((char) => {
+    roster.forEach((char) => {
       const cached = getCachedTransparentSpriteUrl(char.image);
       if (cached) {
         setTransparentSprites((prev) =>
@@ -75,7 +123,7 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
     return () => {
       active = false;
     };
-  }, [open]);
+  }, [open, roster]);
 
   useEffect(() => {
     if (!open || mode === 'entry') return;
@@ -88,14 +136,61 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
 
   if (!open) return null;
 
-  const selectedChar = getChibiById(avatarId);
+  const selectedChar = roster.find((c) => c.id === avatarId) ?? getChibiById(avatarId);
   const effectiveName = resolveCharacterDisplayName(customName, selectedChar.name);
   const isEntryLayer = mode === 'entry';
 
   const filteredCharacters =
-    groupFilter === 'all'
-      ? CHIBI_ROSTER
-      : CHIBI_ROSTER.filter((c) => c.group === groupFilter);
+    groupFilter === 'all' ? roster : roster.filter((c) => c.group === groupFilter);
+
+  const handleUploadCustomImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setDraftError(t('Vui lòng chọn file ảnh PNG/JPG/WebP.', 'Please select a PNG/JPG/WebP image.'));
+      return;
+    }
+    setDraftError(null);
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setDraftImage(dataUrl);
+      const cutout = await getTransparentSpriteUrl(dataUrl);
+      setDraftPreview(cutout);
+    } catch {
+      setDraftError(t('Không đọc được ảnh này, thử ảnh khác nhé.', 'Could not read image.'));
+    }
+  };
+
+  const handleCreateCustomChibi = () => {
+    if (!draftImage) {
+      setDraftError(t('Hãy tải lên 1 ảnh Chibi trước nhé.', 'Please upload a Chibi image first.'));
+      return;
+    }
+    const created = saveCustomChibi({
+      name: draftName.trim() || 'Chibi Riêng',
+      image: draftImage,
+      accentColor: draftColor,
+      defaultFacing: draftFacing,
+    });
+    setRoster(getAllChibis());
+    setAvatarId(created.id);
+    setDraftName('');
+    setDraftImage(null);
+    setDraftPreview(null);
+    setDraftError(null);
+    setCreatorOpen(false);
+  };
+
+  const handleDeleteCustom = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    deleteCustomChibi(id);
+    const nextRoster = getAllChibis();
+    setRoster(nextRoster);
+    if (avatarId === id) {
+      setAvatarId(CHIBI_ROSTER[0].id);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -235,15 +330,29 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
             </div>
           </div>
 
-          {/* Character Group Filter Tabs */}
+          {/* Character Group Filter Tabs + Custom Creator Button */}
           <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-700">
-              {t('Danh sách nhân vật', 'Character Roster')}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-700">
+                {t('Danh sách nhân vật', 'Character Roster')}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCreatorOpen((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                  creatorOpen
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-blue-50 text-[#2563EB] hover:bg-blue-100'
+                }`}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {t('Tạo nhân vật riêng', 'Create Custom')}
+              </button>
+            </div>
             <div className="flex items-center gap-1 p-1 bg-slate-100" role="tablist" aria-label={t('Lọc nhóm nhân vật', 'Filter character group')}>
               {(
                 [
-                  { id: 'all', label: t(`Tất cả (${CHIBI_ROSTER.length})`, `All (${CHIBI_ROSTER.length})`) },
+                  { id: 'all', label: t(`Tất cả (${roster.length})`, `All (${roster.length})`) },
                   { id: 'Nhân vật chính', label: t('Nhân vật chính', 'Main Cast') },
                   { id: 'Sinh vật nhỏ', label: t('Sinh vật nhỏ', 'Mini Companions') },
                 ] as const
@@ -266,28 +375,167 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
             </div>
           </div>
 
+          {/* Inline Custom Chibi Creator */}
+          {creatorOpen && (
+            <div className="mt-3 border border-blue-200 bg-slate-50/90 p-4">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                  <Sparkles className="h-3.5 w-3.5 text-[#2563EB]" />
+                  <span>{t('Tải ảnh lên để tạo nhân vật Chibi riêng (tự tách nền trắng)', 'Upload image to create your own Chibi (auto cutout)')}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCreatorOpen(false)}
+                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                  aria-label="Đóng"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-4 items-center">
+                <div className="flex flex-col items-center">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-28 w-28 border-2 border-dashed border-slate-300 bg-white hover:border-[#2563EB] flex flex-col items-center justify-center gap-1.5 p-2 transition-colors cursor-pointer"
+                  >
+                    {draftPreview || draftImage ? (
+                      <img
+                        src={draftPreview || draftImage || ''}
+                        alt="Preview"
+                        className="h-full w-full object-contain"
+                      />
+                    ) : (
+                      <>
+                        <Upload className="h-5 w-5 text-slate-400" />
+                        <span className="text-[10px] font-semibold text-slate-500 text-center">
+                          {t('Chọn ảnh PNG/JPG', 'Upload PNG/JPG')}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(e) => void handleUploadCustomImage(e)}
+                  />
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        {t('Tên nhân vật', 'Character Name')}
+                      </label>
+                      <input
+                        type="text"
+                        value={draftName}
+                        onChange={(e) => setDraftName(e.target.value)}
+                        maxLength={24}
+                        placeholder={t('Ví dụ: Shiroko, Miku...', 'e.g. Shiroko, Miku...')}
+                        className="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#2563EB]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        {t('Hướng mặt gốc của ảnh', 'Sprite Facing')}
+                      </label>
+                      <div className="flex gap-1.5">
+                        {(['left', 'right'] as const).map((dir) => (
+                          <button
+                            key={dir}
+                            type="button"
+                            onClick={() => setDraftFacing(dir)}
+                            className={`flex-1 py-1.5 text-xs font-semibold border cursor-pointer ${
+                              draftFacing === dir
+                                ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
+                                : 'border-slate-200 bg-white text-slate-600'
+                            }`}
+                          >
+                            {dir === 'left' ? t('Quay trái', 'Left') : t('Quay phải', 'Right')}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-slate-600">
+                        {t('Màu thẻ:', 'Accent:')}
+                      </span>
+                      {CUSTOM_ACCENT_COLORS.map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => setDraftColor(hex)}
+                          className={`h-5 w-5 rounded-full border-2 cursor-pointer ${
+                            draftColor === hex ? 'border-slate-900 scale-110' : 'border-white'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                          aria-label={hex}
+                        />
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleCreateCustomChibi}
+                      className="px-4 py-1.5 text-xs font-semibold bg-[#2563EB] text-white hover:bg-blue-700 transition-colors cursor-pointer"
+                    >
+                      {t('Lưu & Chọn nhân vật', 'Save & Select')}
+                    </button>
+                  </div>
+
+                  {draftError && (
+                    <p className="text-[11px] font-medium text-red-600">{draftError}</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
             {filteredCharacters.map((char) => {
               const selected = avatarId === char.id;
               const spriteSrc = transparentSprites[char.image] ?? char.image;
               return (
-                <button
+                <div
                   key={char.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   data-character-card={char.id}
                   onClick={() => setAvatarId(char.id)}
-                  className={`relative p-3 border text-left transition-all flex flex-col items-center ${
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setAvatarId(char.id);
+                    }
+                  }}
+                  className={`relative p-3 border text-left transition-all flex flex-col items-center cursor-pointer ${
                     selected
                       ? 'border-[#2563EB] bg-blue-50/45 ring-1 ring-[#2563EB]'
                       : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
+                  {char.isCustom && (
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteCustom(e, char.id)}
+                      title={t('Xóa nhân vật tự tạo', 'Delete custom character')}
+                      className="absolute bottom-2 right-2 p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   {char.isNew && (
                     <span
                       data-testid={`character-new-badge-${char.id}`}
                       className="absolute top-2 right-2 px-1.5 py-0.5 bg-[#EF4444] text-white font-display text-[10px] font-bold leading-none tracking-wide"
                     >
-                      {t('Mới', 'New')}
+                      {char.isCustom ? t('Tự tạo', 'Custom') : t('Mới', 'New')}
                     </span>
                   )}
                   {selected && (
@@ -310,7 +558,7 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
                   <span className="mt-2 font-display text-sm font-bold text-[#111827] text-center">
                     {char.name}
                   </span>
-                </button>
+                </div>
               );
             })}
           </div>

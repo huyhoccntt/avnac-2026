@@ -32,8 +32,9 @@ import { SplashLoaderScreen } from './components/SplashLoaderScreen';
 import { ToolRail } from './components/ToolRail';
 import { VpsAuthModal } from './components/VpsAuthModal';
 import { SelectedObjectRef, WhiteboardStage } from './components/WhiteboardStage';
+import { WorldMinimap } from './components/WorldMinimap';
 import { resolveBoardTextFont } from './data/boardFonts';
-import { CHIBI_ROSTER, REACTION_OPTIONS } from './data/chibiRoster';
+import { CHIBI_ROSTER, getAllChibis, REACTION_OPTIONS } from './data/chibiRoster';
 import { useVoiceChat } from './hooks/useVoiceChat';
 import { useLanguage } from './i18n/LanguageContext';
 import {
@@ -141,7 +142,7 @@ function loadSavedProfile(): SavedProfile {
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SavedProfile>;
-      const validAvatar = CHIBI_ROSTER.some((c) => c.id === parsed.avatarId)
+      const validAvatar = getAllChibis().some((c) => c.id === parsed.avatarId)
         ? (parsed.avatarId as string)
         : CHIBI_ROSTER[0].id;
       const validName =
@@ -2674,6 +2675,51 @@ export default function App() {
           onStageViewportResize={(w, h) => {
             stageSizeRef.current = { width: w, height: h };
           }}
+        />
+
+        <WorldMinimap
+          camera={camera}
+          users={users}
+          selfId={selfId}
+          strokes={strokes}
+          texts={texts}
+          shapes={shapes}
+          images={images}
+          onPanToWorld={(x, y) => handleCameraChange({ x, y }, true)}
+          onTeleportHome={() => {
+            handleCameraChange({ x: WORLD_CENTER_X, y: WORLD_CENTER_Y, zoom: 1 }, true);
+            handleWalkTo(WORLD_CENTER_X, WORLD_CENTER_Y + 60);
+            showToast(t('Đã quay về Trạm Khởi Đầu (2500, 2500)', 'Returned to Info Center'));
+          }}
+          onExportJson={() => {
+            const doc = buildCurrentDocument();
+            const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `avna-world-${roomId.toLowerCase()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast(t('Đã tải file JSON bảng trắng về máy!', 'Downloaded board JSON!'));
+          }}
+          onImportJson={(file) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              try {
+                const parsed = JSON.parse(String(reader.result)) as BoardDocument;
+                if (parsed && Array.isArray(parsed.strokes) && Array.isArray(parsed.texts)) {
+                  handleLoadDocument(parsed, null);
+                  showToast(t('Đã nhập bảng trắng từ file JSON!', 'Loaded board from JSON!'));
+                } else {
+                  showToast(t('File JSON không đúng định dạng Avna World.', 'Invalid Avna World JSON.'));
+                }
+              } catch {
+                showToast(t('Không đọc được file JSON này.', 'Failed to parse JSON file.'));
+              }
+            };
+            reader.readAsText(file);
+          }}
+          onExportPng={handleExportPngSnapshot}
         />
 
         {/* Unified Canva-Style Top-Center Options Bar for ALL Tools, Colors/Gradients/Eyedropper, Fonts, Shapes & Layers */}

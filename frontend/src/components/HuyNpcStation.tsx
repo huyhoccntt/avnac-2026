@@ -1,41 +1,30 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { WORLD_NPCS, type WorldNpcDefinition } from '../data/worldNpcs';
 import { WORLD_CENTER_X, WORLD_CENTER_Y } from '../types/board';
-import { assetUrl } from '../utils/assetUrl';
 import { getTransparentSpriteUrl } from '../utils/spriteCutout';
 import { computeDepthZIndex } from '../utils/worldCollision';
 
-const HUY_SPRITE_RAW = assetUrl('/npcs/npc-huy-hoshino.jpg');
-
-const GUIDE_ITEMS = [
-  {
-    title: '1. Di chuyển & Nhân vật Chibi',
-    desc: 'Dùng phím WASD / mũi tên hoặc click vào sàn ở chế độ Di chuyển để nhân vật đi bộ. Bấm nút Nhân vật ở thanh dưới để đổi giữa Nian, Dusk, Usagi, Femme Soule, Min và các bé đậu.',
-  },
-  {
-    title: '2. Vẽ Bút Cảm Ứng & Công cụ Thiết kế',
-    desc: 'Thanh công cụ bên trái hỗ trợ Bút cảm ứng lực (XP-Pen / Chuột), Tẩy, Chữ (Text), Hình khối, Mũi tên kết nối, Ảnh, và vùng rào cản.',
-  },
-  {
-    title: '3. Phòng học & Trò chuyện trực tiếp',
-    desc: 'Mở bảng Phòng để tạo/vào phòng theo mã, sao chép link mời bạn bè, bật Voice Chat hoặc nhắn tin ngay trong khung Chat.',
-  },
-  {
-    title: '4. Lưu trữ Google Drive & Tài khoản',
-    desc: 'Đăng nhập tài khoản để đồng bộ hồ sơ, lưu toàn bộ bảng trắng lên Google Drive và mở lại bất cứ lúc nào.',
-  },
-];
-
 export const HuyNpcStation: React.FC = React.memo(() => {
-  const [spriteSrc, setSpriteSrc] = useState<string>(HUY_SPRITE_RAW);
-  const [open, setOpen] = useState(false);
+  const [sprites, setSprites] = useState<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+    WORLD_NPCS.forEach((npc) => {
+      map[npc.id] = npc.sprite;
+    });
+    return map;
+  });
+  const [activeNpc, setActiveNpc] = useState<WorldNpcDefinition | null>(null);
   const [tab, setTab] = useState<'talk' | 'guide'>('talk');
-  const [talkLine, setTalkLine] = useState('nạp víp để mở tất cả các chức năng');
+  const [dialogIdx, setDialogIdx] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    void getTransparentSpriteUrl(HUY_SPRITE_RAW).then((url) => {
-      if (!cancelled) setSpriteSrc(url);
+    WORLD_NPCS.forEach((npc) => {
+      void getTransparentSpriteUrl(npc.sprite).then((url) => {
+        if (!cancelled) {
+          setSprites((prev) => (prev[npc.id] === url ? prev : { ...prev, [npc.id]: url }));
+        }
+      });
     });
     return () => {
       cancelled = true;
@@ -43,90 +32,91 @@ export const HuyNpcStation: React.FC = React.memo(() => {
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!activeNpc) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        setOpen(false);
+        setActiveNpc(null);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [open]);
+  }, [activeNpc]);
 
-  const footY = WORLD_CENTER_Y + 85;
-  const depthZ = computeDepthZIndex(footY);
+  const openNpcDialog = (npc: WorldNpcDefinition, nextTab: 'talk' | 'guide') => {
+    setActiveNpc(npc);
+    setTab(nextTab);
+    setDialogIdx(0);
+  };
 
   return (
     <>
-      <div
-        data-testid="npc-huy-hoshino"
-        data-board-interactive="true"
-        className="absolute pointer-events-auto select-none flex flex-col items-center"
-        style={{
-          left: WORLD_CENTER_X - 245,
-          top: WORLD_CENTER_Y - 12,
-          zIndex: depthZ,
-        }}
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Speech bubble */}
-        <div className="relative mb-1.5 max-w-[200px] rounded-2xl border border-pink-200 bg-white/95 px-3 py-1.5 text-center text-[11px] font-semibold text-slate-800 shadow-md backdrop-blur">
-          “nạp víp để mở tất cả các chức năng”
-          <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-pink-200 bg-white/95" />
-        </div>
+      {WORLD_NPCS.map((npc) => {
+        const left = WORLD_CENTER_X + npc.offsetX;
+        const top = WORLD_CENTER_Y + npc.offsetY;
+        const depthZ = computeDepthZIndex(top + 95);
+        const spriteSrc = sprites[npc.id] ?? npc.sprite;
 
-        {/* Clickable Chibi NPC */}
-        <button
-          type="button"
-          onClick={() => {
-            setTab('talk');
-            setTalkLine('nạp víp để mở tất cả các chức năng');
-            setOpen(true);
-          }}
-          className="group flex flex-col items-center cursor-pointer focus:outline-none"
-          title="Nhấn để nói chuyện & xem hướng dẫn từ Huy(Đẹp Gái)"
-        >
-          <span className="mb-0.5 rounded-full bg-gradient-to-r from-pink-500 to-indigo-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-sm">
-            Huy(Đẹp Gái)
-          </span>
-          <img
-            src={spriteSrc}
-            alt="NPC Huy(Đẹp Gái) - Takanashi Hoshino"
-            draggable={false}
-            className="h-24 w-24 object-contain transition-transform duration-200 group-hover:scale-110 drop-shadow-[0_6px_12px_rgba(15,23,42,0.18)]"
-          />
-          <span className="-mt-1.5 block h-2.5 w-14 rounded-full bg-slate-900/18 blur-[2px]" />
-        </button>
-
-        {/* Quick buttons */}
-        <div className="mt-1.5 flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              setTab('talk');
-              setTalkLine('nạp víp để mở tất cả các chức năng');
-              setOpen(true);
-            }}
-            className="rounded-full border border-pink-200 bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold text-pink-700 shadow-xs hover:bg-pink-50 cursor-pointer"
+        return (
+          <div
+            key={npc.id}
+            data-testid={npc.id}
+            data-board-interactive="true"
+            className="absolute pointer-events-auto select-none flex flex-col items-center"
+            style={{ left, top, zIndex: depthZ }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
           >
-            💬 Nói chuyện
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTab('guide');
-              setOpen(true);
-            }}
-            className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-xs hover:bg-slate-800 cursor-pointer"
-          >
-            📖 Hướng dẫn
-          </button>
-        </div>
-      </div>
+            {/* Speech bubble */}
+            <div className="relative mb-1.5 max-w-[200px] rounded-2xl border border-slate-200/90 bg-white/95 px-3 py-1.5 text-center text-[11px] font-semibold text-slate-800 shadow-md backdrop-blur">
+              “{npc.bubbleText}”
+              <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-slate-200/90 bg-white/95" />
+            </div>
 
-      {open &&
+            {/* Clickable Chibi NPC */}
+            <button
+              type="button"
+              onClick={() => openNpcDialog(npc, 'talk')}
+              className="group flex flex-col items-center cursor-pointer focus:outline-none"
+              title={`Nhấn để nói chuyện & xem hướng dẫn từ ${npc.name}`}
+            >
+              <span
+                className="mb-0.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold text-white shadow-sm"
+                style={{ backgroundColor: npc.badgeColor }}
+              >
+                {npc.name}
+              </span>
+              <img
+                src={spriteSrc}
+                alt={npc.name}
+                draggable={false}
+                className="h-24 w-24 object-contain transition-transform duration-200 group-hover:scale-110 drop-shadow-[0_6px_12px_rgba(15,23,42,0.18)]"
+              />
+              <span className="-mt-1.5 block h-2.5 w-14 rounded-full bg-slate-900/18 blur-[2px]" />
+            </button>
+
+            {/* Quick action buttons */}
+            <div className="mt-1.5 flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => openNpcDialog(npc, 'talk')}
+                className="rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700 shadow-xs hover:bg-slate-50 cursor-pointer"
+              >
+                💬 Nói chuyện
+              </button>
+              <button
+                type="button"
+                onClick={() => openNpcDialog(npc, 'guide')}
+                className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-xs hover:bg-slate-800 cursor-pointer"
+              >
+                📖 Hướng dẫn
+              </button>
+            </div>
+          </div>
+        );
+      })}
+
+      {activeNpc &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
@@ -134,11 +124,11 @@ export const HuyNpcStation: React.FC = React.memo(() => {
             className="fixed inset-0 z-[12000] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
             onPointerDown={(e) => {
               e.stopPropagation();
-              if (e.target === e.currentTarget) setOpen(false);
+              if (e.target === e.currentTarget) setActiveNpc(null);
             }}
             onClick={(e) => {
               e.stopPropagation();
-              if (e.target === e.currentTarget) setOpen(false);
+              if (e.target === e.currentTarget) setActiveNpc(null);
             }}
           >
             <div
@@ -146,21 +136,21 @@ export const HuyNpcStation: React.FC = React.memo(() => {
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between bg-gradient-to-r from-slate-900 via-indigo-900 to-slate-900 px-5 py-4 text-white">
+              <div className="flex items-center justify-between bg-slate-900 px-5 py-4 text-white">
                 <div className="flex items-center gap-3">
                   <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 p-1">
                     <img
-                      src={spriteSrc}
-                      alt="Huy(Đẹp Gái)"
+                      src={sprites[activeNpc.id] ?? activeNpc.sprite}
+                      alt={activeNpc.name}
                       className="h-full w-full object-contain"
                       draggable={false}
                     />
                   </div>
                   <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-widest text-pink-300">
-                      Trạm Dừng Chân · Takanashi Hoshino (Blue Archive)
+                    <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-300">
+                      {activeNpc.subtitle}
                     </p>
-                    <h3 className="text-base font-bold">NPC Huy(Đẹp Gái)</h3>
+                    <h3 className="text-base font-bold">NPC {activeNpc.name}</h3>
                   </div>
                 </div>
                 <button
@@ -168,11 +158,11 @@ export const HuyNpcStation: React.FC = React.memo(() => {
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     e.preventDefault();
-                    setOpen(false);
+                    setActiveNpc(null);
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    setOpen(false);
+                    setActiveNpc(null);
                   }}
                   className="flex h-9 w-9 items-center justify-center rounded-full border border-white/30 bg-white/15 text-base font-bold text-white hover:bg-white/30 cursor-pointer"
                   aria-label="Đóng"
@@ -211,13 +201,13 @@ export const HuyNpcStation: React.FC = React.memo(() => {
               <div className="max-h-[62vh] overflow-y-auto p-5">
                 {tab === 'talk' ? (
                   <div className="flex flex-col items-center text-center">
-                    <div className="relative mb-3 max-w-md rounded-2xl border border-pink-200 bg-pink-50 px-5 py-3 text-sm font-semibold text-slate-900 shadow-xs">
-                      “{talkLine}”
-                      <span className="absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b border-r border-pink-200 bg-pink-50" />
+                    <div className="relative mb-3 max-w-md rounded-2xl border border-slate-200 bg-slate-50 px-5 py-3 text-sm font-semibold text-slate-900 shadow-xs">
+                      “{activeNpc.dialogs[dialogIdx % activeNpc.dialogs.length]}”
+                      <span className="absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b border-r border-slate-200 bg-slate-50" />
                     </div>
                     <img
-                      src={spriteSrc}
-                      alt="Huy(Đẹp Gái)"
+                      src={sprites[activeNpc.id] ?? activeNpc.sprite}
+                      alt={activeNpc.name}
                       className="h-32 w-32 object-contain drop-shadow-md"
                       draggable={false}
                     />
@@ -231,20 +221,16 @@ export const HuyNpcStation: React.FC = React.memo(() => {
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          setTalkLine(
-                            'nạp víp để mở tất cả các chức năng (đùa thôi, mọi chức năng đều đang mở sẵn cho bạn rồi đó ~)'
-                          )
-                        }
-                        className="rounded-full border border-pink-200 bg-white px-4 py-2 text-xs font-semibold text-pink-700 hover:bg-pink-50 cursor-pointer"
+                        onClick={() => setDialogIdx((i) => i + 1)}
+                        className="rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
                       >
-                        💬 Hỏi thêm
+                        💬 Hỏi thêm ({(dialogIdx % activeNpc.dialogs.length) + 1}/{activeNpc.dialogs.length})
                       </button>
                     </div>
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {GUIDE_ITEMS.map((item) => (
+                    {activeNpc.guideSections.map((item) => (
                       <div
                         key={item.title}
                         className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5"
