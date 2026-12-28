@@ -389,7 +389,12 @@ test('boardFonts: prioritizes website typography fonts (HarmonyOS Sans, Novecent
 });
 
 test('characterBehavior: Femme Soule drinks when idle, gets tipsy then drunk, and staggers wobblily', () => {
-  assert.equal(CHIBI_ROSTER.length, 10);
+  assert.equal(CHIBI_ROSTER.length, 15);
+  assert.equal(getChibiById('mochi').name, 'Mochi');
+  assert.equal(getChibiById('sora').name, 'Sora');
+  assert.equal(getChibiById('yuzu').name, 'Yuzu');
+  assert.equal(getChibiById('kuro').name, 'Kuro');
+  assert.equal(getChibiById('pudding').name, 'Pudding');
   const femme = getChibiById('femme_soul');
   assert.equal(femme.name, 'Femme Soule');
   assert.equal(femme.group, 'Nhân vật chính');
@@ -431,7 +436,7 @@ test('characterBehavior: Femme Soule drinks when idle, gets tipsy then drunk, an
   assert.ok(usagiIdles.includes('usagiSquish'));
 
   const smallCreatures = CHIBI_ROSTER.filter((c) => c.group === 'Sinh vật nhỏ');
-  assert.equal(smallCreatures.length, 5);
+  assert.equal(smallCreatures.length, 6);
 
   const femmeIdles = getIdleVariantsForCharacter('femme_soul').map((v) => v.id);
   assert.ok(femmeIdles.includes('sipDrink'));
