@@ -11,6 +11,7 @@ import {
   Copy,
   LogOut,
   Redo2,
+  Sparkles,
   Undo2,
   Users,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ import { ChibiSelectorModal } from './components/ChibiSelectorModal';
 import { CircleIntroTransition } from './components/CircleIntroTransition';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DriveDrawer } from './components/DriveDrawer';
+import { GeminiAssistantPanel } from './components/GeminiAssistantPanel';
 import { RoomPanel } from './components/RoomPanel';
 import { SplashLoaderScreen } from './components/SplashLoaderScreen';
 import { ToolRail } from './components/ToolRail';
@@ -332,6 +334,7 @@ export default function App() {
   const [showVpsAuthModal, setShowVpsAuthModal] = useState(false);
   const [showDriveDrawer, setShowDriveDrawer] = useState(false);
   const [showRoomPanel, setShowRoomPanel] = useState(false);
+  const [showGeminiAi, setShowGeminiAi] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -2720,6 +2723,55 @@ export default function App() {
             reader.readAsText(file);
           }}
           onExportPng={handleExportPngSnapshot}
+        />
+
+        <GeminiAssistantPanel
+          open={showGeminiAi}
+          boardContext={{
+            roomId,
+            userName: selfProfile.name,
+            strokeCount: strokes.length,
+            textSamples: texts.map((tItem) => tItem.text.trim()).filter(Boolean),
+            shapeCount: shapes.length,
+            imageCount: images.length,
+            onlineCount: users.length,
+          }}
+          onPinTextToBoard={(aiText) => {
+            const selfActor = users.find((u) => u.id === selfId);
+            const targetX = (selfActor?.x ?? camera.x) + 40;
+            const targetY = (selfActor?.y ?? camera.y) - 60;
+            const clamped = clampRectToWorld(targetX, targetY, 340, 140, WORLD_WIDTH, WORLD_HEIGHT);
+            const id = `txt_ai_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            const note: TextItem = {
+              id,
+              authorId: selfId,
+              authorName: `${selfProfile.name} · Gemini`,
+              x: clamped.x,
+              y: clamped.y,
+              width: clamped.width,
+              text: aiText,
+              fontSize: 16,
+              fontFamily: activeTextFont,
+              fontWeight: 'normal',
+              fontStyle: 'normal',
+              align: 'left',
+              color: '#0F172A',
+              background: 'white',
+              borderEnabled: true,
+              borderColor: '#2563EB',
+              borderWidth: 2,
+              borderRadius: 12,
+              shadowEnabled: true,
+              opacity: 1,
+              zIndex: 22,
+              layerBand: activeLayerBand,
+            };
+            handleUpsertText(note);
+            setSelectedObjectRef({ kind: 'text', id });
+            handleCameraChange({ x: clamped.x + 150, y: clamped.y + 40 }, true);
+            showToast(t('Gemini AI đã ghim ghi chú lên bảng!', 'Gemini AI pinned note to board!'));
+          }}
+          onClose={() => setShowGeminiAi(false)}
         />
 
         {/* Unified Canva-Style Top-Center Options Bar for ALL Tools, Colors/Gradients/Eyedropper, Fonts, Shapes & Layers */}
