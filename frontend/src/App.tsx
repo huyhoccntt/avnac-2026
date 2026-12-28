@@ -2578,6 +2578,21 @@ export default function App() {
 
           <button
             type="button"
+            data-testid="header-gemini-ai-btn"
+            onClick={() => setShowGeminiAi((v) => !v)}
+            className={`h-9 px-3.5 flex items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer ${
+              showGeminiAi
+                ? 'bg-[#2563EB] text-white'
+                : 'border border-blue-200 bg-blue-50 text-[#2563EB] hover:bg-blue-100'
+            }`}
+            title={t('Mở trợ lý Gemini AI làm việc cùng bạn', 'Open Gemini AI Co-Worker')}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Gemini AI</span>
+          </button>
+
+          <button
+            type="button"
             data-testid="header-login-btn"
             onClick={() => setShowVpsAuthModal(true)}
             className="h-9 px-4 flex items-center justify-center text-xs font-semibold tracking-wide bg-[#111827] text-white hover:bg-slate-800 transition-colors whitespace-nowrap"

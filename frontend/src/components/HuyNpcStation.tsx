@@ -121,6 +121,9 @@ export const HuyNpcStation: React.FC = React.memo(() => {
         createPortal(
           <div
             data-board-interactive="true"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`NPC ${activeNpc.name}`}
             className="fixed inset-0 z-[12000] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
             onPointerDown={(e) => {
               e.stopPropagation();

@@ -46,7 +46,7 @@ export const WorldMinimap: React.FC<WorldMinimapProps> = React.memo(
     onExportPng,
   }) => {
     const { t } = useLanguage();
-    const [expanded, setExpanded] = useState(true);
+    const [expanded, setExpanded] = useState(false);
     const importRef = useRef<HTMLInputElement>(null);
 
     const selfUser = users.find((u) => u.id === selfId);
@@ -70,7 +70,7 @@ export const WorldMinimap: React.FC<WorldMinimapProps> = React.memo(
         data-board-interactive="true"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
-        className="pointer-events-auto absolute top-3 right-3 z-[35] select-none"
+        className="pointer-events-auto absolute top-14 right-3 z-[35] select-none"
       >
         <input
           ref={importRef}

@@ -26,8 +26,8 @@ export const WORLD_NPCS: WorldNpcDefinition[] = [
     sprite: assetUrl('/npcs/npc-huy-hoshino.jpg'),
     badgeColor: '#EC4899',
     bubbleText: 'nạp víp để mở tất cả các chức năng',
-    offsetX: -245,
-    offsetY: -12,
+    offsetX: -335,
+    offsetY: 16,
     dialogs: [
       'nạp víp để mở tất cả các chức năng',
       'nạp víp để mở tất cả các chức năng (đùa thôi, mọi chức năng đều đang mở sẵn cho bạn rồi đó ~)',
