@@ -85,7 +85,12 @@ import {
   WORLD_WIDTH,
   WorldPositionsPacket,
 } from './types/board';
-import { canUserDeleteElement, filterDeletableByAuthor } from './utils/boardPermissions';
+import {
+  canUserDeleteElement,
+  canUserManageImageLayer,
+  canUserMoveStroke,
+  filterDeletableByAuthor,
+} from './utils/boardPermissions';
 import { serializeBoardDocument } from './utils/boardSerializer';
 import {
   clampRectToWorld,
@@ -1512,7 +1517,7 @@ export default function App() {
     (strokeId: string) => {
       const target = boardStateRef.current.strokes.find((s) => s.id === strokeId);
       if (target && !canUserDeleteElement(target.authorId, selfIdRef.current)) {
-        showToast('Nét vẽ này đã được khóa bởi người tạo.');
+        showToast('Nét vẽ này đã được khóa — không thể xóa nét vẽ của người khác.');
         return;
       }
       pushUndoSnapshot();
@@ -1523,6 +1528,27 @@ export default function App() {
     },
     [pushUndoSnapshot, showToast]
   );
+
+  const handleMoveStroke = useCallback((strokeId: string, dx: number, dy: number) => {
+    const target = boardStateRef.current.strokes.find((s) => s.id === strokeId);
+    if (!target) return;
+    const onlineIds = usersRef.current.map((u) => u.id);
+    if (!canUserMoveStroke(target.authorId, selfIdRef.current, onlineIds)) return;
+    const movedStroke: StrokeItem = {
+      ...target,
+      points: target.points.map((pt) => ({
+        ...pt,
+        x: Math.max(0, Math.min(WORLD_WIDTH, pt.x + dx)),
+        y: Math.max(0, Math.min(WORLD_HEIGHT, pt.y + dy)),
+      })),
+    };
+    const nextStrokes = boardStateRef.current.strokes.map((s) =>
+      s.id === strokeId ? movedStroke : s
+    );
+    boardStateRef.current = { ...boardStateRef.current, strokes: nextStrokes };
+    setStrokes(nextStrokes);
+    socketRef.current?.emit('stroke:add', movedStroke);
+  }, []);
 
   const handleUpsertText = useCallback(
     (item: TextItem) => {
@@ -1582,8 +1608,9 @@ export default function App() {
   const handleUpsertImage = useCallback(
     (item: BoardImageItem) => {
       const existing = boardStateRef.current.images.find((im) => im.id === item.id);
-      if (existing && !canUserDeleteElement(existing.authorId, selfIdRef.current)) {
-        showToast('Hình ảnh này đã được khóa bởi người tạo.');
+      const onlineIds = usersRef.current.map((u) => u.id);
+      if (existing && !canUserManageImageLayer(existing.authorId, selfIdRef.current, onlineIds)) {
+        showToast('Hình ảnh này đang được khóa bởi người tạo đang online.');
         return;
       }
       const isNew = !existing;
@@ -1754,7 +1781,8 @@ export default function App() {
         handleUpsertText({ ...target, zIndex: nextZ });
       } else if (kind === 'image') {
         const target = cur.images.find((im) => im.id === id);
-        if (!target || !canUserDeleteElement(target.authorId, selfIdRef.current)) return;
+        const onlineIds = usersRef.current.map((u) => u.id);
+        if (!target || !canUserManageImageLayer(target.authorId, selfIdRef.current, onlineIds)) return;
         pushUndoSnapshot();
         const nextZ = computeLayerZIndex(allZ, target.zIndex ?? 13, action);
         handleUpsertImage({ ...target, zIndex: nextZ });
@@ -2664,6 +2692,7 @@ export default function App() {
           onCameraChange={handleCameraChange}
           onCommitStroke={handleCommitStroke}
           onDeleteStroke={handleDeleteStroke}
+          onMoveStroke={handleMoveStroke}
           onUpsertText={handleUpsertText}
           onDeleteText={handleDeleteText}
           onUpsertImage={handleUpsertImage}

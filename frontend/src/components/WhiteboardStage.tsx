@@ -26,7 +26,11 @@ import {
   WORLD_WIDTH,
   WorldObstacle,
 } from '../types/board';
-import { canUserDeleteElement } from '../utils/boardPermissions';
+import {
+  canUserDeleteElement,
+  canUserManageImageLayer,
+  canUserMoveStroke,
+} from '../utils/boardPermissions';
 import {
   clampRectToWorld,
   computeAuthorDrawingZones,
@@ -104,6 +108,7 @@ interface WhiteboardStageProps {
   onCameraChange: (next: Partial<CameraState>, immediate?: boolean) => void;
   onCommitStroke: (stroke: StrokeItem) => void;
   onDeleteStroke: (strokeId: string) => void;
+  onMoveStroke?: (strokeId: string, dx: number, dy: number) => void;
   onUpsertText: (item: TextItem) => void;
   onDeleteText: (id: string) => void;
   onUpsertImage: (item: BoardImageItem) => void;
@@ -315,6 +320,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
   onCameraChange,
   onCommitStroke,
   onDeleteStroke,
+  onMoveStroke,
   onUpsertText,
   onDeleteText,
   onUpsertImage,
@@ -406,7 +412,9 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
     };
   }, [editingTextId]);
 
+  const onlineUserIds = useMemo(() => users.map((u) => u.id), [users]);
   const activeStrokeRef = useRef<StrokeItem | null>(null);
+  const strokeDragRef = useRef<{ strokeId: string; lastWorldX: number; lastWorldY: number } | null>(null);
   const isDrawingRef = useRef(false);
   const isErasingRef = useRef(false);
   const panDragRef = useRef<{
@@ -778,6 +786,26 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
       return;
     }
 
+    if (tool === 'select' && onMoveStroke) {
+      const hitStroke = [...strokes]
+        .reverse()
+        .find(
+          (s) =>
+            canUserMoveStroke(s.authorId, selfId, onlineUserIds) &&
+            hitTestStroke(s.points, pt.x, pt.y, 18)
+        );
+      if (hitStroke) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        onBeginTransformHistory?.();
+        strokeDragRef.current = {
+          strokeId: hitStroke.id,
+          lastWorldX: pt.x,
+          lastWorldY: pt.y,
+        };
+        return;
+      }
+    }
+
     if (tool === 'eraser') {
       e.currentTarget.setPointerCapture(e.pointerId);
       isErasingRef.current = true;
@@ -946,7 +974,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
         }
       } else if (drag.kind === 'image') {
         const found = images.find((im) => im.id === drag.id);
-        if (found && canUserDeleteElement(found.authorId, selfId)) {
+        if (found && canUserManageImageLayer(found.authorId, selfId, onlineUserIds)) {
           if (drag.mode === 'move') {
             const clamped = clampRectToWorld(
               drag.origX + dwx,
@@ -1007,6 +1035,17 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
             onUpsertBarrier({ ...found, ...clamped });
           }
         }
+      }
+      return;
+    }
+
+    if (strokeDragRef.current && onMoveStroke) {
+      const dx = pt.x - strokeDragRef.current.lastWorldX;
+      const dy = pt.y - strokeDragRef.current.lastWorldY;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        strokeDragRef.current.lastWorldX = pt.x;
+        strokeDragRef.current.lastWorldY = pt.y;
+        onMoveStroke(strokeDragRef.current.strokeId, dx, dy);
       }
       return;
     }
@@ -1099,6 +1138,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
     panDragRef.current = null;
     setIsPanDragging(false);
     itemDragRef.current = null;
+    strokeDragRef.current = null;
     isErasingRef.current = false;
 
     if (finishedDrag && finishedDrag.kind === 'text' && finishedDrag.mode === 'move' && !finishedDrag.hasMoved) {
@@ -1187,7 +1227,11 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
     origFontSize?: number
   ) => {
     e.stopPropagation();
-    if (!canUserDeleteElement(authorId, selfId)) {
+    const canInteract =
+      kind === 'image'
+        ? canUserManageImageLayer(authorId, selfId, onlineUserIds)
+        : canUserDeleteElement(authorId, selfId);
+    if (!canInteract) {
       const owner = users.find((u) => u.id === authorId)?.name || 'người khác';
       onBlockedZoneNotice?.(owner);
       return;
@@ -1594,12 +1638,12 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
         {/* Imported Board Images with 4-Corner Diagonal Resizing & Global Layer Z-Index */}
         {images.map((im) => {
           const isSelected = selectedId === im.id;
-          const canDel = canUserDeleteElement(im.authorId, selfId);
+          const canManage = canUserManageImageLayer(im.authorId, selfId, onlineUserIds);
           return (
             <div
               key={im.id}
               data-board-interactive="true"
-              data-board-object-owned={canDel ? 'true' : undefined}
+              data-board-object-owned={canManage ? 'true' : undefined}
               data-testid={`board-image-${im.id}`}
               style={{
                 left: im.x,
@@ -1633,7 +1677,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                 }}
                 className="w-full h-full object-contain pointer-events-none select-none p-1"
               />
-              {isSelected && canDel && (
+              {isSelected && canManage && (
                 <DiagonalResizeHandles
                   onStartHandle={(e, handle) =>
                     startItemDrag(e, 'image', 'resize', im.id, im.authorId, im.x, im.y, im.width, im.height, handle)

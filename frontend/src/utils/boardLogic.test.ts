@@ -64,7 +64,12 @@ import {
   MOTIVATION_PSYCHOLOGY_QUOTES,
   pickRandomQuoteIndex,
 } from '../data/studyQuotes';
-import { canUserDeleteElement, filterDeletableByAuthor } from './boardPermissions';
+import {
+  canUserDeleteElement,
+  canUserManageImageLayer,
+  canUserMoveStroke,
+  filterDeletableByAuthor,
+} from './boardPermissions';
 import {
   WORLD_CENTER_X,
   WORLD_CENTER_Y,
@@ -1188,3 +1193,21 @@ test('barrier zones & split layers: barriers protect owner space and Global/Char
     assert.ok(c.shadowConfig && c.shadowConfig.liftPx >= 6, `${c.name} must define calibrated shadowConfig`);
   }
 });
+
+test('boardPermissions offline-author rules: images allow layer/move when author leaves; strokes move but cannot be deleted', () => {
+  const onlineBoth = ['user-a', 'user-b'];
+  const onlineOnlyB = ['user-b'];
+
+  // While user-a is online, user-b cannot manage user-a's image or move/delete user-a's stroke
+  assert.equal(canUserManageImageLayer('user-a', 'user-b', onlineBoth), false);
+  assert.equal(canUserMoveStroke('user-a', 'user-b', onlineBoth), false);
+  assert.equal(canUserDeleteElement('user-a', 'user-b'), false);
+
+  // When user-a leaves ("out"), user-b CAN move/reorder user-a's image and move user-a's stroke
+  assert.equal(canUserManageImageLayer('user-a', 'user-b', onlineOnlyB), true);
+  assert.equal(canUserMoveStroke('user-a', 'user-b', onlineOnlyB), true);
+
+  // Even when user-a has left ("out"), user-b STILL CANNOT delete user-a's stroke or image
+  assert.equal(canUserDeleteElement('user-a', 'user-b'), false);
+});
+
