@@ -1,34 +1,38 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CHIBI_ROSTER, getAllCharacterSpriteUrls } from '../data/chibiRoster';
+import { CHIBI_ROSTER } from '../data/chibiRoster';
 import { useLanguage } from '../i18n/LanguageContext';
-import { assetUrl } from '../utils/assetUrl';
 import { getTransparentSpriteUrl } from '../utils/spriteCutout';
-import { AnvaLogo } from './AnvaLogo';
+import { ANVA_LOGO_SRC, AnvaLogo } from './AnvaLogo';
+import { EndfieldAudioToggle } from './HeaderAudioAndNotri';
 
 interface SplashLoaderScreenProps {
   onLoaded: () => void;
+  onStartGesture?: () => void;
+  isBgmMuted?: boolean;
+  isBgmPlaying?: boolean;
+  onToggleBgmMute?: () => void;
 }
 
 const STATIC_PRELOAD_ASSETS = [
-  assetUrl('/assets/aistudio/image_ca612ea9.png'),
-  assetUrl('/assets/aistudio/Circle_B_a0889f2c.png'),
-  assetUrl('/assets/aistudio/Circle_A_1485c390.png'),
-  assetUrl('/assets/aistudio/Circle_C_1c1539a5.png'),
+  ANVA_LOGO_SRC,
+  '/sprites/app/intro_circle_b.png',
+  '/sprites/app/intro_circle_a.png',
+  '/sprites/app/intro_circle_c.png',
 ];
 
-const CHARACTER_SPRITE_ASSETS = Array.from(
-  new Set(CHIBI_ROSTER.flatMap((c) => getAllCharacterSpriteUrls(c)))
-);
+// Preload ONLY each character's single base card sprite during boot so the splash screen opens
+// rapidly; walk sheets & pose sprites are loaded lazily for the chosen character and room peers.
+const CHARACTER_PREVIEW_ASSETS = Array.from(new Set(CHIBI_ROSTER.map((c) => c.image)));
 
 const LOADING_LABELS_EN = [
-  'INITIALIZING ANCAV WORLD',
+  'INITIALIZING ANVA WORLD',
   'LOADING INFO CENTER & MAP 5000×5000',
   'PREPARING TRANSPARENT CHIBI ASSETS',
   'SYSTEM READY',
 ];
 
 const LOADING_LABELS_VI = [
-  'ĐANG KHỞI TẠO ANCAV WORLD',
+  'ĐANG KHỞI TẠO ANVA WORLD',
   'ĐANG TẢI INFO CENTER & BẢN ĐỒ 5000×5000',
   'ĐANG CHUẨN BỊ NHÂN VẬT CHIBI',
   'HỆ THỐNG SẴN SÀNG',
@@ -40,7 +44,13 @@ const LOADING_LABELS_VI = [
  * roster additions) to 100%, then pauses and waits for the user to click "Nhấp chuột để bắt đầu..."
  * before launching the blurred circle intro transition.
  */
-export const SplashLoaderScreen: React.FC<SplashLoaderScreenProps> = ({ onLoaded }) => {
+export const SplashLoaderScreen: React.FC<SplashLoaderScreenProps> = ({
+  onLoaded,
+  onStartGesture,
+  isBgmMuted = false,
+  isBgmPlaying = false,
+  onToggleBgmMute,
+}) => {
   const { lang, setLang, isEn, t } = useLanguage();
   const [progress, setProgress] = useState(8);
   const [readyToStart, setReadyToStart] = useState(false);
@@ -49,7 +59,7 @@ export const SplashLoaderScreen: React.FC<SplashLoaderScreenProps> = ({ onLoaded
   useEffect(() => {
     let cancelled = false;
     let completedUnits = 0;
-    const totalUnits = STATIC_PRELOAD_ASSETS.length + CHARACTER_SPRITE_ASSETS.length;
+    const totalUnits = STATIC_PRELOAD_ASSETS.length + CHARACTER_PREVIEW_ASSETS.length;
 
     const markDone = () => {
       completedUnits += 1;
@@ -62,13 +72,13 @@ export const SplashLoaderScreen: React.FC<SplashLoaderScreenProps> = ({ onLoaded
       img.src = src;
     });
 
-    // Pre-cut every character sprite into a true transparent PNG during boot loading
-    CHARACTER_SPRITE_ASSETS.forEach((src) => {
+    // Pre-cut only base roster card previews into transparent PNGs for instant character select
+    CHARACTER_PREVIEW_ASSETS.forEach((src) => {
       getTransparentSpriteUrl(src).then(markDone, markDone);
     });
 
     const startTime = performance.now();
-    const minDurationMs = 1100;
+    const minDurationMs = 550;
     let rafId = 0;
 
     const tick = (now: number) => {
@@ -78,7 +88,7 @@ export const SplashLoaderScreen: React.FC<SplashLoaderScreenProps> = ({ onLoaded
       const easedTime = 1 - Math.pow(1 - elapsedRatio, 2.2);
       const combined = Math.min(99, Math.round((easedTime * 0.62 + assetRatio * 0.38) * 100));
 
-      const allReady = elapsedRatio >= 1 && (assetRatio >= 1 || now - startTime > 3600);
+      const allReady = elapsedRatio >= 1 && (assetRatio >= 1 || now - startTime > 2000);
       if (allReady) {
         setProgress(100);
         setReadyToStart(true);
@@ -99,11 +109,12 @@ export const SplashLoaderScreen: React.FC<SplashLoaderScreenProps> = ({ onLoaded
 
   const handleStart = useCallback(() => {
     if (!readyToStart || starting) return;
+    onStartGesture?.();
     setStarting(true);
     window.setTimeout(() => {
       onLoaded();
     }, 180);
-  }, [onLoaded, readyToStart, starting]);
+  }, [onLoaded, onStartGesture, readyToStart, starting]);
 
   useEffect(() => {
     if (!readyToStart || starting) return;
@@ -137,36 +148,37 @@ export const SplashLoaderScreen: React.FC<SplashLoaderScreenProps> = ({ onLoaded
         aria-hidden="true"
         className="pointer-events-none absolute top-7 left-7 flex items-center gap-2 font-mono-tech text-[10px] tracking-[0.22em] text-slate-400 uppercase"
       >
-        <span className="h-2 w-2 bg-[#2563EB]" />
-        <span>ANCAV // CREATING WORLDS</span>
+        <span className="h-2 w-2 bg-[#111827]" />
+        <span>ANVA // CREATING WORLDS</span>
       </div>
+      {onToggleBgmMute && (
+        <div
+          className="absolute top-6 right-6 z-20"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <EndfieldAudioToggle
+            muted={isBgmMuted}
+            isPlaying={isBgmPlaying}
+            onToggle={onToggleBgmMute}
+            testId="splash-audio-toggle-btn"
+          />
+        </div>
+      )}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute bottom-7 right-7 font-mono-tech text-[10px] tracking-[0.2em] text-slate-400 uppercase"
       >
-        ANCAV WORLD · ©2026
+        Designed by TrutAnh. ©2026 HiepHoiWibu. All rights reserved.
       </div>
 
-      {/* Centered Full-Scale Brand Logo with Ambient Halo & Kinetic Orbit Ring */}
-      <div className="relative flex flex-col items-center w-full max-w-md">
-        <div
-          aria-hidden="true"
-          className="animate-ancav-halo-breathe pointer-events-none absolute -top-12 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(37,99,235,0.16)_0%,rgba(56,189,248,0.08)_45%,transparent_72%)] blur-xl"
-        />
-        <div
-          aria-hidden="true"
-          className="animate-ancav-orbit-slow pointer-events-none absolute -top-10 h-52 w-52 rounded-full border border-dashed border-[#2563EB]/20"
-        >
-          <span className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-[#2563EB]" />
-          <span className="absolute -bottom-1 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-sky-400" />
-        </div>
-
-        <div className="animate-ancav-logo-rise relative z-10 w-64 sm:w-80 h-28 sm:h-32 flex items-center justify-center">
+      {/* Centered Full-Scale Brand Logo */}
+      <div className="flex flex-col items-center w-full max-w-md">
+        <div className="w-64 sm:w-80 h-28 sm:h-32 flex items-center justify-center">
           <AnvaLogo size="xl" />
         </div>
 
         {/* Industrial Dark-Gray/Black + Electric-Blue Loading Bar */}
-        <div className="relative z-10 mt-10 w-full max-w-sm">
+        <div className="mt-10 w-full max-w-sm">
           <div className="flex items-end justify-between mb-2">
             <span className="font-mono-tech text-[10px] tracking-[0.18em] text-slate-500 uppercase">
               {loadingLabels[stageIndex]}
@@ -178,7 +190,7 @@ export const SplashLoaderScreen: React.FC<SplashLoaderScreenProps> = ({ onLoaded
 
           <div
             role="progressbar"
-            aria-label={t('Đang tải dữ liệu ANCAV World', 'Loading ANCAV World assets')}
+            aria-label={t('Đang tải dữ liệu Anva World', 'Loading Anva World assets')}
             aria-valuenow={progress}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -199,7 +211,7 @@ export const SplashLoaderScreen: React.FC<SplashLoaderScreenProps> = ({ onLoaded
               {!readyToStart && (
                 <div
                   aria-hidden="true"
-                  className="animate-splash-shimmer absolute inset-y-0 w-16 bg-gradient-to-r from-transparent via-white/40 to-transparent"
+                  className="animate-splash-shimmer absolute inset-y-0 w-16 bg-gradient-to-r from-transparent via-white/35 to-transparent"
                 />
               )}
             </div>
@@ -258,8 +270,8 @@ export const SplashLoaderScreen: React.FC<SplashLoaderScreenProps> = ({ onLoaded
           </div>
         </div>
 
-        {/* Click-to-Start Prompt with smooth spring entrance & border pulse */}
-        <div className="relative z-10 mt-9 h-14 flex items-center justify-center">
+        {/* Click-to-Start Prompt with slow-fading border blink (appears once 100% loaded) */}
+        <div className="mt-9 h-14 flex items-center justify-center">
           {readyToStart ? (
             <button
               type="button"
@@ -268,15 +280,15 @@ export const SplashLoaderScreen: React.FC<SplashLoaderScreenProps> = ({ onLoaded
                 e.stopPropagation();
                 handleStart();
               }}
-              className="animate-ancav-cta-enter group relative px-7 py-3 bg-white border border-slate-200/70 hover:border-[#2563EB] hover:-translate-y-0.5 text-[#111827] hover:text-[#2563EB] transition-all shadow-sm hover:shadow-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+              className="group relative px-7 py-3 bg-white border border-slate-200/70 hover:border-[#2563EB] text-[#111827] hover:text-[#2563EB] transition-colors shadow-xs cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
             >
               {/* Slow fading blinking perimeter border */}
               <span
                 aria-hidden="true"
                 data-testid="splash-start-border-pulse"
-                className="animate-start-border-fade pointer-events-none absolute -inset-[1px] border border-[#2563EB]/85 shadow-[0_0_16px_rgba(37,99,235,0.22)]"
+                className="animate-start-border-fade pointer-events-none absolute -inset-[1px] border border-[#2563EB]/85 shadow-[0_0_12px_rgba(37,99,235,0.18)]"
               />
-              {/* 4 Animated ANCAV Blue Corner Accents */}
+              {/* 4 Slow-Fading Animated ANVA Blue Corner Accents */}
               <span
                 aria-hidden="true"
                 className="animate-start-border-fade pointer-events-none absolute -top-[1px] -left-[1px] h-2.5 w-2.5 border-t-2 border-l-2 border-[#2563EB]"
@@ -294,8 +306,8 @@ export const SplashLoaderScreen: React.FC<SplashLoaderScreenProps> = ({ onLoaded
                 className="animate-start-border-fade pointer-events-none absolute -bottom-[1px] -right-[1px] h-2.5 w-2.5 border-b-2 border-r-2 border-[#2563EB]"
               />
               <span className="relative flex items-center gap-2.5 font-display text-sm font-semibold tracking-wide">
-                <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-start-border-fade" aria-hidden="true" />
-                <span>{t('Nhấp chuột để vào ANCAV World →', 'Click to enter ANCAV World →')}</span>
+                <span className="h-2 w-2 bg-[#2563EB] animate-start-border-fade" aria-hidden="true" />
+                <span>{t('Nhấp chuột để bắt đầu...', 'Click to start...')}</span>
               </span>
             </button>
           ) : (

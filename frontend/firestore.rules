@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // All persistent user profiles and saved whiteboards are stored in the
-    // self-hosted VPS SQLite database (server/vpsDatabase.ts).
+    // application database (server/accountDatabase.ts).
     // Firebase is used strictly for Authentication (Google Sign-In / ID Tokens),
     // so direct client reads and writes to Firestore remain locked down.
     match /{document=**} {

@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  Angry,
+  ChevronDown,
+  ChevronUp,
   Crosshair,
   Flame,
   Hand,
@@ -14,7 +17,7 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
-import { getChibiById, REACTION_OPTIONS } from '../data/chibiRoster';
+import { getChibiById, getReactionsForCharacter } from '../data/chibiRoster';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   CameraState,
@@ -36,6 +39,7 @@ const EN_IDLE_LABELS: Record<IdleAnimationKind, string> = {
   shyFidget: 'Shy Blush',
   dozeOff: 'Doze Off',
   smugNod: 'Confident Nod',
+  angry: 'Angry',
   sipDrink: 'Sip Wine',
   tipsySway: 'Tipsy Sway',
   drunkStagger: 'Dizzy Stagger',
@@ -45,6 +49,42 @@ const EN_IDLE_LABELS: Record<IdleAnimationKind, string> = {
   sadPout: 'Teary Pout',
   usagiYaha: 'Yaha! Cheer',
   usagiSquish: 'Mochi Melt',
+  tomatoSleep: 'Sleepy Tomato',
+  tomatoAngry: 'Grumpy Tomato',
+  tomatoCry: 'Crying Tomato',
+  tomatoThumbsUp: 'Thumbs-up Tomato',
+  tomatoSassy: 'Sassy Tomato',
+  tomatoFlex: 'Flexing Tomato',
+  tomatoDrool: 'Hungry Tomato',
+  owlFlop: 'Dramatic Flop',
+  owlStare: 'Owl Stare',
+  owlPaperBag: 'Paper Bag',
+  owlFoodBowl: 'Food Bowl',
+  owlBellyUp: 'Belly Up',
+  owlLoveHeart: 'Love Heart',
+  owlCryFlood: 'Flood Cry',
+  larvaWiggle: 'Robot Mode',
+  larvaGasp: 'Larva Shock',
+  v1Robot: 'Robot Mode',
+  v1Cry: 'Crying',
+  herstamBow: 'Pink Bow Blep',
+  herstamSaiyan: 'Super Saiyan',
+  herstamFairy: 'Magic Fairy',
+  herstamNerd: 'Nerd Glasses',
+  herstamSip: 'Drink Slurp',
+  rukiaSeductive: 'Allure Lounge',
+  rukiaIceDance: 'First Dance Ice',
+  rukiaChappy: 'Draw Chappy',
+  tieuDatIris: 'Iris Petals',
+  tieuDatSmirk: 'Warm Smirk',
+  tieuDatJacket: 'Suave Collar',
+  mainNuTwirl: 'Graceful Twirl',
+  mainNuBloom: 'Radiant Smile',
+  mainNuHeart: 'Sweet Heartbeat',
+  mikuHeart: 'Hand Heart',
+  mikuDonut: 'Glazed Donut',
+  mikuExcited: 'Joy Hop ><',
+  mikuTease: 'Playful Wink',
 };
 
 /**
@@ -264,6 +304,269 @@ const PoseGlyphIcon: React.FC<{ kind: IdleAnimationKind; className?: string }> =
           <path d="M9.2 15.8h1.5M13.3 15.8h1.5" />
         </svg>
       );
+    case 'angry':
+      return (
+        <svg {...shared}>
+          <circle cx="12" cy="12" r="7.5" />
+          <path d="M8.5 9.5l2.5 1.5" />
+          <path d="M15.5 9.5l-2.5 1.5" />
+          <path d="M9.2 15.8c1-1.2 4.6-1.2 5.6 0" />
+          <path d="M18 4.2l1.5 1.5M19.5 4.2L18 5.7" />
+        </svg>
+      );
+    case 'owlFlop':
+      return (
+        <svg {...shared}>
+          <ellipse cx="12" cy="14.5" rx="7" ry="4.8" />
+          <circle cx="9.8" cy="14" r="1.4" />
+          <circle cx="14.2" cy="14" r="1.4" />
+          <path d="M6.5 10.5l-1.5-2.2M17.5 10.5l1.5-2.2" />
+          <path d="M8 6.5h.01M11 6.5h.01M14 6.5h.01" />
+        </svg>
+      );
+    case 'owlStare':
+      return (
+        <svg {...shared}>
+          <path d="M5.5 9.5L7 5l3 2.5h4L17 5l1.5 4.5a6.8 6.8 0 0 1-13 0z" />
+          <circle cx="9.2" cy="12.5" r="2.1" />
+          <circle cx="14.8" cy="12.5" r="2.1" />
+          <circle cx="9.2" cy="12.5" r="0.5" fill="currentColor" />
+          <circle cx="14.8" cy="12.5" r="0.5" fill="currentColor" />
+        </svg>
+      );
+    case 'owlPaperBag':
+      return (
+        <svg {...shared}>
+          <path d="M7 5h10l1 9-2-1.5L14 14l-2-1.5L10 14l-2-1.5L6 14z" />
+          <path d="M9.5 8.5h5" />
+          <path d="M6.5 19.5c1.5-2.2 3.2-3 5.5-3s4 .8 5.5 3" />
+        </svg>
+      );
+    case 'owlFoodBowl':
+      return (
+        <svg {...shared}>
+          <path d="M5.5 14h13l1.5 5H4z" />
+          <path d="M8.5 11.5c.8-2.8 2-4 3.5-4s2.7 1.2 3.5 4" />
+          <circle cx="10.2" cy="10.2" r="0.8" />
+          <circle cx="13.8" cy="10.2" r="0.8" />
+        </svg>
+      );
+    case 'owlBellyUp':
+      return (
+        <svg {...shared}>
+          <ellipse cx="12" cy="12" rx="6.5" ry="5.5" />
+          <circle cx="9.8" cy="14.2" r="1.3" />
+          <circle cx="14.2" cy="14.2" r="1.3" />
+          <path d="M6.5 8.5L5 6.5M17.5 8.5L19 6.5" />
+          <path d="M6.5 16L5 18M17.5 16L19 18" />
+        </svg>
+      );
+    case 'owlLoveHeart':
+      return (
+        <svg {...shared}>
+          <path d="M12 10.5s-3.5-2.2-3.5-4.3a2 2 0 0 1 3.5-1.3 2 2 0 0 1 3.5 1.3c0 2.1-3.5 4.3-3.5 4.3z" />
+          <path d="M5.5 19.5c1-4 3.2-6 6.5-6s5.5 2 6.5 6" />
+          <circle cx="9.5" cy="16.5" r="1.2" />
+          <circle cx="14.5" cy="16.5" r="1.2" />
+        </svg>
+      );
+    case 'owlCryFlood':
+      return (
+        <svg {...shared}>
+          <circle cx="9" cy="8.5" r="1.8" />
+          <circle cx="15" cy="8.5" r="1.8" />
+          <path d="M8.5 10.5l-1.5 7.5M10 10.5l-.5 7.5" />
+          <path d="M14 10.5l.5 7.5M15.5 10.5l1.5 7.5" />
+          <path d="M3.5 19.5c2-1.2 4-1.2 6 0s4 1.2 6 0 3.5-1.2 5 0" />
+        </svg>
+      );
+    case 'v1Robot':
+    case 'larvaWiggle':
+      return (
+        <svg {...shared}>
+          <rect x="7.5" y="4.5" width="9" height="6.5" rx="1.2" />
+          <circle cx="12" cy="7.8" r="1.8" />
+          <path d="M9 11v6.5h6V11" />
+          <path d="M7.5 12.5H4.5v2h3M16.5 12.5h3v2h-3" />
+          <path d="M10 17.5V21M14 17.5V21" />
+        </svg>
+      );
+    case 'v1Cry':
+      return (
+        <svg {...shared}>
+          <rect x="7.5" y="4.5" width="9" height="6.5" rx="1.2" />
+          <circle cx="12" cy="7.8" r="1.8" />
+          <path d="M10.4 9.5l-1.8 8.5M13.6 9.5l1.8 8.5" />
+          <path d="M5 19.5c2.2-1 4.2-1 7 0s4.8 1 7 0" />
+        </svg>
+      );
+    case 'larvaGasp':
+      return (
+        <svg {...shared}>
+          <rect x="7.5" y="5" width="9" height="7" rx="1.5" />
+          <circle cx="12" cy="8.5" r="2" />
+          <path d="M6 19.5c0-3.5 2.5-6 6-6s6 2.5 6 6" />
+          <path d="M4 6.5L5.8 8M20 6.5L18.2 8" />
+        </svg>
+      );
+    case 'herstamBow':
+      return (
+        <svg {...shared}>
+          <path d="M6 19.5c0-5 2.5-10 6-10s6 5 6 10" />
+          <path d="M13 6.5l3-1.8 1 2.8-3 1.2z" />
+          <path d="M10.5 14.5c.4 1.6 2.6 1.6 3 0" />
+          <circle cx="9.8" cy="12" r="0.6" fill="currentColor" />
+          <circle cx="14.2" cy="12" r="0.6" fill="currentColor" />
+        </svg>
+      );
+    case 'herstamSaiyan':
+      return (
+        <svg {...shared}>
+          <path d="M5 13l2-6 3 3 2-5.5 2 5.5 3-3 2 6" />
+          <path d="M6 19.5c0-3.5 2.5-6 6-6s6 2.5 6 6" />
+          <path d="M10 17.5a2 2 0 0 1 4 0" />
+        </svg>
+      );
+    case 'herstamFairy':
+      return (
+        <svg {...shared}>
+          <path d="M7 16c0-4 2-7.5 5-7.5s5 3.5 5 7.5" />
+          <path d="M5 17.5c2 1.5 12 1.5 14 0" />
+          <path d="M18 11l2.5-4.5" />
+          <path d="M20.5 4.5l.6 1.3 1.4.4-1.2.8.1 1.4-1.2-.8-1.2.8.1-1.4-1.2-.8 1.4-.4z" />
+        </svg>
+      );
+    case 'herstamNerd':
+      return (
+        <svg {...shared}>
+          <rect x="6.5" y="9" width="4.5" height="3.8" rx="0.8" />
+          <rect x="13" y="9" width="4.5" height="3.8" rx="0.8" />
+          <path d="M11 10.8h2" />
+          <path d="M6 19.5c0-3.5 2.5-6 6-6s6 2.5 6 6" />
+          <path d="M11 16h2v1.6h-2z" />
+        </svg>
+      );
+    case 'herstamSip':
+      return (
+        <svg {...shared}>
+          <path d="M12 9V5.5l3-1.5" />
+          <path d="M7.5 10.5c1.5-1.2 7.5-1.2 9 0" />
+          <path d="M6 19.5c0-4.5 2.5-8.5 6-8.5s6 4 6 8.5" />
+          <path d="M10 15.5c.8 1.3 3.2 1.3 4 0" />
+        </svg>
+      );
+    case 'rukiaSeductive':
+      return (
+        <svg {...shared}>
+          <circle cx="13" cy="6.8" r="2.5" />
+          <path d="M12.5 9.5c-2 .8-3.5 2.8-3.5 5.2h6.5" />
+          <path d="M6 18.5c2-1.8 5.2-2.2 9.5-1.4 1.5.3 2.5.9 3 1.6" />
+          <path d="M18.2 7.2c.6-.8 1.8-.6 1.8.4 0 1-1.8 2-1.8 2s-1.8-1-1.8-2c0-1 1.2-1.2 1.8-.4z" />
+        </svg>
+      );
+    case 'rukiaIceDance':
+      return (
+        <svg {...shared}>
+          <path d="M12 3.5v17M4.5 7.8l15 8.4M19.5 7.8l-15 8.4" />
+          <path d="M10 5.5l2 1.8 2-1.8M10 18.5l2-1.8 2 1.8" />
+        </svg>
+      );
+    case 'rukiaChappy':
+      return (
+        <svg {...shared}>
+          <path d="M9.5 10.5L8.5 4.8a1.1 1.1 0 0 1 2.1-.3l1 5.6" />
+          <path d="M14.5 10.5l1-5.7a1.1 1.1 0 0 0-2.1-.3l-1 5.6" />
+          <circle cx="12" cy="14.8" r="4.6" />
+          <circle cx="10.4" cy="14" r="0.6" fill="currentColor" />
+          <circle cx="13.6" cy="14" r="0.6" fill="currentColor" />
+          <path d="M11 16.2h2" />
+        </svg>
+      );
+    case 'tieuDatIris':
+      return (
+        <svg {...shared}>
+          <path d="M12 4.5c2.2 2.2 2.2 5.2 0 7.5-2.2-2.3-2.2-5.3 0-7.5z" />
+          <path d="M12 12c-3-1.5-6-.5-6.5 2 2.3 1.2 4.8.4 6.5-2z" />
+          <path d="M12 12c3-1.5 6-.5 6.5 2-2.3 1.2-4.8.4-6.5-2z" />
+          <path d="M12 12v8.5" />
+        </svg>
+      );
+    case 'tieuDatSmirk':
+      return (
+        <svg {...shared}>
+          <circle cx="12" cy="7.5" r="3" />
+          <path d="M10.5 8.2c.8.7 2 .6 2.8-.2" />
+          <path d="M7.5 19.5c1-4 2.5-5.8 4.5-5.8s3.5 1.8 4.5 5.8" />
+          <path d="M18 5.2l.8 1.5 1.5.8-1.5.8-.8 1.5-.8-1.5-1.5-.8 1.5-.8z" />
+        </svg>
+      );
+    case 'tieuDatJacket':
+      return (
+        <svg {...shared}>
+          <path d="M8 5.5l4 3.5 4-3.5" />
+          <path d="M7 6.5L5 12l2.5 1V20h9v-7l2.5-1-2-5.5" />
+          <path d="M12 9v11" />
+        </svg>
+      );
+    case 'mainNuTwirl':
+      return (
+        <svg {...shared}>
+          <circle cx="12" cy="5.5" r="2.2" />
+          <path d="M12 8l-5 8.5h10L12 8z" />
+          <path d="M5.5 18.8c2 1.2 11 1.2 13 0" />
+          <path d="M18.5 7l.7 1.4 1.4.7-1.4.7-.7 1.4-.7-1.4-1.4-.7 1.4-.7z" />
+        </svg>
+      );
+    case 'mainNuBloom':
+      return (
+        <svg {...shared}>
+          <circle cx="12" cy="12" r="2.3" />
+          <path d="M12 4.5a2.3 2.3 0 0 1 2 3.5M12 19.5a2.3 2.3 0 0 1-2-3.5" />
+          <path d="M4.5 12a2.3 2.3 0 0 1 3.5-2M19.5 12a2.3 2.3 0 0 1-3.5 2" />
+          <path d="M6.8 6.8a2.2 2.2 0 0 1 3.1 0M17.2 17.2a2.2 2.2 0 0 1-3.1 0" />
+          <path d="M17.2 6.8a2.2 2.2 0 0 1 0 3.1M6.8 17.2a2.2 2.2 0 0 1 0-3.1" />
+        </svg>
+      );
+    case 'mainNuHeart':
+      return (
+        <svg {...shared}>
+          <path d="M12 18.8s-6.5-4.1-6.5-8.5a3.7 3.7 0 0 1 6.5-2.4 3.7 3.7 0 0 1 6.5 2.4c0 4.4-6.5 8.5-6.5 8.5z" />
+          <path d="M17.5 4.5l.6 1.2 1.2.6-1.2.6-.6 1.2-.6-1.2-1.2-.6 1.2-.6z" />
+        </svg>
+      );
+    case 'mikuHeart':
+      return (
+        <svg {...shared}>
+          <path d="M9 8.5L7.8 3.8a1.1 1.1 0 0 1 2.1-.4L11 8" />
+          <path d="M15 8.5l1.2-4.7a1.1 1.1 0 0 0-2.1-.4L13 8" />
+          <path d="M12 19.5s-5.8-3.7-5.8-7.6a3.3 3.3 0 0 1 5.8-2.1 3.3 3.3 0 0 1 5.8 2.1c0 3.9-5.8 7.6-5.8 7.6z" />
+        </svg>
+      );
+    case 'mikuDonut':
+      return (
+        <svg {...shared}>
+          <circle cx="12" cy="12" r="7.5" />
+          <circle cx="12" cy="12" r="2.7" />
+          <path d="M7.5 9.2c1.2.9 2.5-.6 3.8.3M14.2 8.2c.9.9 2 .4 2.7 1.3" />
+        </svg>
+      );
+    case 'mikuExcited':
+      return (
+        <svg {...shared}>
+          <path d="M5.5 9.5L9.5 11.5L5.5 13.5" />
+          <path d="M18.5 9.5L14.5 11.5L18.5 13.5" />
+          <path d="M9.5 15.5c.8 2 4.2 2 5 0h-5z" />
+        </svg>
+      );
+    case 'mikuTease':
+      return (
+        <svg {...shared}>
+          <circle cx="9" cy="10.5" r="1.4" fill="currentColor" />
+          <path d="M14 10.5c1-.9 2.4-.9 3.4 0" />
+          <path d="M8.8 14.5c1 1.3 2.2 1.3 3.2.2 1 1.1 2.2 1.1 3.2-.2" />
+          <path d="M12.3 15.6c.2 1.5 1.7 1.5 1.8 0" />
+        </svg>
+      );
     default:
       return (
         <svg {...shared}>
@@ -322,6 +625,7 @@ interface BottomControlDockProps {
   onToggleCameraFollowSelf: () => void;
   onAdjustCamera: (patch: Partial<CameraState>) => void;
   onSendReaction: (reactionId: string, label: string) => void;
+  spamCooldownSeconds?: number;
 }
 
 export function getReactionIcon(reactionId: string, className = 'h-4 w-4') {
@@ -334,6 +638,8 @@ export function getReactionIcon(reactionId: string, className = 'h-4 w-4') {
       return <HelpCircle className={className} />;
     case 'spark':
       return <Flame className={className} />;
+    case 'angry':
+      return <Angry className={className} />;
     default:
       return <Hand className={className} />;
   }
@@ -375,10 +681,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onToggleCameraFollowSelf,
   onAdjustCamera,
   onSendReaction,
+  spamCooldownSeconds = 0,
 }) => {
   const { t, isEn } = useLanguage();
   const [showIdleMenu, setShowIdleMenu] = useState(false);
   const [showMagicMenu, setShowMagicMenu] = useState(false);
+  const [mobileDockExpanded, setMobileDockExpanded] = useState(false);
   const [magicMode, setMagicMode] = useState<'none' | 'summon' | 'teleport'>('none');
   const [nowTs, setNowTs] = useState(() => Date.now());
   const magicAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -514,7 +822,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       )}
 
       {/* Main Tactical Control Bar */}
-      <div className="pointer-events-auto max-w-full bg-white border border-slate-200 shadow-xl px-2 py-1.5 flex items-center gap-1.5">
+      <div className="pointer-events-auto max-w-[calc(100vw-16px)] bg-white/95 backdrop-blur-xs border border-slate-200 shadow-xl px-2 py-1.5 flex flex-wrap md:flex-nowrap items-center justify-center gap-1.5">
         {/* Voice Mic Icon Button — Active ONLY in Private Rooms */}
         {isPrivateRoom && (
           <>
@@ -801,10 +1109,40 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           </button>
         </div>
 
-        <div className="h-5 w-px bg-slate-200 shrink-0" />
+        <div className="h-5 w-px bg-slate-200 shrink-0 hidden md:block" />
+
+        {/* Mobile Expand Toggle for Zoom & Reactions */}
+        <button
+          type="button"
+          data-testid="mobile-dock-expand-btn"
+          onClick={() => setMobileDockExpanded((prev) => !prev)}
+          aria-expanded={mobileDockExpanded}
+          aria-label={
+            mobileDockExpanded
+              ? t('Thu gọn điều khiển', 'Collapse dock controls')
+              : t('Mở rộng thu phóng & cảm xúc', 'Expand zoom & reactions')
+          }
+          title={
+            mobileDockExpanded
+              ? t('Thu gọn', 'Collapse')
+              : t('Mở rộng thêm nút', 'More controls')
+          }
+          className={`md:hidden h-9 px-2 flex items-center gap-1 border text-[11px] font-semibold transition-colors shrink-0 ${
+            mobileDockExpanded
+              ? 'bg-[#111827] text-white border-[#111827]'
+              : 'bg-slate-50 text-[#2563EB] border-slate-200 hover:bg-blue-50'
+          }`}
+        >
+          {mobileDockExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
+          <span>{mobileDockExpanded ? t('Gọn', 'Less') : t('Thêm', 'More')}</span>
+        </button>
 
         {/* Fixed 2D Camera: Target Camera Follow Toggle + Zoom Control */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div
+          className={`${
+            mobileDockExpanded ? 'flex' : 'hidden md:flex'
+          } items-center gap-1.5 shrink-0`}
+        >
           <button
             type="button"
             data-testid="camera-follow-target-btn"
@@ -899,31 +1237,66 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           </div>
         </div>
 
-        <div className="h-5 w-px bg-slate-200 shrink-0" />
+        <div className={`${mobileDockExpanded ? 'block' : 'hidden md:block'} h-5 w-px bg-slate-200 shrink-0`} />
 
         {/* Reaction Buttons */}
-        <div className="flex items-center gap-0.5 shrink-0" role="group" aria-label={t('Nút nhấn cảm xúc', 'Reaction buttons')}>
-          {REACTION_OPTIONS.map((rx) => {
-            const enReactionMap: Record<string, string> = {
-              heart: 'Like',
-              idea: 'Got it',
-              question: 'Question',
-              spark: 'Awesome',
-              wave: 'Hello',
-            };
-            const rxLabel = isEn ? enReactionMap[rx.id] ?? rx.shortLabel : rx.shortLabel;
+        <div
+          className={`${
+            mobileDockExpanded ? 'flex' : 'hidden md:flex'
+          } items-center gap-0.5 shrink-0`}
+          role="group"
+          aria-label={t('Nút nhấn cảm xúc', 'Reaction buttons')}
+        >
+          {spamCooldownSeconds > 0 && (
+            <span
+              data-testid="reaction-spam-cooldown"
+              role="status"
+              aria-live="polite"
+              className="mr-1 px-2 py-1 text-[11px] font-mono-tech font-bold bg-amber-50 text-amber-800 border border-amber-300 whitespace-nowrap"
+              title={t(
+                `Chống spam: đợi ${spamCooldownSeconds} giây`,
+                `Anti-spam: wait ${spamCooldownSeconds}s`
+              )}
+            >
+              {spamCooldownSeconds}s
+            </span>
+          )}
+          {getReactionsForCharacter(selfAvatarId).map((rx) => {
+            const rxLabel = isEn ? rx.shortLabelEn ?? rx.shortLabel : rx.shortLabel;
+            const isCoolingDown = spamCooldownSeconds > 0;
             return (
               <button
                 key={rx.id}
                 type="button"
                 data-testid={`reaction-btn-${rx.id}`}
+                disabled={isCoolingDown}
                 onClick={() => onSendReaction(rx.id, rxLabel)}
                 aria-label={t(`Gửi cảm xúc ${rxLabel}`, `Send reaction ${rxLabel}`)}
-                title={rxLabel}
-                className="group relative h-9 w-9 flex items-center justify-center text-slate-700 hover:bg-slate-100 active:scale-95 transition-all"
+                title={
+                  isCoolingDown
+                    ? t(`Vui lòng đợi ${spamCooldownSeconds}s`, `Please wait ${spamCooldownSeconds}s`)
+                    : rxLabel
+                }
+                className="group relative h-9 w-9 flex items-center justify-center text-slate-700 hover:bg-slate-100 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-all"
               >
-                <span style={{ color: rx.color }}>{getReactionIcon(rx.id, 'h-4 w-4')}</span>
-                <DockTooltip label={rxLabel} />
+                {rx.emojiImage ? (
+                  <img
+                    src={rx.emojiImage}
+                    alt={rxLabel}
+                    referrerPolicy="no-referrer"
+                    className="h-7 w-7 object-contain select-none pointer-events-none transition-transform duration-150 group-hover:scale-125"
+                    draggable={false}
+                  />
+                ) : (
+                  <span style={{ color: rx.color }}>{getReactionIcon(rx.id, 'h-4 w-4')}</span>
+                )}
+                <DockTooltip
+                  label={
+                    isCoolingDown
+                      ? t(`Đợi ${spamCooldownSeconds}s`, `Wait ${spamCooldownSeconds}s`)
+                      : rxLabel
+                  }
+                />
               </button>
             );
           })}

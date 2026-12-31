@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-29T20:29:08.447Z",
+  "brushCount": 167,
+  "groupCount": 17,
+  "tipCount": 211,
+  "textureCount": 37,
+  "paperCount": 39,
+  "filterCount": 58,
+  "paths": {
+    "brushes": "brushes/catalog.json",
+    "papers": "papers/catalog.json",
+    "filters": "filters/catalog.json"
+  }
+}

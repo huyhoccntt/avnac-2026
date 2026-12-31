@@ -27,18 +27,26 @@ export interface StrokePoint {
   timestamp: number;
 }
 
+export type CursorVisibilityMode = 'off' | 'mutual' | 'peek_only';
+
+export type MarkerBlendMode = 'layered' | 'uniform';
+
 export interface StrokeItem {
   id: string;
   authorId: string;
   authorName?: string;
-  tool: 'pen' | 'highlighter';
+  tool: 'pen' | 'highlighter' | 'eraser';
   color: string; // Hex color or CSS linear-gradient(...)
   baseWidth: number;
   opacity: number;
+  /** Highlighter/Marker blend behavior: 'layered' darkens overlaps; 'uniform' keeps overlaps flat. */
+  markerBlendMode?: MarkerBlendMode;
   zIndex?: number;
   layerBand?: ObjectLayerBand;
   points: StrokePoint[];
   isPenInput: boolean; // True when captured from stylus / XP-Pen
+  groupId?: string;
+  createdAt?: number;
 }
 
 export type TextFontId =
@@ -91,6 +99,8 @@ export interface TextItem {
   borderWidth?: number;
   shadowEnabled?: boolean;
   borderRadius?: number;
+  /** Epoch ms when the text box became empty (trimmed length 0); null when non-empty. */
+  emptySince?: number | null;
 }
 
 export interface WorldObstacle {
@@ -112,7 +122,6 @@ export interface PositionPacket {
   f: 'L' | 'R';
   m: 0 | 1;
   seq: number;
-  /** Optional teleport flag (e.g., Summon/Teleport) to bypass per-tick walk speed clamp. */
   tp?: 1;
 }
 
@@ -170,10 +179,45 @@ export interface CursorPacket {
   y: number;
 }
 
+export type ImageHeartTier = 'base' | 'active' | 'immune';
+
+export interface ImageHeartEntry {
+  userId: string;
+  userName: string;
+}
+
+export interface ImageInteractionState {
+  imageId: string;
+  hearts: ImageHeartEntry[];
+  deleteVoterIds: string[];
+  /** Weighted total delete votes (NÔTRI = 2 votes, regular = 1 vote). */
+  deleteVoteCount?: number;
+  roomMemberCount: number;
+  isImmune: boolean;
+  deleteVoteRatio: number;
+  deleteCountdownEndsAt: number | null;
+  reportCount: number;
+  reportedByIds: string[];
+}
+
+export interface StrokeGroupModerationState {
+  groupId: string;
+  deleteVoterIds: string[];
+  /** Weighted total delete votes (NÔTRI = 2 votes, regular = 1 vote). */
+  deleteVoteCount?: number;
+  roomMemberCount: number;
+  deleteVoteRatio: number;
+  deleteCountdownEndsAt: number | null;
+}
+
 export interface BoardImageItem {
   id: string;
   authorId: string;
   authorName?: string;
+  /** Author @ID handle (e.g. @tiendung10 for logged-in accounts or @Khách for guests). */
+  authorHandle?: string;
+  /** Epoch ms when guest-uploaded images auto-expire (24h); null/undefined for logged-in uploads. */
+  expiresAt?: number | null;
   x: number;
   y: number;
   width: number;
@@ -188,6 +232,7 @@ export interface BoardImageItem {
   borderWidth?: number;
   shadowEnabled?: boolean;
   borderRadius?: number;
+  isProArtwork?: boolean;
 }
 
 export type GeometricShapeKind =
@@ -196,7 +241,16 @@ export type GeometricShapeKind =
   | 'triangle'
   | 'diamond'
   | 'star'
-  | 'hexagon';
+  | 'hexagon'
+  | 'custom';
+
+export type CustomShapePresetId =
+  | 'freeform'
+  | 'heart'
+  | 'cloud'
+  | 'speech'
+  | 'bolt'
+  | 'pentagon';
 
 export type ConnectorKind = 'arrow' | 'line';
 
@@ -223,6 +277,8 @@ export interface ShapeItem {
   strokeWidth?: number;
   /** PowerPoint-style outline dash style */
   strokeStyle?: ShapeStrokeStyle;
+  /** Normalized 0..100 polygon vertices for kind === 'custom'. */
+  customPoints?: Array<{ x: number; y: number }>;
   text?: string;
   opacity?: number;
   zIndex?: number;
@@ -258,6 +314,7 @@ export type IdleAnimationKind =
   | 'shyFidget'
   | 'dozeOff'
   | 'smugNod'
+  | 'angry'
   | 'sipDrink'
   | 'tipsySway'
   | 'drunkStagger'
@@ -266,10 +323,81 @@ export type IdleAnimationKind =
   | 'sadPout'
   | 'joyHop'
   | 'usagiYaha'
-  | 'usagiSquish';
+  | 'usagiSquish'
+  | 'tomatoSleep'
+  | 'tomatoAngry'
+  | 'tomatoCry'
+  | 'tomatoThumbsUp'
+  | 'tomatoSassy'
+  | 'tomatoFlex'
+  | 'tomatoDrool'
+  | 'owlFlop'
+  | 'owlStare'
+  | 'owlPaperBag'
+  | 'owlFoodBowl'
+  | 'owlBellyUp'
+  | 'owlLoveHeart'
+  | 'owlCryFlood'
+  | 'larvaWiggle'
+  | 'larvaGasp'
+  | 'v1Robot'
+  | 'v1Cry'
+  | 'herstamBow'
+  | 'herstamSaiyan'
+  | 'herstamFairy'
+  | 'herstamNerd'
+  | 'herstamSip'
+  | 'rukiaSeductive'
+  | 'rukiaIceDance'
+  | 'rukiaChappy'
+  | 'tieuDatIris'
+  | 'tieuDatSmirk'
+  | 'tieuDatJacket'
+  | 'mainNuTwirl'
+  | 'mainNuBloom'
+  | 'mainNuHeart'
+  | 'mikuHeart'
+  | 'mikuDonut'
+  | 'mikuExcited'
+  | 'mikuTease'
+;
+
+export interface NotriStyleConfig {
+  nameGradientFrom: string;
+  nameGradientTo: string;
+  chatTextGradientEnabled: boolean;
+  chatTextGradientFrom: string;
+  chatTextGradientTo: string;
+  chatBorderGradientEnabled: boolean;
+  chatBorderGradientFrom: string;
+  chatBorderGradientTo: string;
+  nameFontFamily?: NotriNameFontId;
+  customAvatarUrl?: string | null;
+  avatarUpdatedAt?: number | null;
+}
+
+export type NotriNameFontId = 'harmony' | 'jakarta' | 'poppins' | 'nunito' | 'oswald' | 'playfair' | 'iosevka';
+
+export interface DailyImageQuota {
+  used: number;
+  limit: number;
+  unlimited: boolean;
+}
+
+export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'invisible';
 
 export interface ChibiUser {
   id: string;
+  username?: string;
+  isAdmin?: boolean;
+  isNotri?: boolean;
+  isNotriPro?: boolean;
+  notriStyle?: NotriStyleConfig;
+  customAvatarUrl?: string | null;
+  presenceStatus?: PresenceStatus;
+  bioStatus?: string | null;
+  profileBannerColor?: string | null;
+  profileBorderId?: string | null;
   name: string;
   role: UserRole;
   avatarId: string;
@@ -286,6 +414,7 @@ export interface ChibiUser {
   idleVariant?: IdleAnimationKind;
   isAutoIdle?: boolean;
   drunkLevel?: number; // 0: sober, 1: sipping, 2: tipsy, 3: drunk stagger
+  isProDrawing?: boolean;
 }
 
 export interface ReactionBurst {
@@ -299,13 +428,139 @@ export interface ReactionBurst {
   createdAt: number;
 }
 
+export type MusicPlatform = 'youtube' | 'spotify' | 'soundcloud';
+export type SpotifyItemKind = 'track' | 'episode' | 'playlist' | 'album';
+export type SoundCloudItemKind = 'track' | 'playlist' | 'shortlink';
+export type PlaylistPlayMode = 'order' | 'random';
+
+export interface PlaylistTrackEntry {
+  title: string;
+  artist: string;
+  durationMs?: number | null;
+  spotifyTrackId?: string;
+  /** Direct SoundCloud track URL (permalink or api.soundcloud.com/tracks/{id}) for SC playlist entries. */
+  soundcloudUrl?: string;
+  /** True when SoundCloud marks the track as Go+ preview-only (SNIP), triggering YouTube full-stream lookup. */
+  soundcloudIsPreview?: boolean;
+  playbackYoutubeId?: string;
+  fallbackYoutubeIds?: string[];
+}
+
+export interface RoomMusicTrack {
+  id: string;
+  platform: MusicPlatform;
+  sourceId: string;
+  spotifyKind?: SpotifyItemKind;
+  soundcloudKind?: SoundCloudItemKind;
+  canonicalUrl: string;
+  title: string;
+  artist?: string;
+  durationSec?: number;
+  /** Resolved YouTube video ID for full-length playback of Spotify / SoundCloud Go+ tracks. */
+  playbackYoutubeId?: string;
+  /** Backup YouTube video IDs in case the primary video restricts iframe embedding. */
+  fallbackYoutubeIds?: string[];
+  /** Direct SoundCloud track URL played via hidden SoundCloud Widget API for full original SoundCloud audio. */
+  playbackSoundCloudUrl?: string;
+  /** Grouped playlist metadata (1 playlist occupies 1 slot in the 20-slot room queue). */
+  isPlaylist?: boolean;
+  playlistName?: string;
+  playlistPlayMode?: PlaylistPlayMode;
+  playlistTrackCount?: number;
+  /** 1-based position of the currently playing song inside the playlist. */
+  playlistCurrentNumber?: number;
+  /** Changes on each song inside a playlist so the player reloads and tracks ended events accurately. */
+  activeSongId?: string;
+  addedByUserId: string;
+  addedByName: string;
+  addedAt: number;
+}
+
+export interface RoomMusicSkipVoteState {
+  trackId: string;
+  voterIds: string[];
+  /** Weighted total skip votes (NÔTRI = 2 votes, regular = 1 vote). */
+  voteCount?: number;
+  requiredVotes: number;
+  roomMemberCount: number;
+  ratio: number;
+  status: 'active' | 'skipped' | 'ended';
+}
+
+export interface RoomMusicState {
+  currentTrack: RoomMusicTrack | null;
+  queue: RoomMusicTrack[];
+  startedAt: number | null;
+  /** Skip current single track, OR skip 1 song inside the active playlist. */
+  skipVote: RoomMusicSkipVoteState | null;
+  /** Present ONLY when currentTrack.isPlaylist === true: skip the entire playlist. */
+  playlistSkipVote?: RoomMusicSkipVoteState | null;
+  trackStatuses: Record<string, 'queued' | 'playing' | 'skipped' | 'ended'>;
+}
+
+export interface ChatMusicAnnouncement {
+  trackId: string;
+  platform: MusicPlatform;
+  title: string;
+  addedByName: string;
+  canonicalUrl: string;
+  isPlaylist?: boolean;
+  playlistTrackCount?: number;
+  playlistPlayMode?: PlaylistPlayMode;
+}
+
 export interface ChatMessage {
   id: string;
   userId: string;
   userName: string;
   avatarId: string;
+  customAvatarUrl?: string | null;
+  isAdmin?: boolean;
+  isNotri?: boolean;
+  notriStyle?: NotriStyleConfig;
   text: string;
   createdAt: number;
+  musicAnnouncement?: ChatMusicAnnouncement;
+}
+
+export interface ProLiveViewer {
+  userId: string;
+  name: string;
+  avatarId: string;
+}
+
+export interface ProLiveChatMessage {
+  id: string;
+  artistId: string;
+  userId: string;
+  userName: string;
+  avatarId: string;
+  text: string;
+  createdAt: number;
+  isArtist?: boolean;
+}
+
+export interface ProLiveToolStatus {
+  toolId: string;
+  toolLabel: string;
+  brushSize: number;
+  opacity: number;
+  color: string;
+  isEraser: boolean;
+  canvasWidth: number;
+  canvasHeight: number;
+}
+
+export interface ProLiveCursorPacket {
+  userId?: string;
+  xNorm: number;
+  yNorm: number;
+  sizeNorm: number;
+  color: string;
+  isEraser: boolean;
+  isDrawing: boolean;
+  visible: boolean;
+  toolStatus?: ProLiveToolStatus;
 }
 
 export interface SummonRequestPayload {
@@ -375,6 +630,9 @@ export interface RoomSnapshot {
   hostId?: string | null;
   firstUserId?: string | null;
   chatMessages?: ChatMessage[];
+  imageInteractions?: Record<string, ImageInteractionState>;
+  strokeGroupModerations?: Record<string, StrokeGroupModerationState>;
+  musicState?: RoomMusicState;
 }
 
 export const WORLD_WIDTH = 5000;

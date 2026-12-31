@@ -2,12 +2,12 @@
   "entities": {
     "AuthIdentity": {
       "title": "Firebase Auth Identity",
-      "description": "Authenticated user identity verified via Firebase ID Token; all persistent profiles and whiteboards are stored in the self-hosted VPS SQLite database rather than Firestore.",
+      "description": "Authenticated user identity verified via Firebase ID Token; persistent profiles and whiteboards are stored in the application SQLite database.",
       "type": "object",
       "properties": {
         "uid": {
           "type": "string",
-          "description": "Firebase Auth UID mapped to users.firebase_uid in VPS SQLite."
+          "description": "Firebase Auth UID mapped to users.firebase_uid."
         },
         "email": {
           "type": "string",

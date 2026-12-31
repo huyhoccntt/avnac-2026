@@ -4,9 +4,44 @@ dist/
 coverage/
 .DS_Store
 *.log
+
+# Environment & local secrets
 .env*
 !.env.example
 firebase-applet-config.json
-data/*.db
-data/*.db-wal
-data/*.db-shm
+accounts*.json
+credentials*.json
+*service-account*.json
+*.pem
+*.key
+*.crt
+*.pfx
+*.p12
+
+# Local database & runtime state
+/data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.bak
+
+# Server / VPS deployment configs & docs (NEVER commit to GitHub)
+vps-database/
+VPS_SETUP*
+SERVER_SETUP*
+DEPLOY*.md
+ecosystem.config.*
+nginx*.conf
+*.service
+cloudflared*
+tunnel*.json
+
+# AI Studio internal metadata & uploaded chat attachments (NEVER commit to GitHub)
+.aistudio/
+public/assets/aistudio/
+**/aistudio/
+
+# Automated browser verification artifacts
+.playwright-cli/

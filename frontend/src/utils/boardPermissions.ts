@@ -1,44 +1,51 @@
 /**
  * Pure ownership & deletion permission rules for collaborative whiteboard elements.
- * - Deletion/Erasing: strictly restricted to the original creator (`authorId`), so strokes and
- *   elements from offline users can NEVER be deleted by others.
- * - Images (Layer & Move/Resize): when the original uploader leaves the room ("out"),
- *   remaining members can move, resize, and reorder the image's layer without deleting it.
- * - Strokes (Move when offline): when the original artist leaves the room ("out"),
- *   remaining members can reposition the stroke cleanly, but can NEVER erase/delete it.
+ * Every element (stroke, text, image, shape, arrow, line, sticky, barrier) belongs to its creator (`authorId`).
+ * Verified server admins have full edit and delete permissions across all elements.
+ * Private room hosts may delete other members' elements in their private room.
  */
 export function canUserDeleteElement(
   authorId: string | undefined | null,
-  currentUserId: string
+  currentUserId: string,
+  isAdmin = false
 ): boolean {
+  if (isAdmin) return true;
   if (!authorId) return true; // Legacy locally-imported document items with no author tag
   return authorId === currentUserId;
 }
 
-export function isAuthorOffline(
-  authorId: string | undefined | null,
-  onlineUserIds: readonly string[]
+export function canModerateElement(
+  authorId: string | null | undefined,
+  selfId: string,
+  moderator: boolean,
+  isAdmin = false
 ): boolean {
-  if (!authorId) return true;
-  return !onlineUserIds.includes(authorId);
+  return isAdmin || canUserDeleteElement(authorId, selfId) || moderator;
 }
 
-export function canUserManageImageLayer(
-  authorId: string | undefined | null,
-  currentUserId: string,
-  onlineUserIds: readonly string[]
+export function canModerateBoardImage(
+  image: { authorId?: string | null; isProArtwork?: boolean },
+  selfId: string,
+  moderator: boolean,
+  isAdmin = false,
+  allowHostProArtwork = false
 ): boolean {
-  if (canUserDeleteElement(authorId, currentUserId)) return true;
-  return isAuthorOffline(authorId, onlineUserIds);
+  if (isAdmin) return true;
+  if (canUserDeleteElement(image.authorId, selfId)) return true;
+  if (!moderator) return false;
+  if (image.isProArtwork && !allowHostProArtwork) return false;
+  return true;
 }
 
-export function canUserMoveStroke(
-  authorId: string | undefined | null,
-  currentUserId: string,
-  onlineUserIds: readonly string[]
+export function canEditElement(
+  authorId: string | null | undefined,
+  selfId: string,
+  id: string,
+  grantedId: string | null,
+  isAdmin = false
 ): boolean {
-  if (canUserDeleteElement(authorId, currentUserId)) return true;
-  return isAuthorOffline(authorId, onlineUserIds);
+  if (isAdmin) return true;
+  return canUserDeleteElement(authorId, selfId) || id === grantedId;
 }
 
 export function filterDeletableByAuthor<T extends { authorId?: string }>(

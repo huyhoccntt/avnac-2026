@@ -449,6 +449,20 @@ export class WorldSpatialStore {
     this.applyCursorDom(cur);
   }
 
+  public hideRemoteCursor(userId: string): void {
+    const cur = this.cursors.get(userId);
+    if (!cur) return;
+    cur.visible = false;
+    this.applyCursorDom(cur);
+  }
+
+  public hideAllRemoteCursors(): void {
+    for (const cur of this.cursors.values()) {
+      cur.visible = false;
+      this.applyCursorDom(cur);
+    }
+  }
+
   /**
    * Runs inside the 60fps requestAnimationFrame loop to smoothly replay remote walking actions
    * (with local collision sliding & walking animation) and keep follow-teacher SVG tethers synced.

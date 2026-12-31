@@ -21,10 +21,6 @@ export const SERVER_POSITION_TICK_MS = 50;
  */
 export const CLIENT_POSITION_EMIT_MS = 50;
 
-/**
- * Maximum single-packet displacement allowed for normal walking before server clamps it
- * (generous enough for transient packet coalescing / jitter while preventing wall-tunneling).
- */
 export const MAX_WALK_STEP_PER_PACKET = 180;
 
 export function encodePositionPacket(
@@ -64,13 +60,6 @@ export interface ServerPositionValidationResult {
   blocked: boolean;
 }
 
-/**
- * Server-authoritative coordinate validation for incoming X:Y PositionPacket.
- * - Rejects NaN / out-of-bounds values
- * - Subdivides movement segment to prevent tunneling through thin 2.5D colliders
- * - Resolves collisions against the shared 2.5D obstacle map (INFO_CENTER_OBSTACLES)
- * - Returns whether the client needs a `pos:correct` reconciliation packet.
- */
 export function validateServerPositionPacket(
   prev: { x: number; y: number; facing: 'left' | 'right' },
   packet: Partial<PositionPacket>,

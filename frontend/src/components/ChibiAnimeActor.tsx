@@ -1,18 +1,57 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Crosshair, Mic } from 'lucide-react';
+import { Crosshair, Mic, Paintbrush } from 'lucide-react';
 import {
   getCharacterSpriteForIdle,
+  getCharacterDisplayScale,
   getChibiById,
   getReactionOptionById,
   shouldFlipSprite,
 } from '../data/chibiRoster';
+import { getShizukuEmoteForReaction } from '../data/shizukuEmotes';
+import { getUsagiLadyEmoteForReaction } from '../data/usagiLadyEmotes';
 import { ChatMessage, ChibiUser, IdleAnimationKind, ReactionBurst } from '../types/board';
-import { getIdleMeta } from '../utils/chibiIdleMachine';
+import {
+  buildGradientTextInlineStyle,
+  DEFAULT_NOTRI_STYLE,
+  hasNotriAccess,
+  getNotriNameFontFamily,
+} from '../utils/notriLogic';
+import { AdminBadge } from './RoleBadges';
+import { getAngryAnimationForCharacter, getIdleMeta } from '../utils/chibiIdleMachine';
+import { ActiveCoupleEvent, getCoupleInteractionMeta } from '../utils/coupleInteractions';
 import { getCachedTransparentSpriteUrl, getTransparentSpriteUrl } from '../utils/spriteCutout';
+import {
+  OWL_BLACK_CAT_WALK_FRAMES,
+  OWL_BLACK_CAT_WALK_FRAME_MS,
+  preloadOwlBlackCatWalk,
+} from '../utils/owlBlackCatWalk';
+import {
+  getCachedWalkCycleFrames,
+  getOrGenerateWalkCycleFrames,
+  getWalkCycleStyleForCharacter,
+  getWalkFrameIntervalMs,
+} from '../utils/walkCycleSpriteGen';
 import { computeDepthZIndex } from '../utils/worldCollision';
 import type { WorldSpatialStore } from '../utils/worldSpatialStore';
+import { WalkSprite, walkDurationSeconds } from './WalkSprite';
+import { getHighestSpriteVisualTopPx, getSpriteVisualTopPx } from '../utils/spriteVisualTop';
+
+const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
+function subscribeToReducedMotion(callback: () => void): () => void {
+  if (typeof window === 'undefined' || !window.matchMedia) return () => {};
+  const media = window.matchMedia(reducedMotionQuery);
+  media.addEventListener('change', callback);
+  return () => media.removeEventListener('change', callback);
+}
+function getReducedMotion(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.matchMedia?.(reducedMotionQuery).matches);
+}
+function getServerReducedMotion(): boolean {
+  return false;
+}
 
 interface ChibiAnimeActorProps {
+  onOpenPlayerMenu?: (userId: string, x: number, y: number) => void;
   user: ChibiUser;
   isSelf: boolean;
   spatialStore: WorldSpatialStore;
@@ -26,8 +65,11 @@ interface ChibiAnimeActorProps {
   isTeleporting?: boolean;
   isCastingSummon?: boolean;
   activeChatBubble?: ChatMessage | null;
+  activeCoupleEvent?: ActiveCoupleEvent | null;
+  couplePartnerX?: number | null;
   onSelectActor?: (userId: string) => void;
   onToggleTarget?: (userId: string) => void;
+  onSpectateProUser?: (userId: string) => void;
 }
 
 /**
@@ -372,13 +414,413 @@ const AnimeIdleEmote: React.FC<{
         </div>
       );
 
+    case 'angry':
+      return (
+        <div
+          aria-hidden="true"
+          className="animate-anime-emote-pop absolute -top-3 -right-5 pointer-events-none flex items-center gap-0.5"
+        >
+          <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+            <path
+              d="M9 4C9 8.5 7.5 10 3 10"
+              stroke="#DC2626"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+            <path
+              d="M17 4C17 8.5 18.5 10 23 10"
+              stroke="#DC2626"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+            <path
+              d="M9 22C9 17.5 7.5 16 3 16"
+              stroke="#DC2626"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+            <path
+              d="M17 22C17 17.5 18.5 16 23 16"
+              stroke="#DC2626"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+          </svg>
+        </div>
+      );
+
+    case 'owlFlop':
+      return (
+        <div
+          aria-hidden="true"
+          className="animate-anime-emote-gentle absolute -top-2 -left-4 pointer-events-none flex flex-col gap-1"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-sky-400 border border-[#2D2424]" />
+          <span className="h-1.5 w-1.5 rounded-full bg-sky-400 border border-[#2D2424]" />
+          <span className="h-1.5 w-1.5 rounded-full bg-sky-400 border border-[#2D2424]" />
+        </div>
+      );
+
+    case 'owlStare':
+      return (
+        <div
+          aria-hidden="true"
+          className="animate-anime-emote-gentle absolute -top-2 -right-5 pointer-events-none"
+        >
+          <span className="inline-block font-mono-tech text-[10px] font-extrabold text-[#111827] bg-[#FEF08A] border-2 border-[#2D2424] px-1 py-0.5 leading-none">
+            O_O
+          </span>
+        </div>
+      );
+
+    case 'owlPaperBag':
+      return (
+        <div
+          aria-hidden="true"
+          className="animate-anime-emote-gentle absolute -top-2 -right-4 pointer-events-none"
+        >
+          <span className="inline-block font-display text-[11px] font-extrabold text-[#78350F] bg-[#FEF3C7] border-2 border-[#2D2424] px-1.5 py-0.5 leading-none">
+            ?
+          </span>
+        </div>
+      );
+
+    case 'owlFoodBowl':
+      return (
+        <div
+          aria-hidden="true"
+          className="animate-anime-emote-pop absolute -top-3 -right-6 pointer-events-none"
+        >
+          <span className="inline-block font-display text-[10px] font-extrabold text-[#BE123C] bg-[#FFE4E6] border-2 border-[#2D2424] px-1.5 py-0.5 leading-none">
+            MEOW!
+          </span>
+        </div>
+      );
+
+    case 'owlBellyUp':
+      return (
+        <div
+          aria-hidden="true"
+          className="animate-anime-emote-gentle absolute -top-2 -right-5 pointer-events-none"
+        >
+          <span className="inline-block font-mono-tech text-[10px] font-extrabold text-[#111827] bg-white border-2 border-[#2D2424] px-1 py-0.5 leading-none">
+            ~nya
+          </span>
+        </div>
+      );
+
+    case 'owlLoveHeart':
+      return (
+        <div
+          aria-hidden="true"
+          className="animate-anime-emote-pop absolute -top-3 left-1/2 -translate-x-1/2 pointer-events-none"
+        >
+          <svg width="24" height="22" viewBox="0 0 26 24" fill="none">
+            <path
+              d="M13 20.5C13 20.5 4 14.5 4 8.5C4 5.5 6.4 3.5 9 3.5C10.8 3.5 12.2 4.5 13 5.8C13.8 4.5 15.2 3.5 17 3.5C19.6 3.5 22 5.5 22 8.5C22 14.5 13 20.5 13 20.5Z"
+              fill="#FB7185"
+              stroke="#2D2424"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      );
+
+    case 'owlCryFlood':
+    case 'v1Cry':
+      return (
+        <div
+          aria-hidden="true"
+          className="animate-anime-emote-pop absolute -top-3 -right-5 pointer-events-none flex items-center gap-0.5"
+        >
+          <svg width="16" height="22" viewBox="0 0 16 22" fill="none">
+            <path
+              d="M8 2C8 2 14 10.2 14 14.2C14 17.5 11.3 20 8 20C4.7 20 2 17.5 2 14.2C2 10.2 8 2 8 2Z"
+              fill="#38BDF8"
+              stroke="#2D2424"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+            <circle cx="6.2" cy="14" r="1.4" fill="#FFFFFF" />
+          </svg>
+          <span className="font-display text-[10px] font-extrabold text-[#0369A1] bg-[#E0F2FE] border-2 border-[#2D2424] px-1 py-0.5 leading-none">
+            T_T
+          </span>
+        </div>
+      );
+
+    case 'v1Robot':
+    case 'larvaWiggle':
+      return (
+        <div
+          aria-hidden="true"
+          className="animate-anime-emote-pop absolute -top-3 -right-7 pointer-events-none"
+        >
+          <span className="inline-block font-mono-tech text-[10px] font-extrabold text-[#FACC15] bg-[#1E3A8A] border-2 border-[#111827] px-1.5 py-0.5 leading-none">
+            V1·ON
+          </span>
+        </div>
+      );
+
+    case 'larvaGasp':
+      return (
+        <div
+          aria-hidden="true"
+          className="animate-anime-emote-pop absolute -top-3 -right-5 pointer-events-none"
+        >
+          <span className="inline-block font-display text-[11px] font-extrabold text-[#111827] bg-white border-2 border-[#2D2424] px-1.5 py-0.5 leading-none">
+            ?!
+          </span>
+        </div>
+      );
+
+    case 'herstamBow':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-pop absolute -top-2 -right-5 pointer-events-none">
+          <span className="inline-block font-display text-[10px] font-extrabold text-[#EC4899] bg-pink-50 border-2 border-[#2D2424] px-1.5 py-0.5 leading-none">
+            blep~
+          </span>
+        </div>
+      );
+
+    case 'herstamSaiyan':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-pop absolute -top-2 -right-6 pointer-events-none">
+          <span className="inline-block font-display text-[11px] font-black text-[#B45309] bg-[#FEF08A] border-2 border-[#2D2424] px-1.5 py-0.5 leading-none">
+            AAAA!!
+          </span>
+        </div>
+      );
+
+    case 'herstamFairy':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-gentle absolute -top-3 -right-5 pointer-events-none">
+          <svg width="26" height="24" viewBox="0 0 26 24" fill="none">
+            <path
+              d="M13 2L15.4 8.6L22 11L15.4 13.4L13 20L10.6 13.4L4 11L10.6 8.6L13 2Z"
+              fill="#FDE047"
+              stroke="#2D2424"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      );
+
+    case 'herstamNerd':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-gentle absolute -top-3 -right-7 pointer-events-none">
+          <span className="inline-block font-mono-tech text-[10px] font-extrabold text-[#1E293B] bg-white border-2 border-[#2D2424] px-1.5 py-0.5 leading-none">
+            ACTUALLY
+          </span>
+        </div>
+      );
+
+    case 'herstamSip':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-pop absolute -top-3 -right-5 pointer-events-none">
+          <span className="inline-block font-display text-[10px] font-extrabold text-[#0284C7] bg-sky-50 border-2 border-[#2D2424] px-1.5 py-0.5 leading-none">
+            slurp~
+          </span>
+        </div>
+      );
+
+    case 'rukiaSeductive':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-gentle absolute -top-3 -right-5 pointer-events-none flex items-center gap-1">
+          <svg width="24" height="22" viewBox="0 0 24 22" fill="none">
+            <path
+              d="M12 19S4 13.4 4 8.2C4 5.5 6.1 3.5 8.6 3.5C10.1 3.5 11.4 4.3 12 5.4C12.6 4.3 13.9 3.5 15.4 3.5C17.9 3.5 20 5.5 20 8.2C20 13.4 12 19 12 19Z"
+              fill="#F472B6"
+              stroke="#2D2424"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      );
+
+    case 'rukiaIceDance':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-gentle absolute -top-3 -right-5 pointer-events-none">
+          <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+            <path d="M13 3V23M4.5 8L21.5 18M21.5 8L4.5 18" stroke="#38BDF8" strokeWidth="2.4" strokeLinecap="round" />
+            <circle cx="13" cy="13" r="3" fill="#E0F2FE" stroke="#0284C7" strokeWidth="1.6" />
+          </svg>
+        </div>
+      );
+
+    case 'rukiaChappy':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-pop absolute -top-3 -right-6 pointer-events-none">
+          <span className="inline-block font-display text-[10px] font-extrabold text-[#111827] bg-white border-2 border-[#2D2424] px-1.5 py-0.5 leading-none">
+            Chappy!
+          </span>
+        </div>
+      );
+
+    case 'tieuDatIris':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-gentle absolute -top-3 -right-6 pointer-events-none">
+          <svg width="28" height="26" viewBox="0 0 28 26" fill="none">
+            <path d="M14 3C16.5 6 16.5 9.8 14 13C11.5 9.8 11.5 6 14 3Z" fill="#6366F1" stroke="#1E1B4B" strokeWidth="1.6" />
+            <path d="M14 13C10 11 6.5 12 6 15.2C9 16.5 12 15.4 14 13Z" fill="#818CF8" stroke="#1E1B4B" strokeWidth="1.6" />
+            <path d="M14 13C18 11 21.5 12 22 15.2C19 16.5 16 15.4 14 13Z" fill="#818CF8" stroke="#1E1B4B" strokeWidth="1.6" />
+            <circle cx="22" cy="6" r="2" fill="#FDE047" />
+          </svg>
+        </div>
+      );
+
+    case 'tieuDatSmirk':
+    case 'tieuDatJacket':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-gentle absolute -top-2 -right-4 pointer-events-none">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"
+              fill="#A5B4FC"
+              stroke="#1E1B4B"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      );
+
+    case 'mainNuTwirl':
+    case 'mainNuBloom':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-gentle absolute -top-3 -right-5 pointer-events-none">
+          <svg width="26" height="24" viewBox="0 0 26 24" fill="none">
+            <path
+              d="M12 3L14 8.5L19.5 10.5L14 12.5L12 18L10 12.5L4.5 10.5L10 8.5L12 3Z"
+              fill="#FDE68A"
+              stroke="#78350F"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <circle cx="21" cy="6" r="2.2" fill="#F9A8D4" stroke="#2D2424" strokeWidth="1.2" />
+          </svg>
+        </div>
+      );
+
+    case 'mainNuHeart':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-pop absolute -top-3 -right-5 pointer-events-none">
+          <svg width="24" height="22" viewBox="0 0 24 22" fill="none">
+            <path
+              d="M12 18.5S4.5 13.5 4.5 8.4C4.5 5.8 6.5 4 8.8 4C10.2 4 11.4 4.8 12 5.9C12.6 4.8 13.8 4 15.2 4C17.5 4 19.5 5.8 19.5 8.4C19.5 13.5 12 18.5 12 18.5Z"
+              fill="#FB7185"
+              stroke="#2D2424"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      );
+
+    case 'mikuHeart':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-pop absolute -top-3 -right-5 pointer-events-none flex items-center gap-0.5">
+          <svg width="24" height="22" viewBox="0 0 24 22" fill="none">
+            <path
+              d="M12 18.5S4.5 13.5 4.5 8.4C4.5 5.8 6.5 4 8.8 4C10.2 4 11.4 4.8 12 5.9C12.6 4.8 13.8 4 15.2 4C17.5 4 19.5 5.8 19.5 8.4C19.5 13.5 12 18.5 12 18.5Z"
+              fill="#EC4899"
+              stroke="#2D2424"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      );
+
+    case 'mikuDonut':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-gentle absolute -top-3 -right-5 pointer-events-none">
+          <span className="inline-block font-display text-[10px] font-extrabold text-[#EC4899] bg-white border-2 border-[#2D2424] px-1.5 py-0.5 leading-none">
+            yum~
+          </span>
+        </div>
+      );
+
+    case 'mikuExcited':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-pop absolute -top-3 -right-5 pointer-events-none">
+          <span className="inline-block font-display text-[10.5px] font-extrabold text-[#E11D48] bg-pink-50 border-2 border-[#2D2424] px-1.5 py-0.5 leading-none">
+            &gt;&lt;!
+          </span>
+        </div>
+      );
+
+    case 'mikuTease':
+      return (
+        <div aria-hidden="true" className="animate-anime-emote-gentle absolute -top-3 -right-5 pointer-events-none">
+          <span className="inline-block font-display text-[10.5px] font-extrabold text-[#2563EB] bg-sky-50 border-2 border-[#2D2424] px-1.5 py-0.5 leading-none">
+            :p
+          </span>
+        </div>
+      );
+
     case 'calmBreathe':
     default:
       return null;
   }
 };
 
+/**
+ * Dual-gun muzzle flash & bullet tracer sparks when V1 Ultra Kill transforms into Angry Shooting Robot.
+ */
+const V1GunfireOverlay: React.FC<{ flipSprite: boolean }> = ({ flipSprite }) => (
+  <div
+    data-testid="v1-gunfire-fx"
+    aria-hidden="true"
+    className="pointer-events-none absolute inset-0 z-[5]"
+    style={{ transform: flipSprite ? 'scaleX(-1)' : 'scaleX(1)' }}
+  >
+    {/* Left heavy shotgun muzzle flash */}
+    <svg
+      width="32"
+      height="32"
+      viewBox="0 0 32 32"
+      fill="none"
+      className="animate-v1-muzzle-flash absolute -left-5 top-1"
+    >
+      <path
+        d="M16 2L19 11L29 8L22 16L30 22L19 21L16 30L13 21L2 22L10 16L3 8L13 11L16 2Z"
+        fill="#FACC15"
+        stroke="#DC2626"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <circle cx="16" cy="16" r="4.5" fill="#FFFFFF" />
+    </svg>
+
+    {/* Right revolver muzzle flash + bullet tracer streak */}
+    <svg
+      width="44"
+      height="28"
+      viewBox="0 0 44 28"
+      fill="none"
+      className="animate-v1-muzzle-flash absolute -right-9 top-6"
+      style={{ animationDelay: '95ms' }}
+    >
+      <path
+        d="M12 4L14.5 10.5L22 9L16.5 14L22 19L14.5 17.5L12 24L9.5 17.5L2 19L7.5 14L2 9L9.5 10.5L12 4Z"
+        fill="#FACC15"
+        stroke="#EA580C"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="14" r="3.5" fill="#FFFFFF" />
+      <path d="M22 14H42" stroke="#FEF08A" strokeWidth="2.8" strokeLinecap="round" />
+      <path d="M24 10H37" stroke="#FB923C" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" />
+    </svg>
+  </div>
+);
+
 export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
+  onOpenPlayerMenu,
   user,
   isSelf,
   spatialStore,
@@ -392,8 +834,11 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
   isTeleporting = false,
   isCastingSummon = false,
   activeChatBubble = null,
+  activeCoupleEvent = null,
+  couplePartnerX = null,
   onSelectActor,
   onToggleTarget,
+  onSpectateProUser,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [liveMotion, setLiveMotion] = useState<{ facing: 'left' | 'right'; isMoving: boolean }>(() => ({
@@ -430,52 +875,143 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
   const isMoving = liveMotion.isMoving;
   const facing = liveMotion.facing;
   const [walkFrameIdx, setWalkFrameIdx] = useState(0);
+  const reducedMotion = React.useSyncExternalStore(
+    subscribeToReducedMotion, getReducedMotion, getServerReducedMotion
+  );
+  const prevMovingRef = useRef(isMoving);
+  const [isWormCrawling, setIsWormCrawling] = useState(false);
+
+  // V1 Ultra Kill has a random chance to crawl like a Larva worm whenever starting a walk
+  useEffect(() => {
+    if (isMoving && !prevMovingRef.current) {
+      if (character.wormCrawlChance && character.wormCrawlChance > 0) {
+        setIsWormCrawling(Math.random() < character.wormCrawlChance);
+      } else {
+        setIsWormCrawling(false);
+      }
+    } else if (!isMoving) {
+      setIsWormCrawling(false);
+    }
+    prevMovingRef.current = isMoving;
+  }, [isMoving, character.id, character.wormCrawlChance]);
+
+  // Owl Black Cat infinite flowing cry puddle: expands continuously up to +100px max extra spread
+  const isOwlCryingFlood =
+    character.id === 'owl_black_cat' && !isMoving && effectivePoseIdle === 'owlCryFlood';
+  const [cryWaterExtraPx, setCryWaterExtraPx] = useState(0);
 
   useEffect(() => {
-    const frames = character.walkSprites;
-    const stepCount =
-      frames && frames.length > 1
-        ? frames.length
-        : character.walkAlternateMirror
-        ? 2
-        : 0;
-    if (!isMoving || stepCount <= 1) {
-      setWalkFrameIdx(0);
+    if (!isOwlCryingFlood) {
+      setCryWaterExtraPx(0);
       return;
     }
-    const intervalMs = character.walkFrameIntervalMs ?? 175;
+    setCryWaterExtraPx(8);
     const id = window.setInterval(() => {
-      setWalkFrameIdx((prev) => (prev + 1) % stepCount);
-    }, intervalMs);
+      setCryWaterExtraPx((prev) => (prev >= 100 ? 100 : Math.min(100, Number((prev + 2.2).toFixed(1)))));
+    }, 150);
     return () => window.clearInterval(id);
-  }, [isMoving, character.walkSprites, character.walkFrameIntervalMs, character.walkAlternateMirror]);
+  }, [isOwlCryingFlood]);
 
-  const rawSpriteUrl = getCharacterSpriteForIdle(
-    character,
-    effectivePoseIdle,
-    isMoving,
-    drunkLevel,
-    walkFrameIdx
+  const isSpeaking = user.isMicOn && user.audioLevel > 0.08;
+  const isDrunkWalking = Boolean(isMoving && drunkLevel >= 3);
+  const hasQuadrupedRig = Boolean(isMoving && character.quadrupedLegRig && !isDrunkWalking);
+  const hasLegWalkRig = Boolean(
+    isMoving && character.legRig && !isDrunkWalking && !isWormCrawling && !hasQuadrupedRig
   );
-  const [onDemandCutout, setOnDemandCutout] = useState<Record<string, string>>({});
-  const resolvedCutout =
-    cutoutSprites[rawSpriteUrl] ??
-    onDemandCutout[rawSpriteUrl] ??
-    getCachedTransparentSpriteUrl(rawSpriteUrl);
+  const angryProfile = getAngryAnimationForCharacter(character.id);
+  const isV1BellySleep =
+    !isMoving && character.id === 'v1_ultra_kill' && effectivePoseIdle === 'dozeOff';
+  const isV1StandHips =
+    !isMoving && character.id === 'v1_ultra_kill' && effectivePoseIdle === 'handsOnHips';
+
+  const walkStyle = getWalkCycleStyleForCharacter(character, {
+    isDrunkWalking,
+    isWormCrawling,
+  });
+  const useOwlWalk = character.id === 'owl_black_cat' && walkStyle === 'quadruped';
+  const authoredWalkFrames =
+    !isDrunkWalking && !isWormCrawling && !hasQuadrupedRig && (character.walkSprites?.length ?? 0) > 1
+      ? character.walkSprites
+      : null;
+  const hasDedicatedWalk = Boolean(isMoving && (authoredWalkFrames || character.walkSpriteSheet) &&
+    !isDrunkWalking && !isWormCrawling && !hasQuadrupedRig);
+  const reduceWalkMotion = reducedMotion && (useOwlWalk || hasDedicatedWalk);
+  const sheetUrl = !isDrunkWalking && !isWormCrawling && !hasQuadrupedRig && !reducedMotion
+    ? character.walkSpriteSheet : undefined;
+  const walkSheet = isMoving ? sheetUrl : undefined;
+  const walkDuration = walkDurationSeconds(character);
+  const reactionPoseSrc = activeReactionOption
+    ? character.id === 'shizuku'
+      ? getShizukuEmoteForReaction(activeReactionOption.id)?.image
+      : character.id === 'usagi_lady'
+      ? getUsagiLadyEmoteForReaction(activeReactionOption.id)
+      : undefined
+    : undefined;
+  useEffect(() => {
+    if (useOwlWalk && !reducedMotion) preloadOwlBlackCatWalk();
+  }, [useOwlWalk, reducedMotion]);
 
   useEffect(() => {
-    if (resolvedCutout) return;
+    if (reducedMotion || !authoredWalkFrames) return;
+    for (const src of authoredWalkFrames) {
+      const image = new Image();
+      image.src = src;
+    }
+  }, [authoredWalkFrames, reducedMotion]);
+
+  // Dedicated walk art bypasses the runtime rig so its authored poses stay intact.
+  const walkSourceRawUrl =
+    authoredWalkFrames
+      ? authoredWalkFrames[0]
+      : sheetUrl
+      ? character.image
+      : isMoving && isWormCrawling
+      ? character.image
+      : getCharacterSpriteForIdle(character, effectivePoseIdle, true, drunkLevel, 0);
+  const [onDemandCutout, setOnDemandCutout] = useState<Record<string, string>>({});
+
+  const rawSpriteUrl =
+    isMoving && isWormCrawling
+      ? character.image
+      : reduceWalkMotion && hasDedicatedWalk
+      ? getCharacterSpriteForIdle(character, effectivePoseIdle, false, drunkLevel, 0)
+      : getCharacterSpriteForIdle(
+          character,
+          effectivePoseIdle,
+          isMoving,
+          drunkLevel,
+          authoredWalkFrames ? walkFrameIdx % authoredWalkFrames.length : 0
+        );
+  const resolvedCutout =
+    hasDedicatedWalk && !reduceWalkMotion
+      ? rawSpriteUrl
+      : cutoutSprites[rawSpriteUrl] ??
+        onDemandCutout[rawSpriteUrl] ??
+        getCachedTransparentSpriteUrl(rawSpriteUrl);
+  const resolvedWalkCutout =
+    authoredWalkFrames
+      ? authoredWalkFrames[0]
+      : cutoutSprites[walkSourceRawUrl] ??
+        onDemandCutout[walkSourceRawUrl] ??
+        getCachedTransparentSpriteUrl(walkSourceRawUrl);
+
+  useEffect(() => {
+    if (hasDedicatedWalk) return;
+    const targets = rawSpriteUrl === walkSourceRawUrl ? [rawSpriteUrl] : [rawSpriteUrl, walkSourceRawUrl];
     let active = true;
-    getTransparentSpriteUrl(rawSpriteUrl).then((cutoutUrl) => {
-      if (!active || !cutoutUrl) return;
-      setOnDemandCutout((prev) =>
-        prev[rawSpriteUrl] === cutoutUrl ? prev : { ...prev, [rawSpriteUrl]: cutoutUrl }
-      );
-    });
+    for (const url of targets) {
+      const existing =
+        cutoutSprites[url] ?? onDemandCutout[url] ?? getCachedTransparentSpriteUrl(url);
+      if (existing) continue;
+      getTransparentSpriteUrl(url).then((cutoutUrl) => {
+        if (!active || !cutoutUrl) return;
+        setOnDemandCutout((prev) => (prev[url] === cutoutUrl ? prev : { ...prev, [url]: cutoutUrl }));
+      });
+    }
     return () => {
       active = false;
     };
-  }, [rawSpriteUrl, resolvedCutout]);
+  }, [rawSpriteUrl, walkSourceRawUrl, cutoutSprites, onDemandCutout, hasDedicatedWalk]);
 
   const spriteSrc =
     resolvedCutout ??
@@ -484,25 +1020,126 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
     getCachedTransparentSpriteUrl(character.image) ??
     rawSpriteUrl;
 
-  const isSpeaking = user.isMicOn && user.audioLevel > 0.08;
-  const isDrunkWalking = Boolean(isMoving && drunkLevel >= 3);
-  const hasLegWalkRig = Boolean(isMoving && character.legRig && !isDrunkWalking);
+  const walkSourceCutout = resolvedWalkCutout ?? spriteSrc;
+
+  // Generate frames only for characters without an authored sheet or frame set.
+  const [bakedWalkFrames, setBakedWalkFrames] = useState<string[] | null>(() =>
+    authoredWalkFrames || character.walkSpriteSheet || useOwlWalk ? null : getCachedWalkCycleFrames(walkSourceCutout, walkStyle, character)
+  );
+
+  useEffect(() => {
+    if (useOwlWalk || authoredWalkFrames || character.walkSpriteSheet) return;
+    const cached = getCachedWalkCycleFrames(walkSourceCutout, walkStyle, character);
+    if (cached) {
+      setBakedWalkFrames(cached);
+      return;
+    }
+    let active = true;
+    getOrGenerateWalkCycleFrames(walkSourceCutout, walkStyle, character).then((frames) => {
+      if (!active) return;
+      setBakedWalkFrames(frames);
+    });
+    return () => {
+      active = false;
+    };
+  }, [walkSourceCutout, walkStyle, character, useOwlWalk, authoredWalkFrames]);
+
+  const activeWalkFrames =
+    useOwlWalk
+      ? OWL_BLACK_CAT_WALK_FRAMES
+      : authoredWalkFrames
+      ? authoredWalkFrames
+      : character.walkSpriteSheet
+      ? null
+      : bakedWalkFrames && bakedWalkFrames.length > 1
+      ? bakedWalkFrames
+      : null;
+
+  const characterDisplayScale = getCharacterDisplayScale(character);
+  const walkRenderScale = character.kind === 'humanoid' ? 1 : character.walkDisplayScale ?? 1.14;
+  const renderedSpriteSources = reactionPoseSrc
+    ? [reactionPoseSrc]
+    : isMoving && activeWalkFrames && !reduceWalkMotion
+    ? activeWalkFrames
+    : [spriteSrc];
+  const nameplateSpriteKey = renderedSpriteSources.join('|');
+  const [spriteVisibleTopPx, setSpriteVisibleTopPx] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const measure = reactionPoseSrc
+      ? getSpriteVisualTopPx(reactionPoseSrc)
+      : walkSheet
+      ? getSpriteVisualTopPx(walkSheet, character.walkFrameCount ?? 8)
+      : getHighestSpriteVisualTopPx(renderedSpriteSources);
+    measure.then((top) => { if (active) setSpriteVisibleTopPx(top); });
+    return () => { active = false; };
+  }, [nameplateSpriteKey, reactionPoseSrc, walkSheet, character.walkFrameCount]);
+  const nameplateScale = characterDisplayScale * (
+    !reactionPoseSrc && isMoving && activeWalkFrames && !reduceWalkMotion ? walkRenderScale : 1
+  );
+  const spriteTopFromAnchor = 112 - (112 - spriteVisibleTopPx) * nameplateScale;
+  const nameplateClearance = character.kind === 'humanoid' ? 18 : character.kind === 'chibi' ? 8 : 10;
+  const nameplateLiftPx = Math.max(-34, Math.min(24, nameplateClearance - spriteTopFromAnchor));
+
+  useEffect(() => {
+    if (!isMoving || !activeWalkFrames || reduceWalkMotion || walkSheet) {
+      setWalkFrameIdx(0);
+      return;
+    }
+    const intervalMs = useOwlWalk
+      ? OWL_BLACK_CAT_WALK_FRAME_MS
+      : character.walkFrameIntervalMs ?? getWalkFrameIntervalMs(walkStyle, character.id);
+    const id = window.setInterval(() => {
+      setWalkFrameIdx((prev) => (prev + 1) % activeWalkFrames.length);
+    }, intervalMs);
+    return () => window.clearInterval(id);
+  }, [isMoving, activeWalkFrames, walkStyle, character.id, character.walkFrameIntervalMs, useOwlWalk, reduceWalkMotion, walkSheet]);
+
+  const isCoupleMale = Boolean(
+    activeCoupleEvent && activeCoupleEvent.maleUserId === user.id && !isMoving
+  );
+  const isCoupleFemale = Boolean(
+    activeCoupleEvent && activeCoupleEvent.femaleUserId === user.id && !isMoving
+  );
+  const isInCoupleInteraction = isCoupleMale || isCoupleFemale;
+  const activeCoupleMeta =
+    isInCoupleInteraction && activeCoupleEvent
+      ? getCoupleInteractionMeta(activeCoupleEvent.interactionId)
+      : null;
+
   const motionClass = isMoving
-    ? isDrunkWalking
-      ? 'animate-chibi-drunk-walk'
-      : character.walkMotionClass
-      ? character.walkMotionClass
-      : hasLegWalkRig
-      ? 'animate-chibi-walk-body'
+    ? activeWalkFrames || reduceWalkMotion || walkSheet
+      ? ''
       : 'animate-chibi-walk'
+    : activeCoupleMeta
+    ? isCoupleMale
+      ? activeCoupleMeta.maleMotionClass
+      : activeCoupleMeta.femaleMotionClass
+    : effectivePoseIdle === 'angry'
+    ? angryProfile.cssClass
+    : isV1BellySleep
+    ? 'animate-v1-belly-sleep'
+    : isV1StandHips
+    ? 'animate-v1-stand-hips'
     : activeReactionOption
     ? activeReactionOption.animationClass
     : idleMeta.cssClass;
-  const flipSprite = shouldFlipSprite(facing, character.defaultFacing);
-  const alternateStepMirror = Boolean(
-    isMoving && !isDrunkWalking && character.walkAlternateMirror && walkFrameIdx % 2 === 1
-  );
-  const effectiveFlipSprite = flipSprite !== alternateStepMirror;
+
+  const initialPos = spatialStore.getActorPosition(user.id) ?? { x: user.x, y: user.y };
+  const effectiveFacing: 'left' | 'right' =
+    isInCoupleInteraction && couplePartnerX != null
+      ? couplePartnerX >= initialPos.x
+        ? 'right'
+        : 'left'
+      : facing;
+  const flipSprite = shouldFlipSprite(effectiveFacing, character.defaultFacing);
+  const effectiveFlipSprite = flipSprite;
+  const castStyle: React.CSSProperties = {
+    filter: 'brightness(0) blur(1.8px)',
+    opacity: character.shadowConfig.castOpacity,
+    transformOrigin: 'center bottom',
+    transform: `translate3d(${character.shadowConfig.castShiftX}px, 2px, 0) skewX(${character.shadowConfig.castSkewDeg}deg) scaleY(${character.shadowConfig.castScaleY}) scaleX(${effectiveFlipSprite ? -1 : 1}) scale(${characterDisplayScale})`,
+  };
 
   // Show comic anime emote for active reaction, drunk/drinking state, OR explicitly selected manual idle pose
   const isDrinkingOrDrunkPose =
@@ -510,13 +1147,11 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
     effectivePoseIdle === 'tipsySway' ||
     effectivePoseIdle === 'drunkStagger';
   const showIdleEmote =
-    isDrunkWalking ||
-    (!isMoving && (Boolean(activeReactionOption) || !user.isAutoIdle || isDrinkingOrDrunkPose));
+    !isInCoupleInteraction &&
+    (isDrunkWalking ||
+      (!isMoving && (Boolean(activeReactionOption) || !user.isAutoIdle || isDrinkingOrDrunkPose)));
 
   const emoteToDisplay: IdleAnimationKind = isDrunkWalking ? 'drunkStagger' : effectivePoseIdle;
-
-  const legRig = character.legRig;
-  const initialPos = spatialStore.getActorPosition(user.id) ?? { x: user.x, y: user.y };
 
   return (
     <div
@@ -530,20 +1165,28 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
         isMoving
           ? isDrunkWalking
             ? 'drunk-walk'
+            : isWormCrawling
+            ? 'worm-crawl'
             : 'walk'
+          : activeCoupleMeta
+          ? `couple:${activeCoupleMeta.id}`
           : activeReactionOption
           ? `reaction:${activeReactionOption.id}`
           : idleKind
       }
       data-character-id={character.id}
+      data-character-kind={character.kind}
       data-drunk-level={drunkLevel}
       data-drunk-walk={isDrunkWalking ? 'true' : 'false'}
-      data-facing={facing}
+      data-facing={effectiveFacing}
       data-sprite-flipped={effectiveFlipSprite ? 'true' : 'false'}
       data-walk-step={isMoving ? walkFrameIdx : 0}
       data-targeted={isTargeted ? 'true' : 'false'}
       data-teleporting={isTeleporting ? 'true' : 'false'}
       data-leg-walk={hasLegWalkRig ? 'true' : 'false'}
+      data-quadruped-walk={hasQuadrupedRig ? 'true' : 'false'}
+      data-v1-worm-crawl={isWormCrawling ? 'true' : 'false'}
+      data-couple-interaction={activeCoupleMeta ? activeCoupleMeta.id : ''}
       className="absolute top-0 left-0 pointer-events-none will-change-transform"
       style={{
         transform: `translate3d(${initialPos.x}px, ${initialPos.y}px, 0) translate(-50%, -100%)`,
@@ -689,46 +1332,52 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
         className="relative flex flex-col items-center origin-bottom"
         style={{ transform: billboardTransform }}
       >
-        {/* 10-Second ANVA Black-Border Chat Bubble with 4 Animated Black L-Corners */}
+        {/* 10-Second ANVA Chat Bubble (Crisp standard black frame, no border animation) */}
         {activeChatBubble && (
           <div
             key={activeChatBubble.id}
             data-testid={`chat-bubble-${isSelf ? 'self' : user.id}`}
-            className="animate-chat-bubble-in pointer-events-none absolute bottom-full mb-3 left-1/2 z-40 min-w-[96px] max-w-[230px] bg-white/95 border border-[#111827]/28 px-3 py-2 shadow-md"
+            className="animate-chat-bubble-in pointer-events-none absolute bottom-full mb-3 left-1/2 z-40 min-w-[96px] max-w-[230px] bg-white/95 border border-[#111827] px-3 py-2 shadow-md"
           >
-            {/* 4 Animated Black L-Corners mirroring ANVA Info Center style */}
-            <span
-              aria-hidden="true"
-              className="animate-plaza-corner absolute -top-[1px] -left-[1px] h-2.5 w-2.5 border-t-2 border-l-2 border-[#111827]"
-              style={{ '--corner-dx': '-2px', '--corner-dy': '-2px' } as React.CSSProperties}
-            />
-            <span
-              aria-hidden="true"
-              className="animate-plaza-corner absolute -top-[1px] -right-[1px] h-2.5 w-2.5 border-t-2 border-r-2 border-[#111827]"
-              style={{ '--corner-dx': '2px', '--corner-dy': '-2px' } as React.CSSProperties}
-            />
-            <span
-              aria-hidden="true"
-              className="animate-plaza-corner absolute -bottom-[1px] -left-[1px] h-2.5 w-2.5 border-b-2 border-l-2 border-[#111827]"
-              style={{ '--corner-dx': '-2px', '--corner-dy': '2px' } as React.CSSProperties}
-            />
-            <span
-              aria-hidden="true"
-              className="animate-plaza-corner absolute -bottom-[1px] -right-[1px] h-2.5 w-2.5 border-b-2 border-r-2 border-[#111827]"
-              style={{ '--corner-dx': '2px', '--corner-dy': '2px' } as React.CSSProperties}
-            />
-            <p className="text-[11.5px] font-medium text-[#111827] leading-snug break-words text-center">
+            <p className="text-[11.5px] leading-snug break-words text-center font-medium text-[#111827]">
               {activeChatBubble.text}
             </p>
             <span
               aria-hidden="true"
-              className="absolute left-1/2 -bottom-1.5 -translate-x-1/2 h-2.5 w-2.5 rotate-45 bg-white border-r border-b border-[#111827]/30"
+              className="absolute left-1/2 -bottom-1.5 -translate-x-1/2 h-2.5 w-2.5 rotate-45 bg-white border-r border-b border-[#111827]"
             />
           </div>
         )}
-        {/* Text-Only Floating Reaction Bursts (No Black Box, Crisp Readable Halo) */}
+        {/* Floating Reaction Bursts (Bespoke Character Emoji Stickers or Crisp Halo Text) */}
         {userReactions.map((rx) => {
           const rxMeta = getReactionOptionById(rx.reactionId);
+          if (rxMeta.emojiImage) {
+            return (
+              <div
+                key={rx.id}
+                data-testid={`reaction-burst-${rx.reactionId}`}
+                className={'animate-miku-sticker-float absolute left-1/2 z-40 flex flex-col items-center pointer-events-none ' + (character.kind === 'humanoid' ? '-top-20' : '-top-14')}
+              >
+                <img
+                  src={rxMeta.emojiImage}
+                  alt={rx.label}
+                  referrerPolicy="no-referrer"
+                  className={'animate-miku-sticker-pop object-contain drop-shadow-[0_4px_10px_rgba(15,23,42,0.28)] ' + (character.kind === 'humanoid' ? 'h-24 w-24' : 'h-16 w-16')}
+                  draggable={false}
+                />
+                <span
+                  className={'-mt-0.5 whitespace-nowrap font-display font-extrabold tracking-tight ' + (character.kind === 'humanoid' ? 'text-sm' : 'text-[11.5px]')}
+                  style={{
+                    color: rxMeta.color,
+                    textShadow:
+                      '0 1px 0 #FFFFFF, 0 -1px 0 #FFFFFF, 1px 0 0 #FFFFFF, -1px 0 0 #FFFFFF, 0 2px 5px rgba(255,255,255,0.95)',
+                  }}
+                >
+                  {rx.label}
+                </span>
+              </div>
+            );
+          }
           return (
             <div
               key={rx.id}
@@ -771,25 +1420,106 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
           </div>
         )}
 
-        {/* Plain Black Nameplate (No Background Box, No Border) */}
-        <div className="mb-0.5 flex items-center gap-1 text-xs font-display font-bold text-[#111827] whitespace-nowrap leading-none">
-          <span>{user.name}</span>
-          {user.isMicOn && <Mic className="h-3 w-3 text-[#2563EB] shrink-0" />}
-        </div>
+        {/* Live Pro Drawing Indicator Badge — Clickable by anyone in the room to spectate */}
+        {user.isProDrawing && (
+          <div
+            data-board-interactive="true"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="pointer-events-auto mb-1 z-30"
+          >
+            <button
+              type="button"
+              data-testid={`chibi-pro-drawing-badge-${user.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSpectateProUser?.(user.id);
+              }}
+              title={
+                isSelf
+                  ? 'Bạn đang ở chế độ Vẽ Chuyên Nghiệp'
+                  : `Bấm để xem ${user.name} đang vẽ Chuyên nghiệp`
+              }
+              className="h-5 px-2 bg-white/95 hover:bg-[#EFF6FF] border border-[#2563EB]/70 shadow-sm flex items-center gap-1 text-[10px] font-semibold text-[#1D4ED8] whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-[#2563EB] animate-pulse shrink-0" />
+              <Paintbrush className="h-2.5 w-2.5 shrink-0" />
+              <span>Đang vẽ Pro</span>
+            </button>
+          </div>
+        )}
+
+        {/* Overhead Nameplate (Admin badge + NÔTRI gradient name only; lifted dynamically above tall/scaled characters) */}
+        {(() => {
+          const actorIsNotri = Boolean(
+            user.isNotri || user.isNotriPro || hasNotriAccess(user.name)
+          );
+          const nStyle = actorIsNotri ? user.notriStyle ?? DEFAULT_NOTRI_STYLE : null;
+          return (
+            <div
+              className={'relative z-20 flex items-center gap-1 font-display font-bold text-[#111827] whitespace-nowrap leading-none ' + (character.kind === 'humanoid' ? 'text-sm' : 'text-xs')}
+              style={{ marginBottom: `${nameplateLiftPx}px` }}
+            >
+              <span
+                className={
+                  user.isAdmin
+                    ? 'admin-name-gradient'
+                    : actorIsNotri
+                    ? 'anva-gradient-text-flow'
+                    : undefined
+                }
+                style={
+                  !user.isAdmin && actorIsNotri && nStyle
+                    ? {
+                        ...buildGradientTextInlineStyle(nStyle.nameGradientFrom, nStyle.nameGradientTo),
+                        fontFamily: getNotriNameFontFamily(nStyle.nameFontFamily),
+                      }
+                    : undefined
+                }
+              >
+                {user.name}
+              </span>
+              {user.isAdmin && <AdminBadge size="xs" />}
+              {user.isMicOn && <Mic className="h-3 w-3 text-[#2563EB] shrink-0" />}
+            </div>
+          );
+        })()}
 
         {/* Character Sprite + Optional Reaction/Manual-Idle Emote */}
         <div
-          data-board-interactive={canTeacherTarget ? 'true' : undefined}
+          data-board-interactive={user.isProDrawing || canTeacherTarget ? 'true' : undefined}
+          onContextMenu={!isSelf && onOpenPlayerMenu ? (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onOpenPlayerMenu(user.id, e.clientX, e.clientY);
+          } : undefined}
+          onPointerDown={
+            user.isProDrawing
+              ? (e) => {
+                  e.stopPropagation();
+                }
+              : undefined
+          }
           onClick={
-            canTeacherTarget
+            user.isProDrawing
+              ? (e) => {
+                  e.stopPropagation();
+                  onSpectateProUser?.(user.id);
+                }
+              : canTeacherTarget
               ? (e) => {
                   e.stopPropagation();
                   onSelectActor?.(user.id);
                 }
               : undefined
           }
-          title={canTeacherTarget ? `Chọn ${user.name} để Target` : undefined}
-          className={`relative ${canTeacherTarget ? 'pointer-events-auto cursor-pointer' : ''} ${
+          title={
+            user.isProDrawing
+              ? `Bấm để xem ${user.name} vẽ Chuyên nghiệp`
+              : canTeacherTarget
+              ? `Chọn ${user.name} để Target`
+              : undefined
+          }
+          className={`relative ${user.isProDrawing || canTeacherTarget || (!isSelf && onOpenPlayerMenu) ? 'pointer-events-auto cursor-pointer' : ''} ${
             isTeleporting ? 'animate-teleport-arrive' : ''
           }`}
         >
@@ -799,6 +1529,42 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
               accentColor={character.accentColor}
               secondaryColor={character.secondaryColor}
             />
+          )}
+
+          {/* Owl Black Cat Infinite Flowing Cry Puddle — grows continuously up to +100px max extra water */}
+          {isOwlCryingFlood && (
+            <div
+              data-testid="owl-cry-puddle"
+              data-extra-water-px={Math.round(cryWaterExtraPx)}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 bottom-1 -translate-x-1/2 z-[1] flex items-center justify-center transition-all duration-150 ease-linear"
+              style={{
+                width: `${88 + cryWaterExtraPx}px`,
+                height: `${24 + Math.round(cryWaterExtraPx * 0.28)}px`,
+              }}
+            >
+              {/* Expanding translucent blue water pool */}
+              <div
+                className="absolute inset-0 rounded-full border border-sky-400/75"
+                style={{
+                  background:
+                    'radial-gradient(ellipse at 50% 45%, rgba(125, 211, 252, 0.85) 0%, rgba(56, 189, 248, 0.68) 62%, rgba(14, 165, 233, 0.25) 100%)',
+                  boxShadow: '0 2px 10px rgba(56, 189, 248, 0.42)',
+                }}
+              />
+              {/* Endless animated ripples flowing outward */}
+              <div className="animate-water-ripple absolute inset-1 rounded-full border-2 border-white/75" />
+              <div
+                className="animate-water-ripple absolute inset-2 rounded-full border border-sky-200/90"
+                style={{ animationDelay: '0.65s' }}
+              />
+              {/* Splashing tear droplets */}
+              <span className="animate-water-splash absolute -top-1 left-1/4 h-2 w-2 rounded-full bg-sky-300 border border-sky-500/60" />
+              <span
+                className="animate-water-splash absolute -top-1 right-1/4 h-2 w-2 rounded-full bg-sky-300 border border-sky-500/60"
+                style={{ animationDelay: '0.35s' }}
+              />
+            </div>
           )}
 
           {/* Shape-Matched Silhouette Cast Shadow + Tight Ground Contact Shadow hugging the character's feet/belly */}
@@ -818,98 +1584,81 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
               className="absolute left-1/2 rounded-full"
               style={{
                 bottom: -2,
-                width: character.shadowConfig.contactWidth,
-                height: character.shadowConfig.contactHeight,
+                width: character.shadowConfig.contactWidth * characterDisplayScale,
+                height: character.shadowConfig.contactHeight * characterDisplayScale,
                 transform: 'translateX(-50%)',
                 background:
                   'radial-gradient(ellipse at 50% 50%, rgba(15, 23, 42, 0.24) 0%, rgba(15, 23, 42, 0.11) 52%, rgba(15, 23, 42, 0) 78%)',
               }}
             />
-            {/* Projected silhouette shadow matching this character's exact contour */}
-            <img
-              src={spriteSrc}
-              alt=""
-              aria-hidden="true"
-              draggable={false}
-              className="w-28 h-28 object-contain select-none"
-              style={{
-                filter: 'brightness(0) blur(1.8px)',
-                opacity: character.shadowConfig.castOpacity,
-                transformOrigin: 'center bottom',
-                transform: `translate3d(${character.shadowConfig.castShiftX}px, 2px, 0) skewX(${character.shadowConfig.castSkewDeg}deg) scaleY(${character.shadowConfig.castScaleY}) scaleX(${effectiveFlipSprite ? -1 : 1})`,
-              }}
-            />
+            {(!walkSheet || reactionPoseSrc) && (
+              <img
+                src={reactionPoseSrc ?? spriteSrc}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                className="w-28 h-28 object-contain select-none"
+                style={castStyle}
+              />
+            )}
           </div>
 
           <div
-            className={`relative z-[2] w-28 h-28 flex items-end justify-center will-change-transform ${motionClass}`}
-            style={{ backfaceVisibility: 'hidden' }}
+            className={`relative z-[2] w-28 h-28 flex items-end justify-center ${hasDedicatedWalk ? '' : 'will-change-transform'} ${motionClass}`}
+            style={{ backfaceVisibility: hasDedicatedWalk ? undefined : 'hidden' }}
           >
-            {hasLegWalkRig && legRig ? (
-              <div
-                className="relative w-full h-full"
-                style={{
-                  transform: flipSprite ? 'scaleX(-1)' : 'scaleX(1)',
-                }}
-              >
-                {/* Left leg animated stride */}
-                <img
-                  src={spriteSrc}
-                  alt=""
-                  aria-hidden="true"
-                  referrerPolicy="no-referrer"
-                  draggable={false}
-                  decoding="async"
-                  className="animate-chibi-leg-left absolute inset-0 w-full h-full object-contain will-change-transform"
-                  style={{
-                    clipPath: `polygon(${legRig.leftX}% ${legRig.hipY - 1}%, ${legRig.splitX}% ${legRig.hipY - 1}%, ${legRig.splitX}% 100%, ${legRig.leftX}% 100%)`,
-                    transformOrigin: `${(legRig.leftX + legRig.splitX) / 2}% ${legRig.hipY}%`,
-                    backfaceVisibility: 'hidden',
-                  }}
+            <div className="relative w-full h-full flex items-end justify-center">
+              {walkSheet && !reactionPoseSrc ? (
+                <WalkSprite
+                  src={walkSheet}
+                  frameCount={character.walkFrameCount}
+                  size="100%"
+                  duration={walkDuration}
+                  flipX={effectiveFlipSprite}
+                  aria-label={`Nhân vật ${user.name}`}
+                  data-testid="chibi-walk-sprite-img"
+                  data-walk-frame-count={character.walkFrameCount ?? 8}
+                  data-walk-style={walkStyle}
+                  style={{ scale: characterDisplayScale, transformOrigin: 'center bottom' }}
                 />
-                {/* Right leg animated opposite-phase stride */}
-                <img
-                  src={spriteSrc}
-                  alt=""
-                  aria-hidden="true"
-                  referrerPolicy="no-referrer"
-                  draggable={false}
-                  decoding="async"
-                  className="animate-chibi-leg-right absolute inset-0 w-full h-full object-contain will-change-transform"
-                  style={{
-                    clipPath: `polygon(${legRig.splitX}% ${legRig.hipY - 1}%, ${legRig.rightX}% ${legRig.hipY - 1}%, ${legRig.rightX}% 100%, ${legRig.splitX}% 100%)`,
-                    transformOrigin: `${(legRig.splitX + legRig.rightX) / 2}% ${legRig.hipY}%`,
-                    backfaceVisibility: 'hidden',
-                  }}
-                />
-                {/* Upper torso, coat, head, hair & tail swaying naturally above the stepping legs */}
-                <img
-                  src={spriteSrc}
-                  alt={`Nhân vật ${user.name}`}
-                  referrerPolicy="no-referrer"
-                  draggable={false}
-                  decoding="async"
-                  className="animate-chibi-torso-walk absolute inset-0 w-full h-full object-contain will-change-transform"
-                  style={{
-                    clipPath: `polygon(0% 0%, 100% 0%, 100% 100%, ${legRig.rightX}% 100%, ${legRig.rightX - 1}% ${legRig.hipY}%, ${legRig.leftX + 1}% ${legRig.hipY}%, ${legRig.leftX}% 100%, 0% 100%)`,
-                    backfaceVisibility: 'hidden',
-                  }}
-                />
-              </div>
-            ) : (
-              <img
-                src={spriteSrc}
+              ) : <img
+                src={
+                  reactionPoseSrc
+                    ? reactionPoseSrc
+                    : isMoving && activeWalkFrames && !reduceWalkMotion
+                    ? activeWalkFrames[walkFrameIdx % activeWalkFrames.length]
+                    : spriteSrc
+                }
                 alt={`Nhân vật ${user.name}`}
+                data-testid={isMoving ? 'chibi-walk-sprite-img' : 'chibi-idle-sprite-img'}
+                data-walk-frame-count={isMoving && activeWalkFrames && !reduceWalkMotion ? activeWalkFrames.length : 1}
+                data-walk-style={isMoving ? walkStyle : ''}
                 referrerPolicy="no-referrer"
                 draggable={false}
                 decoding="async"
                 className="w-full h-full object-contain"
                 style={{
-                  transform: effectiveFlipSprite ? 'scaleX(-1)' : 'scaleX(1)',
-                  backfaceVisibility: 'hidden',
+                  transformOrigin: 'center bottom',
+                  transform:
+                    !reactionPoseSrc && isMoving && activeWalkFrames && !reduceWalkMotion
+                      ? `scaleX(${effectiveFlipSprite ? -1 : 1}) scale(${(character.kind === 'humanoid' ? 1 : useOwlWalk || hasDedicatedWalk ? walkRenderScale : 1.14) * characterDisplayScale})`
+                      : effectiveFlipSprite
+                      ? `scaleX(-1) scale(${characterDisplayScale})`
+                      : `scaleX(1) scale(${characterDisplayScale})`,
+                  filter:
+                    !isMoving && effectivePoseIdle === 'angry'
+                      ? `drop-shadow(0 0 5px ${angryProfile.accentGlow})`
+                      : isV1BellySleep
+                      ? 'brightness(0.95) saturate(0.9)'
+                      : undefined,
+                    backfaceVisibility: hasDedicatedWalk ? undefined : 'hidden',
                 }}
-              />
-            )}
+              />}
+              {/* V1 Ultra Kill dual-gun firing muzzle flash & tracers when angry */}
+              {!isMoving && effectivePoseIdle === 'angry' && character.id === 'v1_ultra_kill' && (
+                <V1GunfireOverlay flipSprite={effectiveFlipSprite} />
+              )}
+            </div>
           </div>
         </div>
       </div>

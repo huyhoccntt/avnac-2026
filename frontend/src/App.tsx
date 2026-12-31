@@ -7,13 +7,24 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { io, Socket } from 'socket.io-client';
 import type { User } from 'firebase/auth';
 import {
+  AlertTriangle,
+  Camera,
   Check,
-  Copy,
+  Coffee,
+  Download,
+  LogIn,
   LogOut,
-  Redo2,
+  Menu,
+  Settings,
+  Settings2,
   Sparkles,
+  Store,
+  UserRoundCheck,
+  Redo2,
   Undo2,
+  Upload,
   Users,
+  X,
 } from 'lucide-react';
 import { AnvaLogo } from './components/AnvaLogo';
 import { BottomControlDock } from './components/BottomControlDock';
@@ -27,16 +38,66 @@ import { ChatPanel } from './components/ChatPanel';
 import { ChibiSelectorModal } from './components/ChibiSelectorModal';
 import { CircleIntroTransition } from './components/CircleIntroTransition';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { DiscordCaptchaModal } from './components/DiscordCaptchaModal';
+import { SocialPanel, type SocialSelection } from './components/SocialPanel';
+import { UserProfileModal } from './components/UserProfileModal';
+import { PRESENCE_META } from './components/DiscordProfileCard';
+import type { DecorationId } from './components/DecorationFrame';
 import { DriveDrawer } from './components/DriveDrawer';
 import { GeminiAssistantPanel } from './components/GeminiAssistantPanel';
-import { RoomPanel } from './components/RoomPanel';
+import { ImageReportModal } from './components/ImageReportModal';
+import { LeavePrivateRoomModal } from './components/LeavePrivateRoomModal';
+import { NotriCustomizationModal } from './components/NotriCustomizationModal';
+import {
+  applyAppSettingsToDom,
+  loadAppSettings,
+  SettingsModal,
+  type AppSettingsState,
+} from './components/SettingsModal';
+import { StudyChillWidget } from './components/StudyChillWidget';
+import { TrendHubModal } from './components/TrendHubModal';
+import { WorldMinimap } from './components/WorldMinimap';
+import { createSupabaseRealtimeSocket } from './services/realtimeSocket';
+import { isSupabaseConfigured } from './services/supabaseClient';
+import { NotriUpgradeModal } from './components/NotriUpgradeModal';
+import { NotriAdminModal } from './components/NotriAdminModal';
+import { NotificationBell } from './components/NotificationBell';
+import { createInbox } from './utils/notifications';
+import type { NoticeDelivery } from './types/notification';
+import { ProSpectateOverlay } from './components/ProSpectateOverlay';
+import { ProStudioWorkspace } from './components/ProStudioWorkspace';
+import { AdminBadge } from './components/RoleBadges';
+import {
+  clampBgmVolume,
+  EndfieldAudioToggle,
+  EndfieldMusicAddButton,
+  GetNotriButton,
+  OPENING_BGM_SRC,
+  readSavedBgmMuted,
+  readSavedBgmVolume,
+  saveBgmMuted,
+  saveBgmVolume,
+} from './components/HeaderAudioAndNotri';
+import { RoomMusicPlayer, RoomMusicPopover } from './components/RoomMusicPopover';
+import { PRESET_PUBLIC_ROOMS, RoomPanel, SwitchRoomOptions } from './components/RoomPanel';
+import { RoomPasswordModal, RoomPasswordPromptState } from './components/RoomPasswordModal';
 import { SplashLoaderScreen } from './components/SplashLoaderScreen';
 import { ToolRail } from './components/ToolRail';
-import { VpsAuthModal } from './components/VpsAuthModal';
+import { AccountAuthModal } from './components/AccountAuthModal';
 import { SelectedObjectRef, WhiteboardStage } from './components/WhiteboardStage';
-import { WorldMinimap } from './components/WorldMinimap';
+import {
+  ANVA_CONFIG,
+  DEFAULT_PUBLIC_ROOM_ID as SHARED_DEFAULT_PUBLIC_ROOM_ID,
+  isPublicRoom,
+  normalizeRoomCode,
+} from './config/anvaConfig';
 import { resolveBoardTextFont } from './data/boardFonts';
-import { CHIBI_ROSTER, getAllChibis, REACTION_OPTIONS } from './data/chibiRoster';
+import {
+  CHIBI_ROSTER,
+  getAllCharacterSpriteUrls,
+  getChibiById,
+  getReactionOptionById,
+} from './data/chibiRoster';
 import { useVoiceChat } from './hooks/useVoiceChat';
 import { useLanguage } from './i18n/LanguageContext';
 import {
@@ -47,15 +108,31 @@ import {
   subscribeFirebaseAuthUser,
 } from './services/googleAuth';
 import {
-  getVpsSocketUrl,
-  restoreSupabaseSession,
-  vpsLogout,
-  vpsSyncFirebaseSession,
-  vpsUpdateProfile,
-  type VpsUser,
-} from './services/vpsAuth';
-import { createSupabaseRealtimeSocket } from './services/realtimeSocket';
-import { isSupabaseConfigured } from './services/supabaseClient';
+  deletePrivateRoomDraft,
+  hasMeaningfulBoardContent,
+  loadPrivateRoomDraft,
+  savePrivateRoomDraft,
+  type PrivateRoomDraftRecord,
+} from './services/privateRoomDrafts';
+import {
+  getApiBaseUrl,
+  getAccountSessionToken,
+  getSocketUrl,
+  accountGetCurrentUser,
+  accountGetSocialProfile,
+  accountLogout,
+  accountSavePrivateRoom,
+  accountSyncFirebaseSession,
+  accountUpdateProfile,
+  type SavedPrivateRoomSummary,
+  type AccountUser,
+} from './services/accountAuth';
+import {
+  decodeImageDimensionsSafe,
+  resolveProtectedMediaToBitmap,
+  sealImageToVault,
+} from './utils/protectedImageCodec';
+import { getTransparentSpriteUrl } from './utils/spriteCutout';
 import {
   AuthorBoardSlice,
   BarrierZoneItem,
@@ -67,15 +144,27 @@ import {
   ChibiUser,
   ClientMoveActionPacket,
   ConnectorKind,
+  CursorVisibilityMode,
+  CustomShapePresetId,
+  DailyImageQuota,
   GeometricShapeKind,
   IdleAnimationKind,
+  ImageInteractionState,
   LayerAction,
+  MarkerBlendMode,
+  NotriStyleConfig,
   ObjectLayerBand,
   PositionCorrectionPacket,
+  ProLiveChatMessage,
+  ProLiveCursorPacket,
+  ProLiveToolStatus,
+  ProLiveViewer,
   ReactionBurst,
+  RoomMusicState,
   RoomSnapshot,
   ServerMoveActionPacket,
   ShapeItem,
+  StrokeGroupModerationState,
   StrokeItem,
   SummonRequestPayload,
   TextFontId,
@@ -89,14 +178,16 @@ import {
   WorldPositionsPacket,
 } from './types/board';
 import {
+  canEditElement,
+  canModerateBoardImage,
   canUserDeleteElement,
-  canUserManageImageLayer,
-  canUserMoveStroke,
   filterDeletableByAuthor,
 } from './utils/boardPermissions';
-import { serializeBoardDocument } from './utils/boardSerializer';
+import { parseBoardDocument, serializeBoardDocument } from './utils/boardSerializer';
 import {
+  checkRectRestrictedPlacement,
   clampRectToWorld,
+  computeInitialBoardImageSize,
   computeLayerZIndex,
   extractAuthorBoardSlice,
   mergeAuthorBoardSlice,
@@ -116,18 +207,68 @@ import {
   isFemmeSoulCharacter,
   pickDrunkWanderTarget,
 } from './utils/characterBehavior';
+import { getCustomShapePoints } from './utils/customShapes';
 import {
   cycleNextIdleVariant,
   pickWeightedAmbientIdle,
 } from './utils/chibiIdleMachine';
-import { computeFollowTarget, KeyInputState, stepChibiMotion } from './utils/chibiPhysics';
-import { buildPressureRibbon, DEFAULT_STYLUS_CONFIG, StylusConfig } from './utils/stylusEngine';
+import {
+  computeFollowTarget,
+  getCharacterWalkSpeed,
+  KeyInputState,
+  stepChibiMotion,
+} from './utils/chibiPhysics';
+import {
+  getStrokeGroupMembers,
+  isShortcutTargetEditable,
+  resolveNormalModeToolShortcut,
+  resolveStrokeGroupId,
+  shouldAutoDeleteEmptyText,
+  syncTextEmptyTimestamp,
+} from './utils/stage3ToolsLogic';
+import {
+  buildGradientTextInlineStyle,
+  DEFAULT_NOTRI_STYLE,
+  getNotriNameFontFamily,
+  hasNotriAccess,
+  normalizeNotriStyle,
+  REGULAR_DAILY_IMAGE_LIMIT,
+} from './utils/notriLogic';
+import {
+  buildPressureRibbon,
+  createStylusPressureChannel,
+  DEFAULT_STYLUS_CONFIG,
+  StylusConfig,
+} from './utils/stylusEngine';
 import { computeBoundaryGlitchIntensity, INFO_CENTER_OBSTACLES } from './utils/worldCollision';
 import { WorldSpatialStore } from './utils/worldSpatialStore';
 
-export const DEFAULT_PUBLIC_ROOM_ID = 'ANCAV-01';
+export const DEFAULT_PUBLIC_ROOM_ID = SHARED_DEFAULT_PUBLIC_ROOM_ID;
 const PROFILE_STORAGE_KEY = 'anva_self_profile_v1';
 const CLIENT_ID_STORAGE_KEY = 'anva_tab_client_id_v1';
+const NOTRI_STYLE_STORAGE_KEY = 'anva_notri_style_v1';
+const BARRIER_LOCKED_NOTICE = 'Tính năng kết giới hiện đang tạm khóa.';
+const DISCORD_INVITE_URL = 'https://discord.gg/k3FMzEPQCx';
+
+function loadSavedNotriStyle(): NotriStyleConfig {
+  try {
+    const raw = window.localStorage.getItem(NOTRI_STYLE_STORAGE_KEY);
+    if (raw) {
+      return normalizeNotriStyle(JSON.parse(raw) as Partial<NotriStyleConfig>);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { ...DEFAULT_NOTRI_STYLE };
+}
+
+function saveNotriStyleToStorage(style: NotriStyleConfig) {
+  try {
+    window.localStorage.setItem(NOTRI_STYLE_STORAGE_KEY, JSON.stringify(style));
+  } catch {
+    // ignore storage errors (e.g. quota exceeded)
+  }
+}
 
 interface SavedProfile {
   name: string;
@@ -152,7 +293,7 @@ function loadSavedProfile(): SavedProfile {
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SavedProfile>;
-      const validAvatar = getAllChibis().some((c) => c.id === parsed.avatarId)
+      const validAvatar = CHIBI_ROSTER.some((c) => c.id === parsed.avatarId)
         ? (parsed.avatarId as string)
         : CHIBI_ROSTER[0].id;
       const validName =
@@ -192,30 +333,327 @@ function shouldSkipIntro(): boolean {
   return params.get('skipIntro') === '1' || params.get('autostart') === '1';
 }
 
-type EntryPhase = 'loading' | 'opener' | 'character-select' | 'ready';
+type EntryPhase = 'splash' | 'opening' | 'character-select' | 'world-loading' | 'ready';
 
 export default function App() {
   const { t } = useLanguage();
-  // 3-Stage Entry Flow: White Fullscreen Logo Loader -> Klee Blue Circle Opener -> Character Select Layer over live map
+  // Full Entry Flow: Splash Boot + Click-to-Start -> Classic Circular Opener -> Character Selection -> Endfield World Loader -> Populated World
   const [entryPhase, setEntryPhase] = useState<EntryPhase>(() =>
-    shouldSkipIntro() ? 'ready' : 'loading'
+    shouldSkipIntro() ? 'ready' : 'splash'
   );
-  const handleLoaderComplete = useCallback(() => setEntryPhase('opener'), []);
-  const handleIntroComplete = useCallback(() => setEntryPhase('character-select'), []);
-  const handleEntryCharacterDone = useCallback(() => setEntryPhase('ready'), []);
+  const [isOpenerRevealing, setIsOpenerRevealing] = useState(false);
+  const [isMapReady, setIsMapReady] = useState<boolean>(() => shouldSkipIntro());
+  const [mapLoadProgress, setMapLoadProgress] = useState<number>(() => (shouldSkipIntro() ? 100 : 12));
+  const [mapLoadStatus, setMapLoadStatus] = useState<string>(
+    'Đang kết nối máy chủ Anva World...'
+  );
+  const [isWorldRevealing, setIsWorldRevealing] = useState(false);
+  const [isRoomSwitching, setIsRoomSwitching] = useState(false);
+  const isRoomSwitchingRef = useRef(false);
+  isRoomSwitchingRef.current = isRoomSwitching;
+  const [worldLoadSessionKey, setWorldLoadSessionKey] = useState(0);
+  const mapPreloadGenRef = useRef(0);
+
+  // Opening / Background Music & Volume Controller (persists mute + volume in localStorage)
+  const [isBgmMuted, setIsBgmMuted] = useState<boolean>(() => readSavedBgmMuted());
+  const isBgmMutedRef = useRef(isBgmMuted);
+  isBgmMutedRef.current = isBgmMuted;
+  const [bgmVolume, setBgmVolume] = useState<number>(() => readSavedBgmVolume());
+  const bgmVolumeRef = useRef(bgmVolume);
+  bgmVolumeRef.current = bgmVolume;
+  const [isBgmPlaying, setIsBgmPlaying] = useState(false);
+  const [roomMusicState, setRoomMusicState] = useState<RoomMusicState | null>(null);
+  const [isRoomMusicPlaying, setIsRoomMusicPlaying] = useState(false);
+  const [showMusicPopover, setShowMusicPopover] = useState(false);
+  const hasActiveRoomTrackRef = useRef(false);
+  hasActiveRoomTrackRef.current = Boolean(roomMusicState?.currentTrack);
+
+  const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
+  const bgmFadeRafRef = useRef<number | null>(null);
+
+  const stopBgmFade = useCallback(() => {
+    if (bgmFadeRafRef.current !== null) {
+      window.cancelAnimationFrame(bgmFadeRafRef.current);
+      bgmFadeRafRef.current = null;
+    }
+  }, []);
+
+  const ensureBgmAudio = useCallback((): HTMLAudioElement => {
+    if (bgmAudioRef.current) return bgmAudioRef.current;
+    const audio = new Audio(OPENING_BGM_SRC);
+    audio.loop = true;
+    audio.preload = 'auto';
+    audio.volume = 0;
+    audio.addEventListener('play', () => setIsBgmPlaying(true));
+    audio.addEventListener('pause', () => setIsBgmPlaying(false));
+    audio.addEventListener('ended', () => setIsBgmPlaying(false));
+    bgmAudioRef.current = audio;
+    return audio;
+  }, []);
+
+  const startOpeningBgm = useCallback(() => {
+    if (isBgmMutedRef.current || bgmVolumeRef.current <= 0 || hasActiveRoomTrackRef.current) {
+      return;
+    }
+    const audio = ensureBgmAudio();
+    audio.muted = false;
+    const targetVolume = clampBgmVolume(bgmVolumeRef.current);
+
+    const rampVolume = () => {
+      stopBgmFade();
+      const from = Math.min(targetVolume, audio.volume);
+      const startTs = performance.now();
+      const durationMs = 900;
+      const step = (now: number) => {
+        if (isBgmMutedRef.current || hasActiveRoomTrackRef.current || audio.paused) {
+          bgmFadeRafRef.current = null;
+          return;
+        }
+        const liveTarget = clampBgmVolume(bgmVolumeRef.current);
+        const ratio = Math.min(1, (now - startTs) / durationMs);
+        audio.volume = from + (liveTarget - from) * ratio;
+        if (ratio < 1) {
+          bgmFadeRafRef.current = window.requestAnimationFrame(step);
+        } else {
+          audio.volume = liveTarget;
+          bgmFadeRafRef.current = null;
+        }
+      };
+      bgmFadeRafRef.current = window.requestAnimationFrame(step);
+    };
+
+    if (!audio.paused) {
+      if (Math.abs(audio.volume - targetVolume) > 0.01) {
+        audio.volume = targetVolume;
+      }
+      setIsBgmPlaying(true);
+      return;
+    }
+
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          if (isBgmMutedRef.current || hasActiveRoomTrackRef.current) {
+            audio.pause();
+            return;
+          }
+          rampVolume();
+        })
+        .catch(() => {
+          // Browser autoplay policy blocked before first user gesture; will start cleanly on click
+          setIsBgmPlaying(false);
+        });
+    } else {
+      rampVolume();
+    }
+  }, [ensureBgmAudio, stopBgmFade]);
+
+  const handleToggleBgmMute = useCallback(() => {
+    const nextMuted = !isBgmMutedRef.current;
+    isBgmMutedRef.current = nextMuted;
+    setIsBgmMuted(nextMuted);
+    saveBgmMuted(nextMuted);
+
+    if (nextMuted) {
+      stopBgmFade();
+      const audio = bgmAudioRef.current;
+      if (audio) {
+        audio.muted = true;
+        audio.pause();
+      }
+      setIsBgmPlaying(false);
+    } else {
+      if (bgmVolumeRef.current <= 0) {
+        const restored = 0.42;
+        bgmVolumeRef.current = restored;
+        setBgmVolume(restored);
+        saveBgmVolume(restored);
+      }
+      if (!hasActiveRoomTrackRef.current) {
+        startOpeningBgm();
+      }
+    }
+  }, [startOpeningBgm, stopBgmFade]);
+
+  const handleChangeBgmVolume = useCallback(
+    (rawVolume: number) => {
+      const nextVol = clampBgmVolume(rawVolume);
+      bgmVolumeRef.current = nextVol;
+      setBgmVolume(nextVol);
+      saveBgmVolume(nextVol);
+
+      if (nextVol <= 0) {
+        if (!isBgmMutedRef.current) {
+          isBgmMutedRef.current = true;
+          setIsBgmMuted(true);
+          saveBgmMuted(true);
+        }
+        stopBgmFade();
+        const audio = bgmAudioRef.current;
+        if (audio) {
+          audio.volume = 0;
+          audio.muted = true;
+          audio.pause();
+        }
+        setIsBgmPlaying(false);
+        return;
+      }
+
+      if (isBgmMutedRef.current) {
+        isBgmMutedRef.current = false;
+        setIsBgmMuted(false);
+        saveBgmMuted(false);
+      }
+
+      const audio = bgmAudioRef.current;
+      if (audio && !hasActiveRoomTrackRef.current) {
+        stopBgmFade();
+        audio.muted = false;
+        audio.volume = nextVol;
+        if (audio.paused) {
+          startOpeningBgm();
+        }
+      } else if (!hasActiveRoomTrackRef.current) {
+        startOpeningBgm();
+      }
+    },
+    [startOpeningBgm, stopBgmFade]
+  );
+
+  // Switch cleanly between default Anva World BGM loop and NÔTRI Room Music tracks
+  useEffect(() => {
+    const hasRoomTrack = Boolean(roomMusicState?.currentTrack);
+    if (hasRoomTrack) {
+      stopBgmFade();
+      const audio = bgmAudioRef.current;
+      if (audio && !audio.paused) {
+        audio.pause();
+      }
+      setIsBgmPlaying(false);
+    } else if (!isBgmMuted && bgmVolume > 0) {
+      startOpeningBgm();
+    }
+  }, [bgmVolume, isBgmMuted, roomMusicState?.currentTrack?.id, startOpeningBgm, stopBgmFade]);
+
+  // Try starting opening music immediately on mount; if blocked by autoplay policy, unlock on first user interaction
+  useEffect(() => {
+    if (!isBgmMutedRef.current && bgmVolumeRef.current > 0 && !hasActiveRoomTrackRef.current) {
+      startOpeningBgm();
+    }
+
+    const handleFirstInteraction = (e: Event) => {
+      if (isBgmMutedRef.current || bgmVolumeRef.current <= 0 || hasActiveRoomTrackRef.current) return;
+      const targetEl = e.target instanceof Element ? e.target : null;
+      if (
+        targetEl?.closest(
+          '[data-testid="header-audio-toggle-btn"], [data-testid="splash-audio-toggle-btn"], [data-testid="music-popover-mute-btn"]'
+        )
+      ) {
+        return;
+      }
+      const audio = bgmAudioRef.current;
+      if (!audio || audio.paused) {
+        startOpeningBgm();
+      }
+    };
+
+    window.addEventListener('pointerdown', handleFirstInteraction, { passive: true });
+    window.addEventListener('keydown', handleFirstInteraction, { passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstInteraction);
+      window.removeEventListener('keydown', handleFirstInteraction);
+      stopBgmFade();
+      if (bgmAudioRef.current) {
+        bgmAudioRef.current.pause();
+        bgmAudioRef.current = null;
+      }
+    };
+  }, [startOpeningBgm, stopBgmFade]);
+
+  const handleSplashLoaded = useCallback(() => {
+    setIsOpenerRevealing(false);
+    setEntryPhase((prev) => (prev === 'splash' ? 'opening' : prev));
+  }, []);
+  const handleOpenerComplete = useCallback(() => {
+    setIsOpenerRevealing(false);
+    setEntryPhase((prev) => (prev === 'opening' ? 'character-select' : prev));
+  }, []);
+  const handleWorldLoadingComplete = useCallback(() => {
+    setIsWorldRevealing(false);
+    setIsRoomSwitching(false);
+    isRoomSwitchingRef.current = false;
+    entryPhaseRef.current = 'ready';
+    setEntryPhase('ready');
+  }, []);
 
   // Google Auth / Drive State (silent background check; user can Login anytime from header)
   const [user, setUser] = useState<User | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
 
-  // Self-Hosted VPS Account & Saved Boards State (token held strictly in memory inside vpsAuth.ts)
-  const [vpsUser, setVpsUser] = useState<VpsUser | null>(null);
-  const vpsUserRef = useRef<VpsUser | null>(null);
-  vpsUserRef.current = vpsUser;
+  const [accountUser, setAccountUser] = useState<AccountUser | null>(null);
+  const inbox = useMemo(() => createInbox(accountUser?.id ?? null), [accountUser?.id]);
+  const inboxRef = useRef(inbox);
+  inboxRef.current = inbox;
+  const [socialSelection, setSocialSelection] = useState<SocialSelection | null>(null);
+  const accountUserRef = useRef<AccountUser | null>(null);
+  accountUserRef.current = accountUser;
+  const isAdminSelf = Boolean(accountUser?.isAdmin);
+  const isAdminRef = useRef(isAdminSelf);
+  isAdminRef.current = isAdminSelf;
 
   // Room & Board Content State
   const [roomId, setRoomId] = useState<string>(() => getInitialRoomId());
-  const [lessonTitle, setLessonTitle] = useState('ANCAV World');
+  const isPrivateRoom = !isPublicRoom(roomId);
+  const isPrivateRoomRef = useRef(isPrivateRoom);
+  isPrivateRoomRef.current = isPrivateRoom;
+  const [isRoomPasswordProtected, setIsRoomPasswordProtected] = useState(false);
+  const [roomPasswordPrompt, setRoomPasswordPrompt] = useState<RoomPasswordPromptState | null>(null);
+  const [pendingPrivateCaptcha, setPendingPrivateCaptcha] = useState<{
+    roomId: string;
+    setPassword?: string;
+    password?: string;
+  } | null>(null);
+  const previousJoinedRoomRef = useRef<string>(DEFAULT_PUBLIC_ROOM_ID);
+  const pendingRoomJoinAuthRef = useRef<{
+    roomId: string;
+    password?: string;
+    setPassword?: string;
+    captchaToken?: string;
+  } | null>(null);
+  const [spamCooldownUntil, setSpamCooldownUntil] = useState(0);
+  const spamCooldownUntilRef = useRef(0);
+  spamCooldownUntilRef.current = spamCooldownUntil;
+  const [spamCooldownSeconds, setSpamCooldownSeconds] = useState(0);
+  const [privateRoomDirty, setPrivateRoomDirty] = useState(false);
+  const privateRoomDirtyRef = useRef(false);
+  privateRoomDirtyRef.current = privateRoomDirty;
+  const [availableLocalDraft, setAvailableLocalDraft] = useState<PrivateRoomDraftRecord | null>(null);
+  const [privateRoomNoticeDismissed, setPrivateRoomNoticeDismissed] = useState(false);
+  const privateSessionUploadRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    setPrivateRoomNoticeDismissed(false);
+  }, [roomId]);
+  const [pendingLeaveAction, setPendingLeaveAction] = useState<{
+    nextRoom: string;
+    options?: SwitchRoomOptions;
+  } | null>(null);
+  const [leaveSaving, setLeaveSaving] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
+  const [leaveOverwritePrompt, setLeaveOverwritePrompt] = useState<{
+    quota: number;
+    existingRooms: SavedPrivateRoomSummary[];
+  } | null>(null);
+  const pendingHydrateDocRef = useRef<{ roomId: string; doc: BoardDocument } | null>(null);
+  const [editGrantId, setEditGrantId] = useState<string | null>(null);
+  const editGrantIdRef = useRef<string | null>(null);
+  editGrantIdRef.current = editGrantId;
+  const [pendingModeration, setPendingModeration] = useState<{
+    mode: 'edit' | 'delete';
+    ref: NonNullable<SelectedObjectRef>;
+  } | null>(null);
+  const [lessonTitle, setLessonTitle] = useState('Anva World');
   const [activeDriveFileId, setActiveDriveFileId] = useState<string | null>(null);
   const [strokes, setStrokes] = useState<StrokeItem[]>([]);
   const [texts, setTexts] = useState<TextItem[]>([]);
@@ -235,6 +673,9 @@ export default function App() {
   const [tool, setTool] = useState<ToolMode>('walk');
   const [showSettingsBar, setShowSettingsBar] = useState(false);
   const [activeShapeKind, setActiveShapeKind] = useState<GeometricShapeKind>('rect');
+  const [activeCustomShapePreset, setActiveCustomShapePreset] =
+    useState<CustomShapePresetId>('freeform');
+  const [markerBlendMode, setMarkerBlendMode] = useState<MarkerBlendMode>('layered');
   const [activeConnectorKind, setActiveConnectorKind] = useState<ConnectorKind>('arrow');
   const [activeTextFont, setActiveTextFont] = useState<TextFontId>('harmony');
   const [textDefaults, setTextDefaults] = useState<TextToolDefaults>({
@@ -254,10 +695,29 @@ export default function App() {
   const [color, setColor] = useState('#111827');
   const [penOpacity, setPenOpacity] = useState(1);
   const [strokeWidth, setStrokeWidth] = useState(5);
+  const [eraserSize, setEraserSize] = useState<number>(ANVA_CONFIG.roomTools.eraserDefaultSize);
+  const [cursorVisibility, setCursorVisibility] = useState<CursorVisibilityMode>(
+    ANVA_CONFIG.roomTools.defaultCursorVisibility
+  );
+  const cursorVisibilityRef = useRef<CursorVisibilityMode>(cursorVisibility);
+  cursorVisibilityRef.current = cursorVisibility;
+  const editingTextIdRef = useRef<string | null>(null);
   const [stylusConfig, setStylusConfig] = useState<StylusConfig>(DEFAULT_STYLUS_CONFIG);
-  const [livePressure, setLivePressure] = useState(0);
-  const [, setLastPointerType] = useState('mouse');
+  const stylusPressureChannel = useMemo(() => createStylusPressureChannel(), []);
+  const showSettingsBarRef = useRef(showSettingsBar);
+  showSettingsBarRef.current = showSettingsBar;
+  const stylusModeEnabledRef = useRef(stylusConfig.stylusModeEnabled);
+  stylusModeEnabledRef.current = stylusConfig.stylusModeEnabled;
+  const lastStylusTelemetryTsRef = useRef(0);
   const [selectedObjectRef, setSelectedObjectRef] = useState<SelectedObjectRef>(null);
+  const [imageInteractions, setImageInteractions] = useState<
+    Record<string, ImageInteractionState>
+  >({});
+  const [strokeGroupModerations, setStrokeGroupModerations] = useState<
+    Record<string, StrokeGroupModerationState>
+  >({});
+  const [reportingImage, setReportingImage] = useState<BoardImageItem | null>(null);
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
 
   // Stable Tab Identity + Persistent Chibi Profile (never resets after idle reconnects!)
   const stableClientIdRef = useRef<string>(getOrCreateStableClientId());
@@ -265,6 +725,44 @@ export default function App() {
   const [selfProfile, setSelfProfile] = useState<SavedProfile>(() => loadSavedProfile());
   const selfProfileRef = useRef<SavedProfile>(selfProfile);
   selfProfileRef.current = selfProfile;
+  const [notriStyle, setNotriStyle] = useState<NotriStyleConfig>(() => loadSavedNotriStyle());
+  const notriStyleRef = useRef<NotriStyleConfig>(notriStyle);
+  notriStyleRef.current = notriStyle;
+  const [selfAvatarUpdatedAt, setSelfAvatarUpdatedAt] = useState<number | null>(
+    () => notriStyle.avatarUpdatedAt ?? null
+  );
+  const [dailyImageQuota, setDailyImageQuota] = useState<DailyImageQuota>({
+    used: 0,
+    limit: REGULAR_DAILY_IMAGE_LIMIT,
+    unlimited: false,
+  });
+  const dailyImageQuotaRef = useRef<DailyImageQuota>(dailyImageQuota);
+  dailyImageQuotaRef.current = dailyImageQuota;
+  const [showNotriUpgradeModal, setShowNotriUpgradeModal] = useState(false);
+  const [showNotriAdminModal, setShowNotriAdminModal] = useState(false);
+  const [notriUpgradeReason, setNotriUpgradeReason] = useState<string | null>(null);
+  const [showNotriCustomModal, setShowNotriCustomModal] = useState(false);
+  const [notriCustomTab, setNotriCustomTab] = useState<'style' | 'avatar'>('style');
+  const [showUserProfileModal, setShowUserProfileModal] = useState(false);
+  const [showMobileHeaderMenu, setShowMobileHeaderMenu] = useState(false);
+  const [selfDecorationId, setSelfDecorationId] = useState<DecorationId | null>(null);
+  const isNotriSelf = hasNotriAccess(selfProfile.name, {
+    isNotri: Boolean(accountUser?.isNotri),
+    isNotriPro: Boolean(accountUser?.isNotriPro),
+  });
+  const isNotriSelfRef = useRef(isNotriSelf);
+  isNotriSelfRef.current = isNotriSelf;
+  const paymentAccountId = accountUser?.id;
+  const handleNotriPayment = useCallback((validUntil: string, tier: 'notri' | 'notri_pro' = 'notri') => {
+    const current = accountUserRef.current;
+    if (!current || current.id !== paymentAccountId || (current.isNotriPro && tier !== 'notri_pro') ||
+        !Number.isFinite(Date.parse(validUntil)) ||
+        Date.parse(validUntil) <= Math.max(Date.now(), Date.parse(current.notriExpiresAt || '') || 0)) return;
+    setAccountUser(prev => prev && prev.id === paymentAccountId && (!prev.isNotriPro || tier === 'notri_pro')
+      ? { ...prev, isNotri: true, isNotriPro: tier === 'notri_pro', notriExpiresAt: validUntil } : prev);
+    const token = getAccountSessionToken();
+    if (token) socketRef.current?.emit('auth:sync', { token });
+  }, [paymentAccountId]);
 
   // Room Host Exclusivity (only first entrant in a room may select Chủ phòng)
   const [roomHostId, setRoomHostId] = useState<string | null>(null);
@@ -339,12 +837,77 @@ export default function App() {
 
   // Modals & Panels
   const [showAvatarModal, setShowAvatarModal] = useState(false);
-  const [showVpsAuthModal, setShowVpsAuthModal] = useState(false);
+  const [showAccountAuthModal, setShowAccountAuthModal] = useState(false);
   const [showDriveDrawer, setShowDriveDrawer] = useState(false);
   const [showRoomPanel, setShowRoomPanel] = useState(false);
-  const [showGeminiAi, setShowGeminiAi] = useState(false);
+  const [showRoomDropdown, setShowRoomDropdown] = useState(false);
+  const [headerRoomInput, setHeaderRoomInput] = useState('');
   const [showClearConfirm, setShowClearConfirm] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [showGeminiAi, setShowGeminiAi] = useState(false);
+  const [showTrendHub, setShowTrendHub] = useState(false);
+  const [showStudyChill, setShowStudyChill] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [appSettings, setAppSettings] = useState<AppSettingsState>(() => loadAppSettings());
+  const [isFollowTrainActive, setIsFollowTrainActive] = useState(false);
+
+  useEffect(() => {
+    applyAppSettingsToDom(appSettings);
+  }, [appSettings]);
+
+  // Đoàn Tàu Chibi (Follow Train): smoothly trail behind another online player
+  useEffect(() => {
+    if (!isFollowTrainActive) return;
+    const interval = window.setInterval(() => {
+      const others = usersRef.current.filter((u) => u.id !== selfIdRef.current);
+      if (others.length === 0) return;
+      const leader = others.find((u) => u.id === roomHostId) ?? others[0];
+      const dx = leader.x - selfPosRef.current.x;
+      const dy = leader.y - selfPosRef.current.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 82) {
+        const stopX = leader.x - (dx / dist) * 68;
+        const stopY = leader.y - (dy / dist) * 68;
+        walkTargetRef.current = { x: stopX, y: stopY };
+        setWalkTarget({ x: stopX, y: stopY, id: Date.now() });
+      }
+    }, 320);
+    return () => window.clearInterval(interval);
+  }, [isFollowTrainActive, roomHostId]);
+  const [isProStudioOpen, setIsProStudioOpen] = useState(false);
+  const [editingProArtwork, setEditingProArtwork] = useState<BoardImageItem | null>(null);
+  const [spectatingUserId, setSpectatingUserId] = useState<string | null>(null);
+  const [proPreviewsByUser, setProPreviewsByUser] = useState<
+    Record<string, { dataUrl: string; updatedAt: number; canvasWidth?: number; canvasHeight?: number }>
+  >({});
+  const [proCursorsByUser, setProCursorsByUser] = useState<Record<string, ProLiveCursorPacket>>({});
+  const [proToolStatusByUser, setProToolStatusByUser] = useState<Record<string, ProLiveToolStatus>>({});
+  const [proViewersByArtist, setProViewersByArtist] = useState<Record<string, ProLiveViewer[]>>({});
+  const [proLiveMessagesByArtist, setProLiveMessagesByArtist] = useState<
+    Record<string, ProLiveChatMessage[]>
+  >({});
+  const [serverNoticeModal, setServerNoticeModal] = useState<{
+    kind: 'afk' | 'room-full' | 'bot-blocked';
+    title: string;
+    message: string;
+    retryAfterSec?: number;
+  } | null>(null);
+  const [reconnectSeed, setReconnectSeed] = useState(0);
+  const isProStudioOpenRef = useRef(false);
+  isProStudioOpenRef.current = isProStudioOpen;
+  const spectatingUserIdRef = useRef<string | null>(null);
+  spectatingUserIdRef.current = spectatingUserId;
+  const roomDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showRoomDropdown) return;
+    const handleOutside = (e: PointerEvent) => {
+      if (roomDropdownRef.current && !roomDropdownRef.current.contains(e.target as Node)) {
+        setShowRoomDropdown(false);
+      }
+    };
+    window.addEventListener('pointerdown', handleOutside);
+    return () => window.removeEventListener('pointerdown', handleOutside);
+  }, [showRoomDropdown]);
 
   // Networking, 60fps Spatial Transform Store & Physics Refs (zero React re-renders on X:Y movement)
   const spatialStoreRef = useRef<WorldSpatialStore | null>(null);
@@ -487,58 +1050,27 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Restore existing Supabase Cloud session on mount
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const restored = await restoreSupabaseSession();
-        if (!active || !restored) return;
-        setVpsUser(restored);
-        const nextProfile: SavedProfile = {
-          ...selfProfileRef.current,
-          name: restored.displayName || selfProfileRef.current.name,
-          avatarId: restored.avatarId || selfProfileRef.current.avatarId,
-        };
-        selfProfileRef.current = nextProfile;
-        setSelfProfile(nextProfile);
-        saveProfileToStorage(nextProfile);
-        setUsers((prev) =>
-          prev.map((u) =>
-            u.id === selfIdRef.current
-              ? { ...u, name: nextProfile.name, avatarId: nextProfile.avatarId }
-              : u
-          )
-        );
-      } catch {
-        // Guest mode fallback when offline or unauthenticated
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Hybrid Firebase Auth -> VPS SQLite session restoration (zero tokens in localStorage)
   useEffect(() => {
     let active = true;
     const unsubscribe = subscribeFirebaseAuthUser((fbUser) => {
       if (!fbUser) {
-        if (vpsUserRef.current?.authProvider === 'firebase') {
-          setVpsUser(null);
+        if (accountUserRef.current?.authProvider === 'firebase') {
+          setAccountUser(null);
         }
         return;
       }
-      if (vpsUserRef.current?.firebaseUid === fbUser.uid) {
+      if (accountUserRef.current?.firebaseUid === fbUser.uid) {
         return;
       }
       void (async () => {
         try {
           const idToken = await fbUser.getIdToken();
           if (!active) return;
-          const synced = await vpsSyncFirebaseSession(idToken, selfProfileRef.current.avatarId);
+          const synced = await accountSyncFirebaseSession(idToken, selfProfileRef.current.avatarId);
           if (!active) return;
-          setVpsUser(synced);
+          accountUserRef.current = synced;
+          isAdminRef.current = Boolean(synced.isAdmin);
+          setAccountUser(synced);
           const nextProfile: SavedProfile = {
             ...selfProfileRef.current,
             name: synced.displayName || selfProfileRef.current.name,
@@ -550,16 +1082,25 @@ export default function App() {
           setUsers((prev) =>
             prev.map((u) =>
               u.id === selfIdRef.current
-                ? { ...u, name: nextProfile.name, avatarId: nextProfile.avatarId }
+                ? {
+                    ...u,
+                    name: nextProfile.name,
+                    avatarId: nextProfile.avatarId,
+                    isNotri: Boolean(synced.isNotri) || u.isNotri,
+                    isNotriPro: Boolean(synced.isNotriPro) || u.isNotriPro,
+                  }
                 : u
             )
           );
+          if (socketRef.current?.connected) {
+            socketRef.current.emit('auth:sync', { token: idToken });
+          }
           socketRef.current?.emit('avatar:update', {
             name: nextProfile.name,
             avatarId: nextProfile.avatarId,
           });
         } catch {
-          // Silent fallback if VPS backend is temporarily unreachable during initial boot
+          // Ignore transient sync error
         }
       })();
     });
@@ -600,9 +1141,207 @@ export default function App() {
     showToast('Phiên Google Drive đã hết hạn. Vui lòng đăng nhập lại.');
   }, [showToast]);
 
-  const handleVpsAuthSuccess = useCallback(
-    (loggedInUser: VpsUser) => {
-      setVpsUser(loggedInUser);
+  const hydrateRoomAssetsForReveal = useCallback(async (snapshot: RoomSnapshot) => {
+    const gen = ++mapPreloadGenRef.current;
+    const apiBase = getApiBaseUrl();
+    setMapLoadProgress(32);
+    setMapLoadStatus(
+      isRoomSwitchingRef.current
+        ? t('Đang đổi khu vực, vui lòng chờ một lát...', 'Switching area, please wait a moment...')
+        : t(
+            'Đang nạp vật thể, hình ảnh & nhân vật trong bản đồ...',
+            'Loading map objects, images & characters...'
+          )
+    );
+
+    const imageSources = Array.from(
+      new Set(
+        snapshot.images
+          .map((im) => im.src)
+          .filter((src): src is string => typeof src === 'string' && src.length > 0)
+      )
+    );
+
+    const selfChar = getChibiById(selfProfileRef.current.avatarId);
+    const peerBaseSprites = snapshot.users.map((u) => getChibiById(u.avatarId).image);
+    const selfCoreSprites = [
+      selfChar.image,
+      ...(selfChar.walkSpriteSheet ? [selfChar.walkSpriteSheet] : []),
+      ...(selfChar.walkSprites ?? []),
+    ];
+    const spriteUrls = Array.from(new Set([...selfCoreSprites, ...peerBaseSprites]));
+
+    const totalAssets = imageSources.length + spriteUrls.length;
+    let completed = 0;
+
+    const updateAssetProgress = () => {
+      if (mapPreloadGenRef.current !== gen) return;
+      completed += 1;
+      const ratio = totalAssets > 0 ? completed / totalAssets : 1;
+      const pct = Math.min(96, Math.round(35 + ratio * 61));
+      setMapLoadProgress(pct);
+    };
+
+    const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T | null> =>
+      new Promise((resolve) => {
+        const timer = window.setTimeout(() => resolve(null), ms);
+        promise.then(
+          (val) => {
+            window.clearTimeout(timer);
+            resolve(val);
+          },
+          () => {
+            window.clearTimeout(timer);
+            resolve(null);
+          }
+        );
+      });
+
+    const imageTasks = imageSources.map((src) =>
+      withTimeout(
+        resolveProtectedMediaToBitmap(src, apiBase).then((decoded) => {
+          decoded?.bitmap?.close?.();
+        }),
+        3000
+      ).finally(updateAssetProgress)
+    );
+
+    const spriteTasks = spriteUrls.map((src) =>
+      withTimeout(getTransparentSpriteUrl(src), 2200).finally(updateAssetProgress)
+    );
+
+    await Promise.all([...imageTasks, ...spriteTasks]);
+    if (mapPreloadGenRef.current !== gen) return;
+
+    // Warm up remaining idle/pose sprites for self non-blocking after core assets are ready
+    const extraSelfSprites = getAllCharacterSpriteUrls(selfChar).filter(
+      (src) => !spriteUrls.includes(src)
+    );
+    if (extraSelfSprites.length > 0) {
+      void Promise.all(extraSelfSprites.map((src) => getTransparentSpriteUrl(src).catch(() => src)));
+    }
+
+    // Wait two animation frames so mounted ProtectedImageCanvas elements paint their cached pixels
+    await new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => resolve());
+      });
+    });
+    if (mapPreloadGenRef.current !== gen) return;
+
+    setMapLoadProgress(100);
+    setMapLoadStatus(
+      isRoomSwitchingRef.current
+        ? t('Khu vực đã sẵn sàng!', 'Area ready!')
+        : t('Bản đồ đã sẵn sàng!', 'Map ready!')
+    );
+    setIsMapReady(true);
+  }, [t]);
+
+  const handleEntryCharacterDone = useCallback(
+    (targetRoomId?: string) => {
+      if (entryPhaseRef.current === 'world-loading' || entryPhaseRef.current === 'ready') {
+        return;
+      }
+      const resolvedRoom = normalizeRoomCode(targetRoomId || roomId);
+      setIsRoomSwitching(false);
+      isRoomSwitchingRef.current = false;
+      setWorldLoadSessionKey((k) => k + 1);
+      setIsWorldRevealing(false);
+      setIsMapReady(false);
+      setMapLoadProgress(16);
+      setMapLoadStatus(
+        t(`Đang kết nối vào phòng ${resolvedRoom}...`, `Connecting to room ${resolvedRoom}...`)
+      );
+      entryPhaseRef.current = 'world-loading';
+      setEntryPhase('world-loading');
+      // Pre-cut the chosen character's core sprites in parallel while connecting to the selected room
+      const selectedChar = getChibiById(selfProfileRef.current.avatarId);
+      const coreSprites = [
+        selectedChar.image,
+        ...(selectedChar.walkSpriteSheet ? [selectedChar.walkSpriteSheet] : []),
+        ...(selectedChar.walkSprites ?? []),
+      ];
+      if (coreSprites.length > 0) {
+        void Promise.all(
+          coreSprites.map((src) => getTransparentSpriteUrl(src).catch(() => src))
+        );
+      }
+    },
+    [roomId, t]
+  );
+
+  // Safety timeout so an offline/broken network never leaves the player stuck on world-loading
+  useEffect(() => {
+    if (
+      entryPhase !== 'world-loading' ||
+      isMapReady ||
+      pendingPrivateCaptcha ||
+      roomPasswordPrompt
+    ) {
+      return;
+    }
+    const safetyTimer = window.setTimeout(() => {
+      setMapLoadProgress(100);
+      setMapLoadStatus(t('Đang mở bản đồ...', 'Opening map...'));
+      setIsMapReady(true);
+    }, 7500);
+    return () => window.clearTimeout(safetyTimer);
+  }, [entryPhase, isMapReady, pendingPrivateCaptcha, roomPasswordPrompt, t]);
+
+  // Restore active account session on mount and synchronize it with the live socket
+  useEffect(() => {
+    let active = true;
+    void accountGetCurrentUser().then((restored) => {
+      if (!active || !restored) return;
+      accountUserRef.current = restored;
+      isAdminRef.current = Boolean(restored.isAdmin);
+      setAccountUser(restored);
+      if (restored.notriStyle) {
+        const hydratedStyle = normalizeNotriStyle({
+          ...restored.notriStyle,
+          customAvatarUrl: restored.customAvatarUrl ?? restored.notriStyle.customAvatarUrl ?? null,
+        });
+        notriStyleRef.current = hydratedStyle;
+        setNotriStyle(hydratedStyle);
+        saveNotriStyleToStorage(hydratedStyle);
+      }
+      void accountGetSocialProfile(restored.id)
+        .then((sp) => {
+          if (active) setSelfDecorationId(sp.decorationId ?? null);
+        })
+        .catch(() => {
+          /* ignore */
+        });
+      const token = getAccountSessionToken();
+      if (token && socketRef.current?.connected) {
+        socketRef.current.emit('auth:sync', { token });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAccountAuthSuccess = useCallback(
+    (loggedInUser: AccountUser) => {
+      accountUserRef.current = loggedInUser;
+      isAdminRef.current = Boolean(loggedInUser.isAdmin);
+      setAccountUser(loggedInUser);
+      if (loggedInUser.notriStyle) {
+        const hydratedStyle = normalizeNotriStyle({
+          ...loggedInUser.notriStyle,
+          customAvatarUrl: loggedInUser.customAvatarUrl ?? loggedInUser.notriStyle.customAvatarUrl ?? null,
+        });
+        notriStyleRef.current = hydratedStyle;
+        setNotriStyle(hydratedStyle);
+        saveNotriStyleToStorage(hydratedStyle);
+      }
+      void accountGetSocialProfile(loggedInUser.id)
+        .then((sp) => setSelfDecorationId(sp.decorationId ?? null))
+        .catch(() => {
+          /* ignore */
+        });
       const nextProfile: SavedProfile = {
         ...selfProfileRef.current,
         name: loggedInUser.displayName || selfProfileRef.current.name,
@@ -614,29 +1353,77 @@ export default function App() {
       setUsers((prev) =>
         prev.map((u) =>
           u.id === selfIdRef.current
-            ? { ...u, name: nextProfile.name, avatarId: nextProfile.avatarId }
+            ? {
+                ...u,
+                name: nextProfile.name,
+                avatarId: nextProfile.avatarId,
+                username: loggedInUser.username,
+                customAvatarUrl: loggedInUser.customAvatarUrl ?? u.customAvatarUrl ?? null,
+                presenceStatus: loggedInUser.presenceStatus ?? 'online',
+                bioStatus: loggedInUser.bioStatus ?? null,
+                profileBannerColor: loggedInUser.profileBannerColor ?? null,
+                profileBorderId: loggedInUser.profileBorderId ?? null,
+                isAdmin: Boolean(loggedInUser.isAdmin),
+              }
             : u
         )
       );
-      socketRef.current?.emit('avatar:update', {
-        name: nextProfile.name,
-        avatarId: nextProfile.avatarId,
-      });
-      showToast(`Đã đăng nhập tài khoản VPS (@${loggedInUser.username}).`);
+      const token = getAccountSessionToken();
+      if (socketRef.current?.connected) {
+        socketRef.current.emit('auth:sync', { token });
+        socketRef.current.emit('avatar:update', {
+          name: nextProfile.name,
+          avatarId: nextProfile.avatarId,
+        });
+      } else {
+        setReconnectSeed((s) => s + 1);
+      }
+      showToast(
+        loggedInUser.isAdmin
+          ? `Đã đăng nhập quản trị viên (@${loggedInUser.username}) — Toàn quyền chỉnh sửa & xóa.`
+          : `Đã đăng nhập (@${loggedInUser.username}).`
+      );
     },
     [showToast]
   );
 
-  const handleVpsSignOut = useCallback(async () => {
-    await vpsLogout();
-    setVpsUser(null);
-    showToast('Đã đăng xuất tài khoản VPS.');
+  const handleAccountSignOut = useCallback(async () => {
+    await accountLogout();
+    accountUserRef.current = null;
+    isAdminRef.current = false;
+    setAccountUser(null);
+    setSelfDecorationId(null);
+    if (socketRef.current?.connected) {
+      socketRef.current.emit('auth:sync', { token: null });
+    }
+    showToast('Đã đăng xuất.');
   }, [showToast]);
 
-  const inWorkspace = true;
+  // Defer live Socket.IO join, 60fps physics loop, and heavy WhiteboardStage DOM until
+  // the user selects their room & character (or enters directly with ?skipIntro=1).
+  const inWorkspace = entryPhase === 'world-loading' || entryPhase === 'ready';
 
-  // Connect real-time multiplayer room: uses Supabase Realtime on static hosting (GitHub Pages),
-  // or falls back to Socket.IO when VITE_VPS_SOCKET_URL / VITE_VPS_API_URL is explicitly configured.
+  useEffect(() => {
+    const updateRemaining = () => {
+      const diff = spamCooldownUntilRef.current - Date.now();
+      if (diff <= 0) {
+        setSpamCooldownSeconds(0);
+        return false;
+      }
+      setSpamCooldownSeconds(Math.ceil(diff / 1000));
+      return true;
+    };
+    if (!updateRemaining()) return;
+    const timer = window.setInterval(() => {
+      if (!updateRemaining()) {
+        window.clearInterval(timer);
+      }
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [spamCooldownUntil]);
+
+  // Connect real-time multiplayer room: uses Supabase Realtime on static hosting,
+  // or Socket.IO when VITE_VPS_SOCKET_URL / VITE_VPS_API_URL is configured.
   useEffect(() => {
     if (!inWorkspace) return;
 
@@ -652,17 +1439,30 @@ export default function App() {
             () => boardStateRef.current,
             () => lessonTitle
           ) as unknown as Socket)
-        : io(getVpsSocketUrl(), {
+        : io(getSocketUrl(), {
             transports: ['websocket', 'polling'],
             reconnection: true,
+            auth: (cb) => cb({ token: getAccountSessionToken() || undefined }),
           });
     socketRef.current = socket;
 
-    const joinRoom = () => {
+    const joinRoom = (powSolution?: string) => {
       const curProfile = selfProfileRef.current;
+      const pendingAuth =
+        pendingRoomJoinAuthRef.current && pendingRoomJoinAuthRef.current.roomId === roomId
+          ? pendingRoomJoinAuthRef.current
+          : null;
+      if (pendingAuth) {
+        pendingRoomJoinAuthRef.current = null;
+      }
       socket.emit('room:join', {
         roomId,
         clientId: stableClientIdRef.current,
+        authToken: getAccountSessionToken() || undefined,
+        password: pendingAuth?.password,
+        setPassword: pendingAuth?.setPassword,
+        captchaToken: pendingAuth?.captchaToken,
+        powSolution,
         user: {
           name: curProfile.name,
           role: curProfile.role,
@@ -679,8 +1479,30 @@ export default function App() {
           color: '#2563EB',
           idleVariant: selfIdleVariantRef.current,
           isAutoIdle: !isManualIdleLockRef.current,
+          isProDrawing: isProStudioOpenRef.current,
+          notriStyle: isNotriSelfRef.current ? notriStyleRef.current : undefined,
         },
       });
+    };
+
+    const solveBrowserPowChallenge = async (
+      nonce: string,
+      difficulty: number
+    ): Promise<string | null> => {
+      if (!nonce || typeof crypto === 'undefined' || !crypto.subtle) return null;
+      const prefix = '0'.repeat(Math.max(1, Math.min(6, Math.floor(difficulty))));
+      const encoder = new TextEncoder();
+      for (let i = 0; i < 250_000; i += 1) {
+        const candidate = i.toString(36);
+        const buf = await crypto.subtle.digest('SHA-256', encoder.encode(`${nonce}:${candidate}`));
+        const bytes = new Uint8Array(buf);
+        let hex = '';
+        for (let b = 0; b < 4; b += 1) {
+          hex += bytes[b].toString(16).padStart(2, '0');
+        }
+        if (hex.startsWith(prefix)) return candidate;
+      }
+      return null;
     };
 
     socket.on('connect', () => {
@@ -692,12 +1514,334 @@ export default function App() {
       setIsSocketConnected(false);
     });
 
-    socket.on('room:state', (payload: { selfId: string; snapshot: RoomSnapshot }) => {
+    socket.on('server:notification', (delivery: NoticeDelivery) => {
+      const message = inboxRef.current.receive(delivery);
+      if (message) showToast(message);
+    });
+
+    let roomNoticeId = 0;
+    const roomNotice = (message: string) => {
+      inboxRef.current.receive({ recipientId: null, live: true,
+        items: [{ id: `room-${socket.id}-${++roomNoticeId}`, message, kind: 'room', createdAt: Date.now() }] });
+      showToast(message);
+    };
+
+    socket.on('room:auth-required', (payload: RoomPasswordPromptState) => {
+      if (!payload?.roomId) return;
+      setRoomPasswordPrompt(payload);
+    });
+
+    socket.on(
+      'room:captcha-required',
+      (payload: { roomId?: string; reason?: string; message?: string }) => {
+        const targetCode = payload?.roomId || roomId;
+        setPendingPrivateCaptcha({ roomId: targetCode });
+        if (payload?.message) {
+          showToast(payload.message);
+        }
+      }
+    );
+
+    socket.on('room:password-updated', (payload: { roomId: string; hasPassword: boolean }) => {
+      if (!payload) return;
+      setIsRoomPasswordProtected(Boolean(payload.hasPassword));
+      roomNotice(
+        payload.hasPassword
+          ? 'Đã cập nhật mật khẩu phòng riêng tư.'
+          : 'Đã gỡ mật khẩu phòng riêng tư.'
+      );
+    });
+
+    socket.on('room:password-error', (payload: { roomId?: string; error?: string }) => {
+      if (payload?.error) {
+        showToast(payload.error);
+      }
+    });
+
+    socket.on(
+      'room:full',
+      (payload: { roomId?: string; currentCount?: number; maxUsers?: number; error?: string }) => {
+        const msg =
+          payload?.error ||
+          `Phòng Public đã đầy (${payload?.currentCount ?? 50}/${payload?.maxUsers ?? 50} người).`;
+        if (entryPhaseRef.current === 'world-loading') {
+          setIsWorldRevealing(false);
+          if (isRoomSwitchingRef.current) {
+            const fallback =
+              previousJoinedRoomRef.current && previousJoinedRoomRef.current !== roomId
+                ? previousJoinedRoomRef.current
+                : DEFAULT_PUBLIC_ROOM_ID;
+            setIsRoomSwitching(false);
+            isRoomSwitchingRef.current = false;
+            setIsMapReady(true);
+            entryPhaseRef.current = 'ready';
+            setEntryPhase('ready');
+            if (fallback !== roomId) {
+              setRoomId(fallback);
+              const url = new URL(window.location.href);
+              url.searchParams.set('room', fallback);
+              window.history.replaceState({}, '', url.toString());
+            }
+          } else {
+            setIsMapReady(false);
+            entryPhaseRef.current = 'character-select';
+            setEntryPhase('character-select');
+          }
+        }
+        setServerNoticeModal({
+          kind: 'room-full',
+          title: 'Phòng Public đã đạt giới hạn 50 người',
+          message: msg,
+        });
+        roomNotice(msg);
+      }
+    );
+
+    socket.on('server:afk-warning', (payload: { remainingSec?: number }) => {
+      const sec = Math.max(1, Number(payload?.remainingSec) || 30);
+      roomNotice(
+        `Bạn sắp bị ngắt kết nối do không hoạt động (${sec}s). Hãy di chuyển hoặc vẽ để duy trì kết nối.`
+      );
+    });
+
+    socket.on(
+      'server:kicked',
+      (payload: { reason?: string; message?: string; blockedUntil?: number | null }) => {
+        socket.io.opts.reconnection = false;
+        const retrySec =
+          typeof payload?.blockedUntil === 'number' && payload.blockedUntil > Date.now()
+            ? Math.ceil((payload.blockedUntil - Date.now()) / 1000)
+            : undefined;
+        const message = payload?.message || 'Bạn đã bị ngắt kết nối khỏi máy chủ do không hoạt động quá 5 phút.';
+        roomNotice(message);
+        setServerNoticeModal({
+          kind: 'afk',
+          title: 'Đã ngắt kết nối do không hoạt động',
+          message,
+          retryAfterSec: retrySec,
+        });
+      }
+    );
+
+    socket.on(
+      'server:bot-challenge',
+      (payload: { nonce?: string; difficulty?: number }) => {
+        if (!payload?.nonce) return;
+        void solveBrowserPowChallenge(payload.nonce, Number(payload.difficulty) || 3).then(
+          (solution) => {
+            if (solution && socket.connected) {
+              joinRoom(solution);
+            }
+          }
+        );
+      }
+    );
+
+    socket.on(
+      'server:bot-blocked',
+      (payload: { reason?: string; retryAfterSec?: number; message?: string }) => {
+        socket.io.opts.reconnection = false;
+        const message = payload?.message || 'Kết nối tạm thời bị giới hạn do vào phòng liên tục nhưng không hoạt động.';
+        roomNotice(message);
+        setServerNoticeModal({
+          kind: 'bot-blocked',
+          title: 'Tạm giới hạn kết nối chống bot',
+          message,
+          retryAfterSec: payload?.retryAfterSec,
+        });
+      }
+    );
+
+    const clearProSessionForArtist = (artistId: string) => {
+      setProPreviewsByUser((prev) => {
+        if (!(artistId in prev)) return prev;
+        const next = { ...prev };
+        delete next[artistId];
+        return next;
+      });
+      setProCursorsByUser((prev) => {
+        if (!(artistId in prev)) return prev;
+        const next = { ...prev };
+        delete next[artistId];
+        return next;
+      });
+      setProToolStatusByUser((prev) => {
+        if (!(artistId in prev)) return prev;
+        const next = { ...prev };
+        delete next[artistId];
+        return next;
+      });
+      setProViewersByArtist((prev) => {
+        if (!(artistId in prev)) return prev;
+        const next = { ...prev };
+        delete next[artistId];
+        return next;
+      });
+      setProLiveMessagesByArtist((prev) => {
+        if (!(artistId in prev)) return prev;
+        const next = { ...prev };
+        delete next[artistId];
+        return next;
+      });
+    };
+
+    socket.on('pro:status-changed', (payload: { userId?: string; active?: boolean }) => {
+      if (!payload?.userId) return;
+      const targetId = payload.userId;
+      const active = Boolean(payload.active);
+      setUsers((prev) =>
+        prev.map((u) => (u.id === targetId ? { ...u, isProDrawing: active } : u))
+      );
+      if (!active) {
+        clearProSessionForArtist(targetId);
+        if (spectatingUserIdRef.current === targetId) {
+          setSpectatingUserId(null);
+          showToast('Nghệ sĩ đã rời chế độ Vẽ Chuyên Nghiệp.');
+        }
+      }
+    });
+
+    socket.on('pro:session-ended', (payload: { artistId?: string }) => {
+      if (!payload?.artistId) return;
+      const artistId = payload.artistId;
+      clearProSessionForArtist(artistId);
+      if (spectatingUserIdRef.current === artistId) {
+        setSpectatingUserId(null);
+        showToast('Phiên vẽ chuyên nghiệp đã kết thúc.');
+      }
+    });
+
+    socket.on(
+      'pro:preview',
+      (payload: {
+        userId?: string;
+        dataUrl?: string;
+        updatedAt?: number;
+        canvasWidth?: number;
+        canvasHeight?: number;
+      }) => {
+        if (!payload?.userId || typeof payload.dataUrl !== 'string') return;
+        setProPreviewsByUser((prev) => ({
+          ...prev,
+          [payload.userId!]: {
+            dataUrl: payload.dataUrl!,
+            updatedAt: Number(payload.updatedAt) || Date.now(),
+            canvasWidth:
+              typeof payload.canvasWidth === 'number' && payload.canvasWidth > 0
+                ? payload.canvasWidth
+                : prev[payload.userId!]?.canvasWidth,
+            canvasHeight:
+              typeof payload.canvasHeight === 'number' && payload.canvasHeight > 0
+                ? payload.canvasHeight
+                : prev[payload.userId!]?.canvasHeight,
+          },
+        }));
+      }
+    );
+
+    socket.on(
+      'pro:cursor',
+      (payload: (ProLiveCursorPacket & { userId?: string }) | undefined) => {
+        if (!payload?.userId) return;
+        const artistId = payload.userId;
+        setProCursorsByUser((prev) => ({
+          ...prev,
+          [artistId]: {
+            xNorm: payload.xNorm,
+            yNorm: payload.yNorm,
+            visible: Boolean(payload.visible),
+            isDrawing: Boolean(payload.isDrawing),
+            sizeNorm: payload.sizeNorm,
+            color: payload.color,
+            isEraser: Boolean(payload.isEraser),
+            toolStatus: payload.toolStatus,
+          },
+        }));
+        if (payload.toolStatus) {
+          setProToolStatusByUser((prev) => ({
+            ...prev,
+            [artistId]: payload.toolStatus!,
+          }));
+        }
+      }
+    );
+
+    socket.on(
+      'pro:viewers-updated',
+      (payload: { artistId?: string; viewers?: ProLiveViewer[] }) => {
+        if (!payload?.artistId || !Array.isArray(payload.viewers)) return;
+        setProViewersByArtist((prev) => ({
+          ...prev,
+          [payload.artistId!]: payload.viewers!,
+        }));
+      }
+    );
+
+    socket.on('pro:live-chat-message', (msg: ProLiveChatMessage) => {
+      if (!msg?.id || !msg.artistId) return;
+      setProLiveMessagesByArtist((prev) => {
+        const list = prev[msg.artistId] ?? [];
+        if (list.some((m) => m.id === msg.id)) return prev;
+        return {
+          ...prev,
+          [msg.artistId]: [...list.slice(-79), msg],
+        };
+      });
+    });
+
+    socket.on(
+      'spam:cooldown',
+      (payload: { scope?: 'chat' | 'reaction'; cooldownUntil?: number; remainingMs?: number }) => {
+        if (!payload) return;
+        const targetUntil = Math.max(
+          Number(payload.cooldownUntil) || 0,
+          Date.now() + Math.max(1000, Number(payload.remainingMs) || 10000)
+        );
+        spamCooldownUntilRef.current = targetUntil;
+        setSpamCooldownUntil(targetUntil);
+        setSpamCooldownSeconds(Math.max(1, Math.ceil((targetUntil - Date.now()) / 1000)));
+      }
+    );
+
+    socket.on('notri:membership', (membership: Pick<AccountUser, 'id' | 'isNotri' | 'isNotriPro' | 'notriExpiresAt'>) => {
+      setAccountUser(prev => prev && prev.id === membership.id ? { ...prev, ...membership } : prev);
+    });
+
+    socket.on(
+      'room:state',
+      (payload: {
+        selfId: string;
+        hasPassword?: boolean;
+        dailyImageQuota?: DailyImageQuota;
+        avatarUpdatedAt?: number | null;
+        snapshot: RoomSnapshot;
+      }) => {
       setSelfId(payload.selfId);
+      setRoomPasswordPrompt(null);
+      setServerNoticeModal(null);
+      setIsRoomPasswordProtected(Boolean(payload.hasPassword));
+      if (payload.dailyImageQuota) {
+        dailyImageQuotaRef.current = payload.dailyImageQuota;
+        setDailyImageQuota(payload.dailyImageQuota);
+      }
+      if (payload.avatarUpdatedAt !== undefined) {
+        setSelfAvatarUpdatedAt(payload.avatarUpdatedAt);
+      }
+      if (isProStudioOpenRef.current) {
+        socket.emit('pro:status', { active: true });
+      }
+      previousJoinedRoomRef.current = payload.snapshot.roomId || roomId;
       setRoomHostId(payload.snapshot.hostId ?? null);
       setRoomFirstUserId(payload.snapshot.firstUserId ?? null);
+      setRoomMusicState(payload.snapshot.musicState ?? null);
       const serverSelf = payload.snapshot.users.find((u) => u.id === payload.selfId);
       if (serverSelf) {
+        if (serverSelf.notriStyle) {
+          const syncedStyle = normalizeNotriStyle(serverSelf.notriStyle);
+          notriStyleRef.current = syncedStyle;
+          setNotriStyle(syncedStyle);
+          saveNotriStyleToStorage(syncedStyle);
+        }
         selfPosRef.current = {
           x: serverSelf.x,
           y: serverSelf.y,
@@ -730,7 +1874,11 @@ export default function App() {
           setCamera(aligned);
         }
       }
+      spatialStore.hideAllRemoteCursors();
       spatialStore.syncRoster(payload.snapshot.users, payload.selfId);
+      if (cursorVisibilityRef.current !== 'off') {
+        socket.emit('cursor:visibility', { mode: cursorVisibilityRef.current });
+      }
       setLessonTitle(payload.snapshot.title);
       boardStateRef.current = {
         strokes: payload.snapshot.strokes,
@@ -747,6 +1895,59 @@ export default function App() {
       setUsers(payload.snapshot.users);
       setTargetedUserId(payload.snapshot.targetedUserId ?? null);
       setChatMessages(payload.snapshot.chatMessages ?? []);
+      setImageInteractions(payload.snapshot.imageInteractions ?? {});
+      setStrokeGroupModerations(payload.snapshot.strokeGroupModerations ?? {});
+      setProPreviewsByUser({});
+      setProCursorsByUser({});
+      setProToolStatusByUser({});
+      setProViewersByArtist({});
+      setProLiveMessagesByArtist({});
+      setSpectatingUserId(null);
+      setReportingImage(null);
+      setPrivateRoomDirty(false);
+      setAvailableLocalDraft(null);
+      void hydrateRoomAssetsForReveal(payload.snapshot);
+
+      const joinedCode = payload.snapshot.roomId || roomId;
+      if (
+        pendingHydrateDocRef.current &&
+        pendingHydrateDocRef.current.roomId === joinedCode &&
+        !isPublicRoom(joinedCode)
+      ) {
+        const docToLoad = pendingHydrateDocRef.current.doc;
+        pendingHydrateDocRef.current = null;
+        const nextBarriers = docToLoad.barriers ?? [];
+        setLessonTitle(docToLoad.title);
+        boardStateRef.current = {
+          strokes: docToLoad.strokes,
+          texts: docToLoad.texts,
+          images: docToLoad.images,
+          shapes: docToLoad.shapes,
+          barriers: nextBarriers,
+        };
+        setStrokes(docToLoad.strokes);
+        setTexts(docToLoad.texts);
+        setImages(docToLoad.images);
+        setShapes(docToLoad.shapes);
+        setBarriers(nextBarriers);
+        socket.emit('board:replace', {
+          title: docToLoad.title,
+          strokes: docToLoad.strokes,
+          texts: docToLoad.texts,
+          images: docToLoad.images,
+          shapes: docToLoad.shapes,
+          barriers: nextBarriers,
+        });
+      } else if (
+        !isPublicRoom(joinedCode) &&
+        !hasMeaningfulBoardContent(payload.snapshot)
+      ) {
+        void loadPrivateRoomDraft(joinedCode).then((draft) => {
+          if (draft && draft.roomId === joinedCode && hasMeaningfulBoardContent(draft.document)) {
+            setAvailableLocalDraft(draft);
+          }
+        });
+      }
     });
 
     socket.on('room:title', (title: string) => setLessonTitle(title));
@@ -755,8 +1956,22 @@ export default function App() {
       setStrokes((prev) => (prev.some((s) => s.id === stroke.id) ? prev : [...prev, stroke]));
     });
 
+    socket.on('stroke:update', (stroke: StrokeItem) => {
+      setStrokes((prev) => prev.map((s) => (s.id === stroke.id ? stroke : s)));
+    });
+
     socket.on('stroke:delete', (strokeId: string) => {
       setStrokes((prev) => prev.filter((s) => s.id !== strokeId));
+    });
+
+    socket.on('stroke:delete-batch', (payload: { ids?: string[] }) => {
+      if (!payload?.ids || payload.ids.length === 0) return;
+      const idSet = new Set(payload.ids);
+      setStrokes((prev) => {
+        const next = prev.filter((s) => !idSet.has(s.id));
+        boardStateRef.current = { ...boardStateRef.current, strokes: next };
+        return next;
+      });
     });
 
     socket.on('text:upsert', (item: TextItem) => {
@@ -780,7 +1995,138 @@ export default function App() {
     });
 
     socket.on('image:delete', (id: string) => {
-      setImages((prev) => prev.filter((im) => im.id !== id));
+      setImages((prev) => {
+        const next = prev.filter((im) => im.id !== id);
+        boardStateRef.current = { ...boardStateRef.current, images: next };
+        return next;
+      });
+      setImageInteractions((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setSelectedObjectRef((prev) => (prev?.kind === 'image' && prev.id === id ? null : prev));
+      setReportingImage((prev) => (prev?.id === id ? null : prev));
+    });
+
+    socket.on('image:quota-updated', (quota: DailyImageQuota) => {
+      if (!quota) return;
+      dailyImageQuotaRef.current = quota;
+      setDailyImageQuota(quota);
+    });
+
+    socket.on(
+      'image:daily-limit-reached',
+      (payload: { rejectedId?: string; used?: number; limit?: number; message?: string }) => {
+        if (payload?.rejectedId) {
+          setImages((prev) => {
+            const next = prev.filter((im) => im.id !== payload.rejectedId);
+            boardStateRef.current = { ...boardStateRef.current, images: next };
+            return next;
+          });
+          setSelectedObjectRef((prev) =>
+            prev?.kind === 'image' && prev.id === payload.rejectedId ? null : prev
+          );
+        }
+        const limit = payload?.limit ?? REGULAR_DAILY_IMAGE_LIMIT;
+        const used = payload?.used ?? limit;
+        const nextQuota: DailyImageQuota = { used, limit, unlimited: false };
+        dailyImageQuotaRef.current = nextQuota;
+        setDailyImageQuota(nextQuota);
+        const msg =
+          payload?.message ||
+          `Người dùng thường chỉ được đăng tối đa ${limit} ảnh mỗi ngày. Nâng cấp NÔTRI để đăng ảnh không giới hạn!`;
+        roomNotice(msg);
+        setNotriUpgradeReason(msg);
+        setShowNotriUpgradeModal(true);
+      }
+    );
+
+    socket.on(
+      'image:nsfw-blocked',
+      (payload: { rejectedId?: string; message?: string }) => {
+        if (payload?.rejectedId) {
+          setImages((prev) => {
+            const next = prev.filter((im) => im.id !== payload.rejectedId);
+            boardStateRef.current = { ...boardStateRef.current, images: next };
+            return next;
+          });
+          setSelectedObjectRef((prev) =>
+            prev?.kind === 'image' && prev.id === payload.rejectedId ? null : prev
+          );
+        }
+        roomNotice(
+          payload?.message ||
+            'Ảnh có dấu hiệu nội dung nhạy cảm (NSFW / 18+) và đã bị bộ lọc tự động từ chối.'
+        );
+      }
+    );
+
+    socket.on('image:interaction-updated', (state: ImageInteractionState) => {
+      if (!state || typeof state.imageId !== 'string') return;
+      setImageInteractions((prev) => ({
+        ...prev,
+        [state.imageId]: state,
+      }));
+    });
+
+    socket.on('stroke-group:moderation-updated', (state: StrokeGroupModerationState) => {
+      if (!state || typeof state.groupId !== 'string') return;
+      setStrokeGroupModerations((prev) => ({
+        ...prev,
+        [state.groupId]: state,
+      }));
+    });
+
+    socket.on(
+      'stroke-group:moderation-deleted',
+      (payload: { groupId?: string; ids?: string[] }) => {
+        const deletedGroupId = payload?.groupId;
+        const deletedIds = Array.isArray(payload?.ids) ? payload.ids : [];
+        if (deletedIds.length > 0) {
+          const idSet = new Set(deletedIds);
+          setStrokes((prev) => {
+            const next = prev.filter((s) => !idSet.has(s.id));
+            boardStateRef.current = { ...boardStateRef.current, strokes: next };
+            return next;
+          });
+          setSelectedObjectRef((prev) =>
+            prev?.kind === 'stroke' && idSet.has(prev.id) ? null : prev
+          );
+        }
+        if (deletedGroupId) {
+          setStrokeGroupModerations((prev) => {
+            if (!(deletedGroupId in prev)) return prev;
+            const next = { ...prev };
+            delete next[deletedGroupId];
+            return next;
+          });
+          roomNotice('Nhóm nét vẽ đã bị xóa theo bình chọn của phòng.');
+        }
+      }
+    );
+
+    socket.on('image:moderation-deleted', (payload: { imageId?: string }) => {
+      const deletedId = payload?.imageId;
+      if (deletedId) {
+        setImages((prev) => {
+          const next = prev.filter((im) => im.id !== deletedId);
+          boardStateRef.current = { ...boardStateRef.current, images: next };
+          return next;
+        });
+        setImageInteractions((prev) => {
+          if (!(deletedId in prev)) return prev;
+          const next = { ...prev };
+          delete next[deletedId];
+          return next;
+        });
+        setSelectedObjectRef((prev) =>
+          prev?.kind === 'image' && prev.id === deletedId ? null : prev
+        );
+        setReportingImage((prev) => (prev?.id === deletedId ? null : prev));
+      }
+      roomNotice('Một hình ảnh đã bị xóa theo bình chọn của phòng.');
     });
 
     socket.on('shape:upsert', (item: ShapeItem) => {
@@ -807,18 +2153,56 @@ export default function App() {
       setBarriers((prev) => prev.filter((b) => b.id !== id));
     });
 
+    socket.on('barrier:locked', (payload: { rejectedId?: string; message?: string }) => {
+      if (payload?.rejectedId) {
+        setBarriers((prev) => {
+          const next = prev.filter((b) => b.id !== payload.rejectedId);
+          boardStateRef.current = { ...boardStateRef.current, barriers: next };
+          return next;
+        });
+      }
+      showToast(payload?.message || BARRIER_LOCKED_NOTICE);
+    });
+
+    socket.on('barrier:limit-reached', (payload: { max?: number; rejectedId?: string }) => {
+      if (payload?.rejectedId) {
+        setBarriers((prev) => {
+          const next = prev.filter((b) => b.id !== payload.rejectedId);
+          boardStateRef.current = { ...boardStateRef.current, barriers: next };
+          return next;
+        });
+      }
+      const limit = payload?.max ?? ANVA_CONFIG.roomTools.maxBarriersPerUser;
+      showToast(
+        `Mỗi người chỉ được tạo tối đa ${limit} kết giới trong mỗi phòng. Hãy xóa kết giới cũ trước.`
+      );
+    });
+
     socket.on('board:clear', () => {
       setStrokes([]);
       setTexts([]);
       setImages([]);
       setShapes([]);
       setBarriers([]);
+      setImageInteractions({});
+      setStrokeGroupModerations({});
+      setReportingImage(null);
     });
 
     socket.on('board:clear-author', (authorId: string) => {
       setStrokes((prev) => prev.filter((s) => s.authorId !== authorId));
       setTexts((prev) => prev.filter((t) => t.authorId !== authorId));
-      setImages((prev) => prev.filter((im) => im.authorId !== authorId));
+      setImages((prev) => {
+        const removedIds = new Set(prev.filter((im) => im.authorId === authorId).map((im) => im.id));
+        if (removedIds.size > 0) {
+          setImageInteractions((mapPrev) => {
+            const next = { ...mapPrev };
+            for (const rid of removedIds) delete next[rid];
+            return next;
+          });
+        }
+        return prev.filter((im) => im.authorId !== authorId);
+      });
       setShapes((prev) => prev.filter((sh) => sh.authorId !== authorId));
       setBarriers((prev) => prev.filter((b) => b.authorId !== authorId));
     });
@@ -884,6 +2268,7 @@ export default function App() {
       (payload: { userId: string; hostId?: string | null; firstUserId?: string | null }) => {
         if ('hostId' in payload) setRoomHostId(payload.hostId ?? null);
         if ('firstUserId' in payload) setRoomFirstUserId(payload.firstUserId ?? null);
+        spatialStore.hideRemoteCursor(payload.userId);
         setUsers((prev) => prev.filter((u) => u.id !== payload.userId));
       }
     );
@@ -900,7 +2285,6 @@ export default function App() {
       spatialStore.applyServerPositionBatch(packet.p, selfIdRef.current);
     });
 
-    // Server-authoritative coordinate correction if client attempted an unwalkable X:Y spot
     socket.on('pos:correct', (corr: PositionCorrectionPacket) => {
       selfPosRef.current = {
         ...selfPosRef.current,
@@ -921,10 +2305,16 @@ export default function App() {
       );
     });
 
-    // Lightweight volatile cursor packet (direct DOM update, ZERO React re-renders)
+    // Lightweight volatile cursor packet (direct DOM update, ZERO React re-renders; gated by mutual visibility)
     socket.on('cursor:moved', (packet: { id: string; x: number; y: number }) => {
       if (!packet || packet.id === selfIdRef.current) return;
+      if (cursorVisibilityRef.current === 'off') return;
       spatialStore.applyRemoteCursor(packet.id, packet.x, packet.y);
+    });
+
+    socket.on('cursor:hide', (packet: { id: string }) => {
+      if (!packet?.id) return;
+      spatialStore.hideRemoteCursor(packet.id);
     });
 
     socket.on(
@@ -1020,7 +2410,17 @@ export default function App() {
         if (prev.some((m) => m.id === msg.id)) return prev;
         return [...prev.slice(-99), msg];
       });
-      showCharacterChatBubble(msg);
+      if (!msg.musicAnnouncement) {
+        showCharacterChatBubble(msg);
+      }
+    });
+
+    socket.on('music:state', (nextMusic: RoomMusicState) => {
+      setRoomMusicState(nextMusic ?? null);
+    });
+
+    socket.on('chat:cleared', () => {
+      setChatMessages([]);
     });
 
     socket.on('teacher:targeted', (payload: { userId: string | null }) => {
@@ -1041,6 +2441,8 @@ export default function App() {
     };
   }, [
     inWorkspace,
+    hydrateRoomAssetsForReveal,
+    reconnectSeed,
     roomId,
     showCharacterChatBubble,
     showToast,
@@ -1048,6 +2450,121 @@ export default function App() {
     triggerMagicCircleFx,
     triggerTeleportFx,
   ]);
+
+  // Broadcast self Pro Drawing status whenever floating Pro Studio opens or closes
+  useEffect(() => {
+    setUsers((prev) =>
+      prev.map((u) => (u.id === selfId ? { ...u, isProDrawing: isProStudioOpen } : u))
+    );
+    if (!isProStudioOpen && selfId) {
+      setProViewersByArtist((prev) => {
+        if (!(selfId in prev)) return prev;
+        const next = { ...prev };
+        delete next[selfId];
+        return next;
+      });
+      setProLiveMessagesByArtist((prev) => {
+        if (!(selfId in prev)) return prev;
+        const next = { ...prev };
+        delete next[selfId];
+        return next;
+      });
+    }
+    if (socketRef.current?.connected) {
+      socketRef.current.emit('pro:status', { active: isProStudioOpen });
+    }
+  }, [isProStudioOpen, selfId]);
+
+  const handleCloseSpectate = useCallback(() => {
+    const prevTarget = spectatingUserIdRef.current;
+    if (prevTarget) {
+      socketRef.current?.emit('pro:spectate-leave', { targetUserId: prevTarget });
+    }
+    setSpectatingUserId(null);
+  }, []);
+
+  const handleSpectateProUser = useCallback(
+    (targetUserId: string) => {
+      if (!targetUserId) return;
+      if (targetUserId === selfId) {
+        handleCloseSpectate();
+        setIsProStudioOpen(true);
+        return;
+      }
+      if (spectatingUserIdRef.current && spectatingUserIdRef.current !== targetUserId) {
+        socketRef.current?.emit('pro:spectate-leave', {
+          targetUserId: spectatingUserIdRef.current,
+        });
+      }
+      setIsProStudioOpen(false);
+      setSpectatingUserId(targetUserId);
+      socketRef.current?.emit(
+        'pro:spectate',
+        { targetUserId },
+        (res?: {
+          ok?: boolean;
+          userId?: string;
+          dataUrl?: string | null;
+          updatedAt?: number | null;
+          canvasWidth?: number;
+          canvasHeight?: number;
+          cursor?: ProLiveCursorPacket | null;
+          toolStatus?: ProLiveToolStatus | null;
+          viewers?: ProLiveViewer[];
+          messages?: ProLiveChatMessage[];
+        }) => {
+          if (!res?.ok || !res.userId) return;
+          const artistId = res.userId;
+          if (typeof res.dataUrl === 'string' && res.dataUrl.length > 0) {
+            setProPreviewsByUser((prev) => ({
+              ...prev,
+              [artistId]: {
+                dataUrl: res.dataUrl!,
+                updatedAt: Number(res.updatedAt) || Date.now(),
+                canvasWidth: res.canvasWidth,
+                canvasHeight: res.canvasHeight,
+              },
+            }));
+          }
+          if (res.cursor) {
+            setProCursorsByUser((prev) => ({ ...prev, [artistId]: res.cursor! }));
+          }
+          if (res.toolStatus) {
+            setProToolStatusByUser((prev) => ({ ...prev, [artistId]: res.toolStatus! }));
+          }
+          if (Array.isArray(res.viewers)) {
+            setProViewersByArtist((prev) => ({ ...prev, [artistId]: res.viewers! }));
+          }
+          if (Array.isArray(res.messages)) {
+            setProLiveMessagesByArtist((prev) => ({ ...prev, [artistId]: res.messages! }));
+          }
+        }
+      );
+    },
+    [handleCloseSpectate, selfId]
+  );
+
+  const handleProPreviewSnapshot = useCallback(
+    (dataUrl: string, canvasWidth?: number, canvasHeight?: number) => {
+      if (!dataUrl) return;
+      socketRef.current?.emit('pro:preview', { dataUrl, canvasWidth, canvasHeight });
+    },
+    []
+  );
+
+  const handleProCursorUpdate = useCallback((packet: ProLiveCursorPacket) => {
+    socketRef.current?.emit('pro:cursor', packet);
+  }, []);
+
+  const handleSendProLiveChat = useCallback((artistId: string, text: string) => {
+    const clean = text.trim();
+    if (!artistId || !clean) return;
+    socketRef.current?.emit('pro:live-chat', {
+      artistId,
+      id: `plc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      text: clean,
+    });
+  }, []);
 
   // Real WebRTC Voice Chat — stabilize remoteUserIds by joined/left ID key so movement never churns peers
   const remoteIdsKey = users
@@ -1061,23 +2578,254 @@ export default function App() {
   );
 
   const handleVoiceAudioLevel = useCallback((level: number, micOn: boolean) => {
+    const allowedMicOn = isPrivateRoomRef.current ? micOn : false;
+    const allowedLevel = isPrivateRoomRef.current ? level : 0;
     setUsers((prev) =>
       prev.map((u) =>
-        u.id === selfIdRef.current ? { ...u, isMicOn: micOn, audioLevel: level } : u
+        u.id === selfIdRef.current
+          ? { ...u, isMicOn: allowedMicOn, audioLevel: allowedLevel }
+          : u
       )
     );
-    socketRef.current?.emit('avatar:update', { isMicOn: micOn, audioLevel: level });
+    socketRef.current?.emit('avatar:update', {
+      isMicOn: allowedMicOn,
+      audioLevel: allowedLevel,
+    });
   }, []);
 
   const voice = useVoiceChat({
     socket: socketRef.current,
     remoteUserIds,
+    enabled: isPrivateRoom && entryPhase === 'ready',
     onAudioLevelChange: handleVoiceAudioLevel,
   });
 
-  // WASD / Arrow Keyboard Controls for Chibi Walking + Undo/Redo shortcuts + focus-loss key reset
+  const performSwitchRoom = useCallback(
+    (nextRoomRaw: string, options?: SwitchRoomOptions) => {
+      const normalized = normalizeRoomCode(nextRoomRaw);
+      if (isPublicRoom(normalized) && voice.isMicOn) {
+        voice.stopMic();
+      }
+      if (!roomPasswordPrompt) {
+        previousJoinedRoomRef.current = roomId;
+      }
+      pendingRoomJoinAuthRef.current = options
+        ? {
+            roomId: normalized,
+            password: options.password,
+            setPassword: options.setPassword,
+            captchaToken: options.captchaToken,
+          }
+        : null;
+      setRoomPasswordPrompt(null);
+      setPendingPrivateCaptcha(null);
+      setIsRoomPasswordProtected(false);
+      setPrivateRoomDirty(false);
+      setAvailableLocalDraft(null);
+      setPendingLeaveAction(null);
+      setLeaveOverwritePrompt(null);
+      setLeaveError(null);
+      setPendingSummon(null);
+      setSelectedObjectRef(null);
+      undoStackRef.current = [];
+      redoStackRef.current = [];
+      setUndoCount(0);
+      setRedoCount(0);
+
+      // Trigger Transition #2 (world-load) whenever switching to a different room while already in world
+      if (
+        normalized !== roomId &&
+        (entryPhaseRef.current === 'ready' || isRoomSwitchingRef.current)
+      ) {
+        setIsRoomSwitching(true);
+        isRoomSwitchingRef.current = true;
+        setWorldLoadSessionKey((k) => k + 1);
+        setIsWorldRevealing(false);
+        setIsMapReady(false);
+        setMapLoadProgress(16);
+        setMapLoadStatus(
+          t('Đang đổi khu vực, vui lòng chờ một lát...', 'Switching area, please wait a moment...')
+        );
+        entryPhaseRef.current = 'world-loading';
+        setEntryPhase('world-loading');
+      }
+
+      setRoomId(normalized);
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', normalized);
+      window.history.replaceState({}, '', url.toString());
+    },
+    [roomId, roomPasswordPrompt, t, voice]
+  );
+
+  const switchToRoom = useCallback(
+    (nextRoomRaw: string, options?: SwitchRoomOptions) => {
+      const normalized = normalizeRoomCode(nextRoomRaw);
+      if (
+        isPrivateRoomRef.current &&
+        privateRoomDirtyRef.current &&
+        normalized !== roomId &&
+        hasMeaningfulBoardContent(boardStateRef.current)
+      ) {
+        setPendingLeaveAction({ nextRoom: normalized, options });
+        setLeaveOverwritePrompt(null);
+        setLeaveError(null);
+        return;
+      }
+      if (!isPublicRoom(normalized) && options?.isCreatePrivate && !options.captchaToken) {
+        setPendingPrivateCaptcha({
+          roomId: normalized,
+          setPassword: options.setPassword,
+          password: options.password,
+        });
+        return;
+      }
+      performSwitchRoom(normalized, options);
+    },
+    [performSwitchRoom, roomId]
+  );
+
+  const handlePrivateCaptchaVerified = useCallback(
+    (captchaToken: string) => {
+      if (!pendingPrivateCaptcha) return;
+      const target = pendingPrivateCaptcha;
+      setPendingPrivateCaptcha(null);
+
+      if (target.roomId === roomId && socketRef.current?.connected) {
+        const curProfile = selfProfileRef.current;
+        socketRef.current.emit('room:join', {
+          roomId: target.roomId,
+          clientId: stableClientIdRef.current,
+          authToken: getAccountSessionToken() || undefined,
+          password: target.password,
+          setPassword: target.setPassword,
+          captchaToken,
+          user: {
+            name: curProfile.name,
+            role: curProfile.role,
+            avatarId: curProfile.avatarId,
+            x: selfPosRef.current.x,
+            y: selfPosRef.current.y,
+            facing: selfPosRef.current.facing,
+            isMoving: false,
+            isFollowingTeacher: isFollowingRef.current,
+            isMicOn: false,
+            audioLevel: 0,
+            cursorX: null,
+            cursorY: null,
+            color: '#2563EB',
+            idleVariant: selfIdleVariantRef.current,
+            isAutoIdle: !isManualIdleLockRef.current,
+          },
+        });
+        return;
+      }
+
+      performSwitchRoom(target.roomId, {
+        password: target.password,
+        setPassword: target.setPassword,
+        captchaToken,
+      });
+    },
+    [pendingPrivateCaptcha, performSwitchRoom, roomId]
+  );
+
+  const handleCancelPrivateCaptcha = useCallback(() => {
+    const cancelledTarget = pendingPrivateCaptcha;
+    setPendingPrivateCaptcha(null);
+    if (entryPhaseRef.current === 'world-loading' && !isRoomSwitchingRef.current) {
+      setIsWorldRevealing(false);
+      setIsMapReady(false);
+      entryPhaseRef.current = 'character-select';
+      setEntryPhase('character-select');
+      setRoomId(DEFAULT_PUBLIC_ROOM_ID);
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', DEFAULT_PUBLIC_ROOM_ID);
+      window.history.replaceState({}, '', url.toString());
+      return;
+    }
+    if (cancelledTarget && cancelledTarget.roomId === roomId && !isPublicRoom(roomId)) {
+      const fallback =
+        previousJoinedRoomRef.current && previousJoinedRoomRef.current !== roomId
+          ? previousJoinedRoomRef.current
+          : DEFAULT_PUBLIC_ROOM_ID;
+      performSwitchRoom(fallback);
+    }
+  }, [pendingPrivateCaptcha, performSwitchRoom, roomId]);
+
+  const handleSubmitRoomPassword = useCallback((targetRoomId: string, password: string) => {
+    const curProfile = selfProfileRef.current;
+    socketRef.current?.emit('room:join', {
+      roomId: targetRoomId,
+      clientId: stableClientIdRef.current,
+      authToken: getAccountSessionToken() || undefined,
+      password,
+      user: {
+        name: curProfile.name,
+        role: curProfile.role,
+        avatarId: curProfile.avatarId,
+        x: selfPosRef.current.x,
+        y: selfPosRef.current.y,
+        facing: selfPosRef.current.facing,
+        isMoving: false,
+        isFollowingTeacher: isFollowingRef.current,
+        isMicOn: false,
+        audioLevel: 0,
+        cursorX: null,
+        cursorY: null,
+        color: '#2563EB',
+        idleVariant: selfIdleVariantRef.current,
+        isAutoIdle: !isManualIdleLockRef.current,
+      },
+    });
+  }, []);
+
+  const handleCancelRoomPassword = useCallback(() => {
+    setRoomPasswordPrompt(null);
+    if (entryPhaseRef.current === 'world-loading' && !isRoomSwitchingRef.current) {
+      setIsWorldRevealing(false);
+      setIsMapReady(false);
+      entryPhaseRef.current = 'character-select';
+      setEntryPhase('character-select');
+      setRoomId(DEFAULT_PUBLIC_ROOM_ID);
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', DEFAULT_PUBLIC_ROOM_ID);
+      window.history.replaceState({}, '', url.toString());
+      return;
+    }
+    const fallback =
+      previousJoinedRoomRef.current && previousJoinedRoomRef.current !== roomId
+        ? previousJoinedRoomRef.current
+        : DEFAULT_PUBLIC_ROOM_ID;
+    switchToRoom(fallback);
+  }, [roomId, switchToRoom]);
+
+  const handleUpdateRoomPassword = useCallback((nextPassword: string | null) => {
+    socketRef.current?.emit('room:set-password', { password: nextPassword });
+  }, []);
+
+  const anyModalOpen =
+    isProStudioOpen ||
+    Boolean(spectatingUserId) ||
+    Boolean(serverNoticeModal) ||
+    showAvatarModal ||
+    showAccountAuthModal ||
+    showDriveDrawer ||
+    showRoomPanel ||
+    showClearConfirm ||
+    Boolean(roomPasswordPrompt) ||
+    Boolean(pendingPrivateCaptcha) ||
+    Boolean(pendingLeaveAction) ||
+    Boolean(pendingModeration) ||
+    Boolean(pendingSummon) ||
+    Boolean(reportingImage) ||
+    showNotriUpgradeModal ||
+    showNotriCustomModal ||
+    showUserProfileModal;
+
+  // WASD / Arrow Keyboard Controls for Chibi Walking + Normal-Mode Tool Shortcuts (E/T/B/V) + Undo/Redo
   useEffect(() => {
-    if (!inWorkspace || entryPhase !== 'ready' || showAvatarModal) return;
+    if (!inWorkspace || entryPhase !== 'ready' || anyModalOpen) return;
     const clearKeys = () => {
       keysRef.current.up = false;
       keysRef.current.down = false;
@@ -1087,7 +2835,7 @@ export default function App() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+      if (isShortcutTargetEditable(target)) {
         return;
       }
 
@@ -1101,6 +2849,18 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && (keyLower === 'y' || e.code === 'KeyY')) {
         e.preventDefault();
         handleRedoRef.current();
+        return;
+      }
+
+      const nextShortcutTool = resolveNormalModeToolShortcut(e.key, {
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+      });
+      if (nextShortcutTool) {
+        e.preventDefault();
+        setTool(nextShortcutTool);
+        setSelectedObjectRef(null);
         return;
       }
 
@@ -1128,16 +2888,19 @@ export default function App() {
     window.addEventListener('blur', clearKeys);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      clearKeys();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clearKeys);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [entryPhase, inWorkspace, showAvatarModal]);
+  }, [anyModalOpen, entryPhase, inWorkspace]);
 
   // Smooth 60fps Chibi Movement + Follow-Teacher Steering + Game Camera Spring Loop
+  // Paused automatically while inside full-screen Pro Studio so 100% GPU/CPU goes to painting
+  // (Socket.IO room connection and live sync remain connected!)
   useEffect(() => {
-    if (!inWorkspace) return;
+    if (!inWorkspace || isProStudioOpen) return;
     let rafId = 0;
     let lastTime = performance.now();
 
@@ -1194,7 +2957,7 @@ export default function App() {
         keysRef.current,
         targetPoint,
         dt,
-        undefined,
+        getCharacterWalkSpeed(selfAvatarIdRef.current),
         INFO_CENTER_OBSTACLES,
         activeDrunkLevel >= 3
           ? { level: activeDrunkLevel, elapsedSeconds: now / 1000 }
@@ -1417,7 +3180,7 @@ export default function App() {
 
     rafId = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(rafId);
-  }, [emitMoveAction, inWorkspace, spatialStore]);
+  }, [emitMoveAction, inWorkspace, isProStudioOpen, spatialStore]);
 
   // Quiet ambient idle cadence: 50% gentle sway, 30% scratch head, 20% hands on hips (no auto emote badges).
   // Paused for Femme Soul (who uses her dedicated drinking/drunk progression) and manual/reaction locks.
@@ -1493,13 +3256,20 @@ export default function App() {
   }, [handleSelectIdle, selfIdleVariant]);
 
   // Per-Author Synchronous History Helper: ONLY tracks & restores elements owned by the current user!
+  const markPrivateDirty = useCallback(() => {
+    if (isPrivateRoomRef.current) {
+      setPrivateRoomDirty(true);
+    }
+  }, []);
+
   const pushUndoSnapshot = useCallback(() => {
     const mySlice = extractAuthorBoardSlice(boardStateRef.current, selfIdRef.current);
     undoStackRef.current = [...undoStackRef.current.slice(-39), mySlice];
     redoStackRef.current = [];
     setUndoCount(undoStackRef.current.length);
     setRedoCount(0);
-  }, []);
+    markPrivateDirty();
+  }, [markPrivateDirty]);
 
   const handleUndo = useCallback(() => {
     if (undoStackRef.current.length === 0) return;
@@ -1544,14 +3314,24 @@ export default function App() {
   handleUndoRef.current = handleUndo;
   handleRedoRef.current = handleRedo;
 
-  // Board Mutations (strict per-author ownership lock + 5000x5000 bounds)
   const handleCommitStroke = useCallback(
     (stroke: StrokeItem) => {
       pushUndoSnapshot();
+      const createdAt = stroke.createdAt ?? Date.now();
+      const authorId = selfIdRef.current;
+      const groupId =
+        stroke.groupId ??
+        resolveStrokeGroupId(
+          { ...stroke, authorId, createdAt },
+          boardStateRef.current.strokes,
+          { nowMs: createdAt }
+        );
       const ownedStroke: StrokeItem = {
         ...stroke,
-        authorId: selfIdRef.current,
+        authorId,
         authorName: stroke.authorName || selfProfileRef.current.name,
+        createdAt,
+        groupId,
       };
       const nextStrokes = [...boardStateRef.current.strokes, ownedStroke];
       boardStateRef.current = { ...boardStateRef.current, strokes: nextStrokes };
@@ -1564,44 +3344,140 @@ export default function App() {
   const handleDeleteStroke = useCallback(
     (strokeId: string) => {
       const target = boardStateRef.current.strokes.find((s) => s.id === strokeId);
-      if (target && !canUserDeleteElement(target.authorId, selfIdRef.current)) {
-        showToast('Nét vẽ này đã được khóa — không thể xóa nét vẽ của người khác.');
+      if (target && !canUserDeleteElement(target.authorId, selfIdRef.current, isAdminRef.current)) {
+        showToast('Nét vẽ này đã được khóa bởi người tạo.');
         return;
       }
       pushUndoSnapshot();
       const nextStrokes = boardStateRef.current.strokes.filter((s) => s.id !== strokeId);
       boardStateRef.current = { ...boardStateRef.current, strokes: nextStrokes };
       setStrokes(nextStrokes);
-      socketRef.current?.emit('stroke:delete', strokeId);
+      setSelectedObjectRef((prev) => (prev?.kind === 'stroke' && prev.id === strokeId ? null : prev));
+      socketRef.current?.emit(
+        'stroke:delete',
+        isAdminRef.current ? { id: strokeId, confirmed: true } : strokeId
+      );
     },
     [pushUndoSnapshot, showToast]
   );
 
-  const handleMoveStroke = useCallback((strokeId: string, dx: number, dy: number) => {
-    const target = boardStateRef.current.strokes.find((s) => s.id === strokeId);
-    if (!target) return;
-    const onlineIds = usersRef.current.map((u) => u.id);
-    if (!canUserMoveStroke(target.authorId, selfIdRef.current, onlineIds)) return;
-    const movedStroke: StrokeItem = {
-      ...target,
-      points: target.points.map((pt) => ({
-        ...pt,
-        x: Math.max(0, Math.min(WORLD_WIDTH, pt.x + dx)),
-        y: Math.max(0, Math.min(WORLD_HEIGHT, pt.y + dy)),
-      })),
-    };
-    const nextStrokes = boardStateRef.current.strokes.map((s) =>
-      s.id === strokeId ? movedStroke : s
-    );
-    boardStateRef.current = { ...boardStateRef.current, strokes: nextStrokes };
-    setStrokes(nextStrokes);
-    socketRef.current?.emit('stroke:add', movedStroke);
-  }, []);
+  const handleBatchDeleteStrokes = useCallback(
+    (strokeIds: string[]) => {
+      if (!strokeIds || strokeIds.length === 0) return;
+      const requested = new Set(strokeIds);
+      const deletableIds = boardStateRef.current.strokes
+        .filter(
+          (s) =>
+            requested.has(s.id) &&
+            (canUserDeleteElement(s.authorId, selfIdRef.current, isAdminRef.current) ||
+              canEditElement(
+                s.authorId,
+                selfIdRef.current,
+                s.id,
+                editGrantIdRef.current,
+                isAdminRef.current
+              ))
+        )
+        .map((s) => s.id);
+      if (deletableIds.length === 0) return;
+
+      pushUndoSnapshot();
+      const deletableSet = new Set(deletableIds);
+      const nextStrokes = boardStateRef.current.strokes.filter((s) => !deletableSet.has(s.id));
+      boardStateRef.current = { ...boardStateRef.current, strokes: nextStrokes };
+      setStrokes(nextStrokes);
+      setSelectedObjectRef((prev) => (prev?.kind === 'stroke' && deletableSet.has(prev.id) ? null : prev));
+      socketRef.current?.emit('stroke:delete-batch', {
+        ids: deletableIds,
+        confirmed: isAdminRef.current,
+      });
+    },
+    [pushUndoSnapshot]
+  );
+
+  const handleUpdateStroke = useCallback(
+    (stroke: StrokeItem) => {
+      const existing = boardStateRef.current.strokes.find((s) => s.id === stroke.id);
+      if (
+        existing &&
+        !canEditElement(
+          existing.authorId,
+          selfIdRef.current,
+          existing.id,
+          editGrantIdRef.current,
+          isAdminRef.current
+        )
+      ) {
+        showToast('Nét vẽ này đã được khóa bởi người tạo.');
+        return;
+      }
+      const ownedStroke: StrokeItem = {
+        ...stroke,
+        authorId: existing?.authorId ?? selfIdRef.current,
+        authorName: existing?.authorName || stroke.authorName || selfProfileRef.current.name,
+      };
+      const nextStrokes = boardStateRef.current.strokes.map((s) =>
+        s.id === ownedStroke.id ? ownedStroke : s
+      );
+      boardStateRef.current = { ...boardStateRef.current, strokes: nextStrokes };
+      setStrokes(nextStrokes);
+      markPrivateDirty();
+      socketRef.current?.emit('stroke:update', ownedStroke);
+    },
+    [markPrivateDirty, showToast]
+  );
+
+  const handleBatchUpdateStrokes = useCallback(
+    (updatedStrokes: StrokeItem[]) => {
+      if (!updatedStrokes || updatedStrokes.length === 0) return;
+      const existingById = new Map(boardStateRef.current.strokes.map((s) => [s.id, s]));
+      const allowedUpdates = new Map<string, StrokeItem>();
+      for (const stroke of updatedStrokes) {
+        const existing = existingById.get(stroke.id);
+        if (
+          existing &&
+          !canEditElement(
+            existing.authorId,
+            selfIdRef.current,
+            existing.id,
+            editGrantIdRef.current,
+            isAdminRef.current
+          )
+        ) {
+          continue;
+        }
+        allowedUpdates.set(stroke.id, {
+          ...stroke,
+          authorId: existing?.authorId ?? selfIdRef.current,
+          authorName: existing?.authorName || stroke.authorName || selfProfileRef.current.name,
+        });
+      }
+      if (allowedUpdates.size === 0) return;
+
+      const nextStrokes = boardStateRef.current.strokes.map((s) => allowedUpdates.get(s.id) ?? s);
+      boardStateRef.current = { ...boardStateRef.current, strokes: nextStrokes };
+      setStrokes(nextStrokes);
+      markPrivateDirty();
+      for (const updated of allowedUpdates.values()) {
+        socketRef.current?.emit('stroke:update', updated);
+      }
+    },
+    [markPrivateDirty]
+  );
 
   const handleUpsertText = useCallback(
     (item: TextItem) => {
       const existing = boardStateRef.current.texts.find((t) => t.id === item.id);
-      if (existing && !canUserDeleteElement(existing.authorId, selfIdRef.current)) {
+      if (
+        existing &&
+        !canEditElement(
+          existing.authorId,
+          selfIdRef.current,
+          existing.id,
+          editGrantIdRef.current,
+          isAdminRef.current
+        )
+      ) {
         showToast('Khung chữ này đã được khóa bởi người tạo.');
         return;
       }
@@ -1625,21 +3501,23 @@ export default function App() {
         width: clampedPos.width,
         authorId: existing?.authorId ?? selfIdRef.current,
         authorName: existing?.authorName || item.authorName || selfProfileRef.current.name,
+        emptySince: syncTextEmptyTimestamp(item.text, existing?.emptySince ?? item.emptySince, Date.now()),
       };
       const nextTexts = isNew
         ? [...boardStateRef.current.texts, ownedItem]
         : boardStateRef.current.texts.map((t) => (t.id === ownedItem.id ? ownedItem : t));
       boardStateRef.current = { ...boardStateRef.current, texts: nextTexts };
       setTexts(nextTexts);
+      markPrivateDirty();
       socketRef.current?.emit('text:upsert', ownedItem);
     },
-    [pushUndoSnapshot, showToast]
+    [markPrivateDirty, pushUndoSnapshot, showToast]
   );
 
   const handleDeleteText = useCallback(
     (id: string) => {
       const target = boardStateRef.current.texts.find((t) => t.id === id);
-      if (target && !canUserDeleteElement(target.authorId, selfIdRef.current)) {
+      if (target && !canUserDeleteElement(target.authorId, selfIdRef.current, isAdminRef.current)) {
         showToast('Bạn chỉ có thể xóa phần tử do chính mình tạo.');
         return;
       }
@@ -1648,17 +3526,61 @@ export default function App() {
       boardStateRef.current = { ...boardStateRef.current, texts: nextTexts };
       setTexts(nextTexts);
       setSelectedObjectRef((prev) => (prev?.kind === 'text' && prev.id === id ? null : prev));
-      socketRef.current?.emit('text:delete', id);
+      socketRef.current?.emit(
+        'text:delete',
+        isAdminRef.current ? { id, confirmed: true } : id
+      );
     },
     [pushUndoSnapshot, showToast]
   );
 
+  // Stage 3: Client-side sweep auto-deleting own empty text boxes after 60s when not actively edited
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const myId = selfIdRef.current;
+      const expiredIds = boardStateRef.current.texts
+        .filter(
+          (item) =>
+            item.authorId === myId &&
+            shouldAutoDeleteEmptyText(
+              item,
+              now,
+              editingTextIdRef.current,
+              ANVA_CONFIG.roomTools.emptyTextAutoDeleteMs
+            )
+        )
+        .map((item) => item.id);
+      if (expiredIds.length === 0) return;
+
+      const expiredSet = new Set(expiredIds);
+      const nextTexts = boardStateRef.current.texts.filter((t) => !expiredSet.has(t.id));
+      boardStateRef.current = { ...boardStateRef.current, texts: nextTexts };
+      setTexts(nextTexts);
+      setSelectedObjectRef((prev) =>
+        prev?.kind === 'text' && expiredSet.has(prev.id) ? null : prev
+      );
+      for (const id of expiredIds) {
+        socketRef.current?.emit('text:delete', id);
+      }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const handleUpsertImage = useCallback(
     (item: BoardImageItem) => {
       const existing = boardStateRef.current.images.find((im) => im.id === item.id);
-      const onlineIds = usersRef.current.map((u) => u.id);
-      if (existing && !canUserManageImageLayer(existing.authorId, selfIdRef.current, onlineIds)) {
-        showToast('Hình ảnh này đang được khóa bởi người tạo đang online.');
+      if (
+        existing &&
+        !canEditElement(
+          existing.authorId,
+          selfIdRef.current,
+          existing.id,
+          editGrantIdRef.current,
+          isAdminRef.current
+        )
+      ) {
+        showToast('Hình ảnh này đã được khóa bởi người tạo.');
         return;
       }
       const isNew = !existing;
@@ -1688,15 +3610,16 @@ export default function App() {
         : boardStateRef.current.images.map((im) => (im.id === ownedItem.id ? ownedItem : im));
       boardStateRef.current = { ...boardStateRef.current, images: nextImages };
       setImages(nextImages);
+      markPrivateDirty();
       socketRef.current?.emit('image:upsert', ownedItem);
     },
-    [pushUndoSnapshot, showToast]
+    [markPrivateDirty, pushUndoSnapshot, showToast]
   );
 
   const handleDeleteImage = useCallback(
     (id: string) => {
       const target = boardStateRef.current.images.find((im) => im.id === id);
-      if (target && !canUserDeleteElement(target.authorId, selfIdRef.current)) {
+      if (target && !canUserDeleteElement(target.authorId, selfIdRef.current, isAdminRef.current)) {
         showToast('Bạn chỉ có thể xóa hình ảnh do chính mình thêm.');
         return;
       }
@@ -1705,15 +3628,152 @@ export default function App() {
       boardStateRef.current = { ...boardStateRef.current, images: nextImages };
       setImages(nextImages);
       setSelectedObjectRef((prev) => (prev?.kind === 'image' && prev.id === id ? null : prev));
-      socketRef.current?.emit('image:delete', id);
+      setImageInteractions((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      socketRef.current?.emit(
+        'image:delete',
+        isAdminRef.current ? { id, confirmed: true } : id
+      );
     },
     [pushUndoSnapshot, showToast]
+  );
+
+  const handleToggleImageHeart = useCallback(
+    (imageId: string) => {
+      const sock = socketRef.current;
+      if (!sock?.connected) {
+        showToast('Đang kết nối lại máy chủ, vui lòng thử lại sau giây lát.');
+        return;
+      }
+      sock.emit(
+        'image:heart',
+        { imageId },
+        (res?: { ok: boolean; state?: ImageInteractionState; error?: string }) => {
+          if (res?.state) {
+            setImageInteractions((prev) => ({
+              ...prev,
+              [res.state!.imageId]: res.state!,
+            }));
+          } else if (res && !res.ok && res.error) {
+            showToast(res.error);
+          }
+        }
+      );
+    },
+    [showToast]
+  );
+
+  const handleToggleImageDeleteVote = useCallback(
+    (imageId: string) => {
+      const sock = socketRef.current;
+      if (!sock?.connected) {
+        showToast('Đang kết nối lại máy chủ, vui lòng thử lại sau giây lát.');
+        return;
+      }
+      sock.emit(
+        'image:vote-delete',
+        { imageId },
+        (res?: {
+          ok: boolean;
+          reason?: 'min-members' | 'immune' | 'not-found';
+          state?: ImageInteractionState;
+          error?: string;
+        }) => {
+          if (res?.state) {
+            setImageInteractions((prev) => ({
+              ...prev,
+              [res.state!.imageId]: res.state!,
+            }));
+          }
+          if (res && !res.ok && res.error) {
+            showToast(res.error);
+          }
+        }
+      );
+    },
+    [showToast]
+  );
+
+  const handleToggleStrokeGroupDeleteVote = useCallback(
+    (groupId: string) => {
+      const sock = socketRef.current;
+      if (!sock?.connected) {
+        showToast('Đang kết nối lại máy chủ, vui lòng thử lại sau giây lát.');
+        return;
+      }
+      sock.emit(
+        'stroke-group:vote-delete',
+        { groupId },
+        (res?: {
+          ok: boolean;
+          reason?: 'min-members' | 'not-found';
+          state?: StrokeGroupModerationState;
+          error?: string;
+        }) => {
+          if (res?.state) {
+            setStrokeGroupModerations((prev) => ({
+              ...prev,
+              [res.state!.groupId]: res.state!,
+            }));
+          }
+          if (res && !res.ok && res.error) {
+            showToast(res.error);
+          }
+        }
+      );
+    },
+    [showToast]
+  );
+
+  const handleOpenImageReport = useCallback((image: BoardImageItem) => {
+    setReportingImage(image);
+  }, []);
+
+  const handleSubmitImageReport = useCallback(
+    (imageId: string, reason: string) => {
+      const sock = socketRef.current;
+      if (!sock?.connected) {
+        showToast('Đang kết nối lại máy chủ, không thể gửi báo cáo lúc này.');
+        return;
+      }
+      setIsSubmittingReport(true);
+      sock.emit(
+        'image:report',
+        { imageId, reason },
+        (res?: { ok: boolean; duplicate?: boolean; reportCount?: number; error?: string }) => {
+          setIsSubmittingReport(false);
+          if (res?.ok) {
+            setReportingImage(null);
+            showToast('Đã gửi báo cáo hình ảnh đến quản trị viên.');
+          } else {
+            showToast(res?.error || 'Bạn đã báo cáo hình ảnh này trước đó rồi.');
+            if (res?.duplicate) {
+              setReportingImage(null);
+            }
+          }
+        }
+      );
+    },
+    [showToast]
   );
 
   const handleUpsertShape = useCallback(
     (item: ShapeItem) => {
       const existing = boardStateRef.current.shapes.find((sh) => sh.id === item.id);
-      if (existing && !canUserDeleteElement(existing.authorId, selfIdRef.current)) {
+      if (
+        existing &&
+        !canEditElement(
+          existing.authorId,
+          selfIdRef.current,
+          existing.id,
+          editGrantIdRef.current,
+          isAdminRef.current
+        )
+      ) {
         showToast('Hình dạng này đã được khóa bởi người tạo.');
         return;
       }
@@ -1744,15 +3804,16 @@ export default function App() {
         : boardStateRef.current.shapes.map((sh) => (sh.id === ownedItem.id ? ownedItem : sh));
       boardStateRef.current = { ...boardStateRef.current, shapes: nextShapes };
       setShapes(nextShapes);
+      markPrivateDirty();
       socketRef.current?.emit('shape:upsert', ownedItem);
     },
-    [pushUndoSnapshot, showToast]
+    [markPrivateDirty, pushUndoSnapshot, showToast]
   );
 
   const handleDeleteShape = useCallback(
     (id: string) => {
       const target = boardStateRef.current.shapes.find((sh) => sh.id === id);
-      if (target && !canUserDeleteElement(target.authorId, selfIdRef.current)) {
+      if (target && !canUserDeleteElement(target.authorId, selfIdRef.current, isAdminRef.current)) {
         showToast('Bạn chỉ có thể xóa hình dạng do chính mình vẽ.');
         return;
       }
@@ -1761,45 +3822,54 @@ export default function App() {
       boardStateRef.current = { ...boardStateRef.current, shapes: nextShapes };
       setShapes(nextShapes);
       setSelectedObjectRef((prev) => (prev?.kind === 'shape' && prev.id === id ? null : prev));
-      socketRef.current?.emit('shape:delete', id);
+      socketRef.current?.emit(
+        'shape:delete',
+        isAdminRef.current ? { id, confirmed: true } : id
+      );
     },
     [pushUndoSnapshot, showToast]
   );
 
   const handleUpsertBarrier = useCallback(
     (item: BarrierZoneItem) => {
-      const existing = (boardStateRef.current.barriers ?? []).find((b) => b.id === item.id);
-      if (existing && !canUserDeleteElement(existing.authorId, selfIdRef.current)) {
-        showToast('Vùng kết giới này đã được khóa bởi người tạo.');
+      const curBarriers = boardStateRef.current.barriers ?? [];
+      const existing = curBarriers.find((b) => b.id === item.id);
+      if (!existing) {
+        showToast(BARRIER_LOCKED_NOTICE);
         return;
       }
-      const isNew = !existing;
-      if (isNew) {
-        pushUndoSnapshot();
+      if (
+        !canEditElement(
+          existing.authorId,
+          selfIdRef.current,
+          existing.id,
+          editGrantIdRef.current,
+          isAdminRef.current
+        )
+      ) {
+        showToast('Vùng kết giới này đã được khóa bởi người tạo.');
+        return;
       }
       const clamped = clampRectToWorld(item.x, item.y, item.width, item.height, WORLD_WIDTH, WORLD_HEIGHT, 80);
       const ownedItem: BarrierZoneItem = {
         ...item,
         ...clamped,
-        authorId: existing?.authorId ?? selfIdRef.current,
-        authorName: existing?.authorName || item.authorName || selfProfileRef.current.name,
+        authorId: existing.authorId ?? selfIdRef.current,
+        authorName: existing.authorName || item.authorName || selfProfileRef.current.name,
       };
-      const curBarriers = boardStateRef.current.barriers ?? [];
-      const nextBarriers = isNew
-        ? [...curBarriers, ownedItem]
-        : curBarriers.map((b) => (b.id === ownedItem.id ? ownedItem : b));
+      const nextBarriers = curBarriers.map((b) => (b.id === ownedItem.id ? ownedItem : b));
       boardStateRef.current = { ...boardStateRef.current, barriers: nextBarriers };
       setBarriers(nextBarriers);
       socketRef.current?.emit('barrier:upsert', ownedItem);
     },
-    [pushUndoSnapshot, showToast]
+    [showToast]
   );
 
   const handleDeleteBarrier = useCallback(
     (id: string) => {
       const curBarriers = boardStateRef.current.barriers ?? [];
       const target = curBarriers.find((b) => b.id === id);
-      if (target && !canUserDeleteElement(target.authorId, selfIdRef.current)) {
+      if (target && !canUserDeleteElement(target.authorId, selfIdRef.current, isAdminRef.current)) {
         showToast('Bạn chỉ có thể xóa kết giới do chính mình tạo.');
         return;
       }
@@ -1808,10 +3878,119 @@ export default function App() {
       boardStateRef.current = { ...boardStateRef.current, barriers: nextBarriers };
       setBarriers(nextBarriers);
       setSelectedObjectRef((prev) => (prev?.kind === 'barrier' && prev.id === id ? null : prev));
-      socketRef.current?.emit('barrier:delete', id);
+      socketRef.current?.emit(
+        'barrier:delete',
+        isAdminRef.current ? { id, confirmed: true } : id
+      );
     },
     [pushUndoSnapshot, showToast]
   );
+
+  const isPrivateHostSelf = isPrivateRoom && Boolean(roomHostId && roomHostId === selfId);
+  const canModerate = Boolean(isAdminSelf || isPrivateHostSelf);
+
+  const findAuthorIdForRef = useCallback((ref: NonNullable<SelectedObjectRef>): string | undefined => {
+    const b = boardStateRef.current;
+    if (ref.kind === 'stroke') return b.strokes.find((s) => s.id === ref.id)?.authorId;
+    if (ref.kind === 'text') return b.texts.find((item) => item.id === ref.id)?.authorId;
+    if (ref.kind === 'image') return b.images.find((im) => im.id === ref.id)?.authorId;
+    if (ref.kind === 'shape') return b.shapes.find((sh) => sh.id === ref.id)?.authorId;
+    if (ref.kind === 'barrier') return (b.barriers ?? []).find((bar) => bar.id === ref.id)?.authorId;
+    return undefined;
+  }, []);
+
+  const handleDoubleSelect = useCallback(
+    (ref: NonNullable<SelectedObjectRef>) => {
+      const authorId = findAuthorIdForRef(ref);
+      if (canEditElement(authorId, selfIdRef.current, ref.id, editGrantIdRef.current, isAdminRef.current)) {
+        setSelectedObjectRef(ref);
+        return;
+      }
+      if (!canModerate) return;
+      setPendingModeration({ mode: 'edit', ref });
+    },
+    [canModerate, findAuthorIdForRef]
+  );
+
+  const handleRequestDelete = useCallback(
+    (ref: NonNullable<SelectedObjectRef>) => {
+      const authorId = findAuthorIdForRef(ref);
+      if (canUserDeleteElement(authorId, selfIdRef.current, isAdminRef.current)) {
+        if (ref.kind === 'stroke') handleDeleteStroke(ref.id);
+        else if (ref.kind === 'text') handleDeleteText(ref.id);
+        else if (ref.kind === 'image') handleDeleteImage(ref.id);
+        else if (ref.kind === 'shape') handleDeleteShape(ref.id);
+        else if (ref.kind === 'barrier') handleDeleteBarrier(ref.id);
+        return;
+      }
+      if (!canModerate) return;
+      setPendingModeration({ mode: 'delete', ref });
+    },
+    [
+      canModerate,
+      findAuthorIdForRef,
+      handleDeleteBarrier,
+      handleDeleteImage,
+      handleDeleteShape,
+      handleDeleteStroke,
+      handleDeleteText,
+    ]
+  );
+
+  const handleConfirmModeration = useCallback(() => {
+    if (!pendingModeration) return;
+    const { mode, ref } = pendingModeration;
+    setPendingModeration(null);
+    if (mode === 'edit') {
+      socketRef.current?.emit(
+        'board:authorize-edit',
+        { kind: ref.kind, id: ref.id, confirmed: true },
+        (allowed: boolean) => {
+          if (allowed) {
+            setEditGrantId(ref.id);
+            setSelectedObjectRef(ref);
+            showToast(t('Đã mở quyền chỉnh sửa phần tử này.', 'Edit access granted for this element.'));
+          } else {
+            showToast(t('Không có quyền chỉnh sửa phần tử này.', 'Cannot edit this element.'));
+          }
+        }
+      );
+      return;
+    }
+
+    // Confirmed moderator delete
+    if (ref.kind === 'stroke') {
+      const nextStrokes = boardStateRef.current.strokes.filter((s) => s.id !== ref.id);
+      boardStateRef.current = { ...boardStateRef.current, strokes: nextStrokes };
+      setStrokes(nextStrokes);
+      socketRef.current?.emit('stroke:delete', { id: ref.id, confirmed: true });
+    } else if (ref.kind === 'text') {
+      const nextTexts = boardStateRef.current.texts.filter((item) => item.id !== ref.id);
+      boardStateRef.current = { ...boardStateRef.current, texts: nextTexts };
+      setTexts(nextTexts);
+      socketRef.current?.emit('text:delete', { id: ref.id, confirmed: true });
+    } else if (ref.kind === 'image') {
+      const nextImages = boardStateRef.current.images.filter((im) => im.id !== ref.id);
+      boardStateRef.current = { ...boardStateRef.current, images: nextImages };
+      setImages(nextImages);
+      socketRef.current?.emit('image:delete', { id: ref.id, confirmed: true });
+    } else if (ref.kind === 'shape') {
+      const nextShapes = boardStateRef.current.shapes.filter((sh) => sh.id !== ref.id);
+      boardStateRef.current = { ...boardStateRef.current, shapes: nextShapes };
+      setShapes(nextShapes);
+      socketRef.current?.emit('shape:delete', { id: ref.id, confirmed: true });
+    } else if (ref.kind === 'barrier') {
+      const nextBarriers = (boardStateRef.current.barriers ?? []).filter((b) => b.id !== ref.id);
+      boardStateRef.current = { ...boardStateRef.current, barriers: nextBarriers };
+      setBarriers(nextBarriers);
+      socketRef.current?.emit('barrier:delete', { id: ref.id, confirmed: true });
+    }
+    setSelectedObjectRef((prev) => (prev?.id === ref.id ? null : prev));
+    if (editGrantIdRef.current === ref.id) {
+      setEditGrantId(null);
+    }
+    markPrivateDirty();
+  }, [markPrivateDirty, pendingModeration, showToast, t]);
 
   const handleChangeObjectLayer = useCallback(
     (kind: 'text' | 'image' | 'shape', id: string, action: LayerAction) => {
@@ -1823,20 +4002,19 @@ export default function App() {
       ];
       if (kind === 'text') {
         const target = cur.texts.find((t) => t.id === id);
-        if (!target || !canUserDeleteElement(target.authorId, selfIdRef.current)) return;
+        if (!target || !canUserDeleteElement(target.authorId, selfIdRef.current, isAdminRef.current)) return;
         pushUndoSnapshot();
         const nextZ = computeLayerZIndex(allZ, target.zIndex ?? 19, action);
         handleUpsertText({ ...target, zIndex: nextZ });
       } else if (kind === 'image') {
         const target = cur.images.find((im) => im.id === id);
-        const onlineIds = usersRef.current.map((u) => u.id);
-        if (!target || !canUserManageImageLayer(target.authorId, selfIdRef.current, onlineIds)) return;
+        if (!target || !canUserDeleteElement(target.authorId, selfIdRef.current, isAdminRef.current)) return;
         pushUndoSnapshot();
         const nextZ = computeLayerZIndex(allZ, target.zIndex ?? 13, action);
         handleUpsertImage({ ...target, zIndex: nextZ });
       } else if (kind === 'shape') {
         const target = cur.shapes.find((sh) => sh.id === id);
-        if (!target || !canUserDeleteElement(target.authorId, selfIdRef.current)) return;
+        if (!target || !canUserDeleteElement(target.authorId, selfIdRef.current, isAdminRef.current)) return;
         pushUndoSnapshot();
         const nextZ = computeLayerZIndex(allZ, target.zIndex ?? 15, action);
         handleUpsertShape({ ...target, zIndex: nextZ });
@@ -1871,54 +4049,171 @@ export default function App() {
     [handleUpsertText]
   );
 
+  const handleOpenProArtworkForEdit = useCallback(
+    (image: BoardImageItem) => {
+      if (image.isProArtwork !== true || image.authorId !== selfIdRef.current) {
+        return;
+      }
+      setSelectedObjectRef(null);
+      setSpectatingUserId(null);
+      setEditingProArtwork(image);
+      setIsProStudioOpen(true);
+    },
+    []
+  );
+
   const handleInsertImageDataUrl = useCallback(
-    (dataUrl: string, name: string) => {
-      const img = new Image();
-      img.onload = () => {
-        const maxW = 480;
-        const ratio = img.naturalHeight / Math.max(1, img.naturalWidth);
-        const w = Math.min(maxW, Math.max(200, img.naturalWidth));
-        const h = Math.round(w * ratio);
+    (
+      dataUrl: string,
+      name: string,
+      options?: {
+        isProArtwork?: boolean;
+        targetImageId?: string;
+        updateExisting?: boolean;
+        worldPos?: { x: number; y: number };
+      }
+    ) => {
+      void (async () => {
+        let naturalWidth = 320;
+        let naturalHeight = 240;
+        let finalSrc = dataUrl;
+
+        const sealed = await sealImageToVault(getApiBaseUrl(), dataUrl, roomId);
+        if (sealed?.blocked) {
+          showToast(
+            sealed.error ||
+              t(
+                'Ảnh có dấu hiệu nội dung nhạy cảm (NSFW / 18+) và đã bị bộ lọc tự động từ chối.',
+                'This image was blocked by the automatic NSFW / 18+ safety filter.'
+              )
+          );
+          return;
+        }
+        if (sealed) {
+          naturalWidth = sealed.width;
+          naturalHeight = sealed.height;
+          finalSrc = sealed.src;
+        } else {
+          const dims = await decodeImageDimensionsSafe(dataUrl);
+          if (!dims) return;
+          naturalWidth = dims.width;
+          naturalHeight = dims.height;
+        }
+
+        if (options?.updateExisting && options.targetImageId) {
+          const existing = boardStateRef.current.images.find(
+            (im) => im.id === options.targetImageId
+          );
+          if (existing && existing.authorId === selfIdRef.current) {
+            const aspect = naturalHeight / Math.max(1, naturalWidth);
+            const nextWidth = existing.width;
+            const nextHeight = Math.max(32, Math.round(nextWidth * aspect));
+            const updated: BoardImageItem = {
+              ...existing,
+              src: finalSrc,
+              name: name || existing.name,
+              width: nextWidth,
+              height: nextHeight,
+              isProArtwork: true,
+            };
+            handleUpsertImage(updated);
+            setSelectedObjectRef({ kind: 'image', id: updated.id });
+            setTool('select');
+            return;
+          }
+        }
+
+        // Regular users are limited to 3 new images per day; NÔTRI and Admin are unlimited
+        const canUploadUnlimited =
+          isAdminRef.current || isNotriSelfRef.current || dailyImageQuotaRef.current.unlimited;
+        if (!canUploadUnlimited && dailyImageQuotaRef.current.used >= REGULAR_DAILY_IMAGE_LIMIT) {
+          const msg = `Bạn đã đạt hạn mức ${REGULAR_DAILY_IMAGE_LIMIT} ảnh hôm nay. Nâng cấp NÔTRI để đăng ảnh không giới hạn!`;
+          showToast(msg);
+          setNotriUpgradeReason(msg);
+          setShowNotriUpgradeModal(true);
+          return;
+        }
+
+        const { width: w, height: h } = computeInitialBoardImageSize(naturalWidth, naturalHeight);
+        const anchorX = options?.worldPos ? options.worldPos.x : cameraRef.current.x;
+        const anchorY = options?.worldPos ? options.worldPos.y : cameraRef.current.y;
+        const targetX = Math.round(anchorX - w / 2);
+        const targetY = Math.round(anchorY - h / 2);
+        const restricted = checkRectRestrictedPlacement(
+          targetX,
+          targetY,
+          w,
+          h,
+          boardStateRef.current.barriers ?? [],
+          usersRef.current,
+          { selfId: selfIdRef.current }
+        );
+        if (restricted.blocked) {
+          showToast(
+            t(
+              'Không thể chèn ảnh ngoài phạm vi 5000×5000.',
+              'Cannot place image outside the 5000×5000 world bounds.'
+            )
+          );
+          return;
+        }
         const clamped = clampRectToWorld(
-          Math.round(cameraRef.current.x - w / 2),
-          Math.round(cameraRef.current.y - h / 2),
+          targetX,
+          targetY,
           w,
           h,
           WORLD_WIDTH,
           WORLD_HEIGHT,
-          120
+          48
         );
+        const activeAccount = accountUserRef.current;
+        const authorHandle = activeAccount
+          ? `@${activeAccount.username}`
+          : `@${(selfProfileRef.current.name || 'Khách').replace(/^@+/, '')}`;
+        const guestExpiresAt = activeAccount ? undefined : Date.now() + 24 * 60 * 60 * 1000;
         const item: BoardImageItem = {
-          id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          id:
+            options?.targetImageId ||
+            `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           authorId: selfIdRef.current,
           authorName: selfProfileRef.current.name,
+          authorHandle,
+          expiresAt: guestExpiresAt,
           x: clamped.x,
           y: clamped.y,
           width: clamped.width,
           height: clamped.height,
-          src: dataUrl,
+          src: finalSrc,
           name,
           opacity: 1,
           zIndex: 13,
           borderEnabled: false,
           shadowEnabled: false,
           borderRadius: 0,
+          isProArtwork: options?.isProArtwork ? true : undefined,
         };
         handleUpsertImage(item);
         setSelectedObjectRef({ kind: 'image', id: item.id });
         setTool('select');
-      };
-      img.src = dataUrl;
+        if (!activeAccount) {
+          showToast(
+            t(
+              'Ảnh đăng khi chưa đăng nhập sẽ tự động xóa sau 24 giờ. Đăng nhập để lưu lâu dài!',
+              'Guest images are automatically deleted after 24 hours. Sign in to keep them!'
+            )
+          );
+        }
+      })();
     },
-    [handleUpsertImage]
+    [handleUpsertImage, roomId, showToast, t]
   );
 
   const handleImportLocalImage = useCallback(
-    (file: File) => {
+    (file: File, worldPos?: { x: number; y: number }) => {
       const reader = new FileReader();
       reader.onload = () => {
         if (typeof reader.result === 'string') {
-          handleInsertImageDataUrl(reader.result, file.name);
+          handleInsertImageDataUrl(reader.result, file.name, worldPos ? { worldPos } : undefined);
         }
       };
       reader.readAsDataURL(file);
@@ -2030,51 +4325,80 @@ export default function App() {
 
   // Chibi Actions
   const handleApplyAvatar = useCallback(
-    (data: { avatarId: string; name: string; role: UserRole }) => {
-      selfProfileRef.current = data;
-      setSelfProfile(data);
-      saveProfileToStorage(data);
+    (data: { avatarId: string; name: string; role: UserRole; roomId: string }) => {
+      const profileData: SavedProfile = {
+        avatarId: data.avatarId,
+        name: data.name,
+        role: data.role,
+      };
+      selfProfileRef.current = profileData;
+      setSelfProfile(profileData);
+      saveProfileToStorage(profileData);
       femmeSoulStateRef.current = createInitialFemmeSoulState();
       autoDrunkWanderTargetRef.current = null;
       isManualIdleLockRef.current = false;
       setSelfIdleVariant('calmBreathe');
       const nextFollow = data.role === 'teacher' ? false : isFollowingRef.current;
       setIsFollowingTeacher(nextFollow);
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.id === selfIdRef.current
-            ? {
-                ...u,
-                avatarId: data.avatarId,
-                name: data.name,
-                role: data.role,
-                isFollowingTeacher: nextFollow,
-                idleVariant: 'calmBreathe',
-                drunkLevel: 0,
-                isAutoIdle: true,
-              }
-            : u
-        )
-      );
-      socketRef.current?.emit('avatar:update', {
-        avatarId: data.avatarId,
-        name: data.name,
-        role: data.role,
-        isFollowingTeacher: nextFollow,
-        idleVariant: 'calmBreathe',
-        drunkLevel: 0,
-        isAutoIdle: true,
-      });
-      if (vpsUserRef.current) {
-        vpsUpdateProfile({
+      const nextIsNotri = hasNotriAccess(data.name, accountUserRef.current ?? undefined);
+      isNotriSelfRef.current = nextIsNotri;
+
+      const targetRoom = normalizeRoomCode(data.roomId || DEFAULT_PUBLIC_ROOM_ID);
+      const isInitialEntry =
+        entryPhaseRef.current === 'opening' || entryPhaseRef.current === 'character-select';
+
+      if (isInitialEntry) {
+        previousJoinedRoomRef.current = targetRoom;
+        setRoomId(targetRoom);
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', targetRoom);
+        window.history.replaceState({}, '', url.toString());
+        handleEntryCharacterDone(targetRoom);
+      } else {
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === selfIdRef.current
+              ? {
+                  ...u,
+                  avatarId: data.avatarId,
+                  name: data.name,
+                  role: data.role,
+                  isNotri: nextIsNotri,
+                  notriStyle: nextIsNotri ? notriStyleRef.current : undefined,
+                  customAvatarUrl: nextIsNotri ? notriStyleRef.current.customAvatarUrl ?? null : null,
+                  isFollowingTeacher: nextFollow,
+                  idleVariant: 'calmBreathe',
+                  drunkLevel: 0,
+                  isAutoIdle: true,
+                }
+              : u
+          )
+        );
+        socketRef.current?.emit('avatar:update', {
+          avatarId: data.avatarId,
+          name: data.name,
+          role: data.role,
+          notriStyle: nextIsNotri ? notriStyleRef.current : undefined,
+          isFollowingTeacher: nextFollow,
+          idleVariant: 'calmBreathe',
+          drunkLevel: 0,
+          isAutoIdle: true,
+        });
+        if (targetRoom !== roomId) {
+          switchToRoom(targetRoom);
+        }
+      }
+
+      if (accountUserRef.current) {
+        accountUpdateProfile({
           displayName: data.name,
           avatarId: data.avatarId,
         })
-          .then((updated) => setVpsUser(updated))
+          .then((updated) => setAccountUser(updated))
           .catch(() => {});
       }
     },
-    []
+    [handleEntryCharacterDone, roomId, switchToRoom]
   );
 
   const handleToggleTargetUser = useCallback(
@@ -2218,8 +4542,185 @@ export default function App() {
     setPendingSummon(null);
   }, []);
 
+  const handleOpenNotriCenter = useCallback(() => {
+    if (isNotriSelfRef.current) {
+      setNotriCustomTab('style');
+      setShowNotriCustomModal(true);
+    } else {
+      setNotriUpgradeReason(null);
+      setShowNotriUpgradeModal(true);
+    }
+  }, []);
+
+  const handleRequestChangeSelfAvatar = useCallback(() => {
+    setShowUserProfileModal(true);
+  }, []);
+
+  const handleProfileSaved = useCallback(
+    (updated: AccountUser) => {
+      accountUserRef.current = updated;
+      setAccountUser(updated);
+      const nextProfile: SavedProfile = {
+        ...selfProfileRef.current,
+        name: updated.displayName || selfProfileRef.current.name,
+        avatarId: updated.avatarId || selfProfileRef.current.avatarId,
+      };
+      selfProfileRef.current = nextProfile;
+      setSelfProfile(nextProfile);
+      saveProfileToStorage(nextProfile);
+      if (updated.notriStyle) {
+        const mergedStyle = normalizeNotriStyle({
+          ...updated.notriStyle,
+          customAvatarUrl: updated.customAvatarUrl ?? updated.notriStyle.customAvatarUrl ?? null,
+        });
+        notriStyleRef.current = mergedStyle;
+        setNotriStyle(mergedStyle);
+        saveNotriStyleToStorage(mergedStyle);
+      } else if (updated.customAvatarUrl !== undefined) {
+        const mergedStyle = normalizeNotriStyle({
+          ...notriStyleRef.current,
+          customAvatarUrl: updated.customAvatarUrl ?? null,
+        });
+        notriStyleRef.current = mergedStyle;
+        setNotriStyle(mergedStyle);
+        saveNotriStyleToStorage(mergedStyle);
+      }
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === selfIdRef.current
+            ? {
+                ...u,
+                name: nextProfile.name,
+                avatarId: nextProfile.avatarId,
+                username: updated.username,
+                customAvatarUrl: updated.customAvatarUrl ?? null,
+                presenceStatus: updated.presenceStatus ?? 'online',
+                bioStatus: updated.bioStatus ?? null,
+                profileBannerColor: updated.profileBannerColor ?? null,
+                profileBorderId: updated.profileBorderId ?? null,
+              }
+            : u
+        )
+      );
+      socketRef.current?.emit('avatar:update', {
+        name: nextProfile.name,
+        avatarId: nextProfile.avatarId,
+      });
+      showToast(t('Đã cập nhật hồ sơ cá nhân.', 'Profile updated.'));
+    },
+    [showToast, t]
+  );
+
+  const handleGuestNameUpdated = useCallback(
+    (nextNameRaw: string) => {
+      const cleanName = nextNameRaw.trim().slice(0, 24);
+      if (!cleanName) return;
+      const nextProfile: SavedProfile = {
+        ...selfProfileRef.current,
+        name: cleanName,
+      };
+      selfProfileRef.current = nextProfile;
+      setSelfProfile(nextProfile);
+      saveProfileToStorage(nextProfile);
+      setUsers((prev) =>
+        prev.map((u) => (u.id === selfIdRef.current ? { ...u, name: cleanName } : u))
+      );
+      socketRef.current?.emit('avatar:update', { name: cleanName });
+    },
+    []
+  );
+
+  const handleSaveNotriCustomization = useCallback(
+    async (
+      nextStyle: NotriStyleConfig,
+      newAvatarDataUrl?: string | null
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const sock = socketRef.current;
+      if (!sock?.connected) {
+        const merged = normalizeNotriStyle(nextStyle);
+        notriStyleRef.current = merged;
+        setNotriStyle(merged);
+        saveNotriStyleToStorage(merged);
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === selfIdRef.current
+              ? {
+                  ...u,
+                  isNotri: true,
+                  notriStyle: merged,
+                  customAvatarUrl: merged.customAvatarUrl ?? null,
+                }
+              : u
+          )
+        );
+        showToast('Đã áp dụng tùy biến NÔTRI.');
+        return { ok: true };
+      }
+
+      return new Promise((resolve) => {
+        sock.emit(
+          'notri:update-style',
+          { style: nextStyle, newAvatarDataUrl },
+          (res?: {
+            ok: boolean;
+            error?: string;
+            notriStyle?: NotriStyleConfig;
+            customAvatarUrl?: string | null;
+            avatarUpdatedAt?: number | null;
+          }) => {
+            if (!res?.ok) {
+              resolve({
+                ok: false,
+                error: res?.error || 'Không thể lưu tùy biến NÔTRI.',
+              });
+              return;
+            }
+            const applied = normalizeNotriStyle(res.notriStyle ?? nextStyle);
+            if (res.avatarUpdatedAt !== undefined) {
+              applied.avatarUpdatedAt = res.avatarUpdatedAt;
+              setSelfAvatarUpdatedAt(res.avatarUpdatedAt);
+            }
+            notriStyleRef.current = applied;
+            setNotriStyle(applied);
+            saveNotriStyleToStorage(applied);
+            const appliedAvatar = res.customAvatarUrl ?? applied.customAvatarUrl ?? null;
+            setAccountUser((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    notriStyle: applied,
+                    customAvatarUrl: appliedAvatar,
+                  }
+                : prev
+            );
+            setUsers((prev) =>
+              prev.map((u) =>
+                u.id === selfIdRef.current
+                  ? {
+                      ...u,
+                      isNotri: true,
+                      notriStyle: applied,
+                      customAvatarUrl: res.customAvatarUrl ?? applied.customAvatarUrl ?? null,
+                    }
+                  : u
+              )
+            );
+            showToast(
+              newAvatarDataUrl !== undefined
+                ? 'Đã cập nhật ảnh đại diện & tùy biến NÔTRI!'
+                : 'Đã cập nhật tùy biến NÔTRI!'
+            );
+            resolve({ ok: true });
+          }
+        );
+      });
+    },
+    [showToast]
+  );
+
   const handleSendChatMessage = useCallback(
     (rawText: string) => {
+      if (Date.now() < spamCooldownUntilRef.current) return;
       const cleaned = rawText.trim().slice(0, 260);
       if (!cleaned) return;
       const msg: ChatMessage = {
@@ -2227,6 +4728,10 @@ export default function App() {
         userId: selfIdRef.current,
         userName: selfProfileRef.current.name,
         avatarId: selfProfileRef.current.avatarId,
+        customAvatarUrl: isNotriSelfRef.current ? notriStyleRef.current.customAvatarUrl ?? null : null,
+        isAdmin: isAdminRef.current,
+        isNotri: isNotriSelfRef.current,
+        notriStyle: isNotriSelfRef.current ? notriStyleRef.current : undefined,
         text: cleaned,
         createdAt: Date.now(),
       };
@@ -2261,6 +4766,7 @@ export default function App() {
 
   const handleSendReaction = useCallback(
     (reactionId: string, label: string) => {
+      if (Date.now() < spamCooldownUntilRef.current) return;
       const burst: ReactionBurst = {
         id: `rx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         userId: selfIdRef.current,
@@ -2286,7 +4792,7 @@ export default function App() {
       }, 2250);
 
       // Automatically play the matching anime pose linked to this reaction
-      const reactionOption = REACTION_OPTIONS.find((r) => r.id === reactionId);
+      const reactionOption = getReactionOptionById(reactionId);
       if (reactionOption) {
         const linked = reactionOption.linkedIdle;
         if (reactionResetTimerRef.current) {
@@ -2323,6 +4829,7 @@ export default function App() {
   );
 
   const handleCursorMove = useCallback((x: number, y: number) => {
+    if (cursorVisibilityRef.current !== 'mutual') return;
     const now = performance.now();
     if (now - lastCursorEmitRef.current > 65) {
       lastCursorEmitRef.current = now;
@@ -2332,6 +4839,21 @@ export default function App() {
       });
     }
   }, []);
+
+  const handleToggleCursorVisibility = useCallback(() => {
+    const nextMode: CursorVisibilityMode = cursorVisibilityRef.current === 'off' ? 'mutual' : 'off';
+    cursorVisibilityRef.current = nextMode;
+    setCursorVisibility(nextMode);
+    if (nextMode === 'off') {
+      spatialStore.hideAllRemoteCursors();
+    }
+    socketRef.current?.emit('cursor:visibility', { mode: nextMode });
+    showToast(
+      nextMode === 'mutual'
+        ? t('Đã bật hiển thị con trỏ lẫn nhau.', 'Mutual cursor visibility enabled.')
+        : t('Đã tắt hiển thị con trỏ.', 'Cursor visibility turned off.')
+    );
+  }, [showToast, spatialStore, t]);
 
   // Serialization & PNG Export
   const buildCurrentDocument = useCallback(
@@ -2368,6 +4890,210 @@ export default function App() {
       });
     },
     [pushUndoSnapshot]
+  );
+
+  // Stage 2: IndexedDB local auto-draft + beforeunload guard for unsaved Private rooms
+  useEffect(() => {
+    if (!isPrivateRoom || !privateRoomDirty) return;
+    if (!hasMeaningfulBoardContent({ strokes, texts, images, shapes, barriers })) {
+      setPrivateRoomDirty(false);
+      void deletePrivateRoomDraft(roomId);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const doc = serializeBoardDocument({
+        title: lessonTitle,
+        strokes,
+        texts,
+        images,
+        shapes,
+        barriers,
+      });
+      void savePrivateRoomDraft(roomId, { title: lessonTitle || roomId, document: doc });
+    }, ANVA_CONFIG.persistence.privateDraftDebounceMs);
+
+    return () => window.clearTimeout(timer);
+  }, [barriers, images, isPrivateRoom, lessonTitle, privateRoomDirty, roomId, shapes, strokes, texts]);
+
+  useEffect(() => {
+    if (!isPrivateRoom || !privateRoomDirty) return;
+
+    const persistNow = () => {
+      const cur = boardStateRef.current;
+      if (!hasMeaningfulBoardContent(cur)) return;
+      const doc = serializeBoardDocument({
+        title: lessonTitle,
+        strokes: cur.strokes,
+        texts: cur.texts,
+        images: cur.images,
+        shapes: cur.shapes,
+        barriers: cur.barriers,
+      });
+      void savePrivateRoomDraft(roomId, { title: lessonTitle || roomId, document: doc });
+    };
+
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!hasMeaningfulBoardContent(boardStateRef.current)) return;
+      persistNow();
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) persistNow();
+    };
+
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('pagehide', persistNow);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('pagehide', persistNow);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [isPrivateRoom, lessonTitle, privateRoomDirty, roomId]);
+
+  const handleRestoreLocalDraft = useCallback(() => {
+    if (!availableLocalDraft) return;
+    handleLoadDocument(availableLocalDraft.document, null);
+    setAvailableLocalDraft(null);
+    setPrivateRoomDirty(true);
+    showToast('Đã khôi phục bản nháp cục bộ của phòng.');
+  }, [availableLocalDraft, handleLoadDocument, showToast]);
+
+  const handleDismissLocalDraft = useCallback(() => {
+    if (availableLocalDraft) {
+      void deletePrivateRoomDraft(availableLocalDraft.roomId);
+    }
+    setAvailableLocalDraft(null);
+  }, [availableLocalDraft]);
+
+  const handleSavePrivateRoomAndLeave = useCallback(
+    async (replaceExisting: boolean) => {
+      if (!pendingLeaveAction) return;
+      setLeaveSaving(true);
+      setLeaveError(null);
+      try {
+        const doc = buildCurrentDocument();
+        const res = await accountSavePrivateRoom({
+          roomId,
+          title: lessonTitle && lessonTitle !== 'Anva World' ? lessonTitle : roomId,
+          document: doc,
+          replaceExisting,
+        });
+        if (!res.ok && res.quotaReached) {
+          setLeaveOverwritePrompt({
+            quota: res.quota,
+            existingRooms: res.existingRooms,
+          });
+          return;
+        }
+        await deletePrivateRoomDraft(roomId);
+        setPrivateRoomDirty(false);
+        showToast(`Đã lưu phòng riêng ${roomId} vào tài khoản.`);
+        performSwitchRoom(pendingLeaveAction.nextRoom, pendingLeaveAction.options);
+      } catch (err) {
+        setLeaveError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Không thể lưu phòng riêng tư. Vui lòng thử lại.'
+        );
+      } finally {
+        setLeaveSaving(false);
+      }
+    },
+    [buildCurrentDocument, lessonTitle, pendingLeaveAction, performSwitchRoom, roomId, showToast]
+  );
+
+  const handleDiscardAndLeave = useCallback(() => {
+    if (!pendingLeaveAction) return;
+    void deletePrivateRoomDraft(roomId);
+    setPrivateRoomDirty(false);
+    performSwitchRoom(pendingLeaveAction.nextRoom, pendingLeaveAction.options);
+  }, [pendingLeaveAction, performSwitchRoom, roomId]);
+
+  const handleExportLocalAndLeave = useCallback(() => {
+    if (!pendingLeaveAction) return;
+    const doc = buildCurrentDocument();
+    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${roomId}.anva.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void deletePrivateRoomDraft(roomId);
+    setPrivateRoomDirty(false);
+    showToast(`Đã tải bản sao phòng ${roomId} về máy.`);
+    performSwitchRoom(pendingLeaveAction.nextRoom, pendingLeaveAction.options);
+  }, [buildCurrentDocument, pendingLeaveAction, performSwitchRoom, roomId, showToast]);
+
+  const handleOpenSavedPrivateRoom = useCallback(
+    (savedRoomId: string, doc: BoardDocument) => {
+      const normalized = normalizeRoomCode(savedRoomId);
+      if (normalized === roomId) {
+        handleLoadDocument(doc, null);
+        setPrivateRoomDirty(false);
+        showToast(`Đã nạp phòng riêng ${normalized}.`);
+      } else {
+        pendingHydrateDocRef.current = { roomId: normalized, doc };
+        performSwitchRoom(normalized);
+        showToast(`Đang mở phòng riêng ${normalized}...`);
+      }
+    },
+    [handleLoadDocument, performSwitchRoom, roomId, showToast]
+  );
+
+  const handleDownloadPrivateRoomFile = useCallback(() => {
+    const doc = buildCurrentDocument();
+    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${roomId}.anva.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(
+      t(
+        `Đã tải tệp ${roomId}.anva.json — bạn có thể up tệp này lên sau để tạo lại phòng.`,
+        `Downloaded ${roomId}.anva.json — re-upload anytime to recreate this room.`
+      )
+    );
+  }, [buildCurrentDocument, roomId, showToast, t]);
+
+  const handleUploadPrivateRoomSessionFile = useCallback(
+    async (file: File, preferredRoomId?: string) => {
+      try {
+        const text = await file.text();
+        const parsed = parseBoardDocument(JSON.parse(text));
+        const fromFileName = file.name
+          .replace(/\.anva\.json$/i, '')
+          .replace(/\.json$/i, '')
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, '')
+          .slice(0, 24);
+        const targetRoomId =
+          preferredRoomId && !isPublicRoom(preferredRoomId)
+            ? normalizeRoomCode(preferredRoomId)
+            : fromFileName && !isPublicRoom(fromFileName)
+            ? normalizeRoomCode(fromFileName)
+            : !isPublicRoom(roomId)
+            ? roomId
+            : `ANVA-P${Math.floor(100 + Math.random() * 900)}`;
+
+        handleOpenSavedPrivateRoom(targetRoomId, parsed);
+      } catch {
+        showToast(
+          t(
+            'Tệp phiên phòng không hợp lệ. Vui lòng chọn đúng tệp .anva.json đã lưu.',
+            'Invalid room session file. Please select a saved .anva.json file.'
+          )
+        );
+      }
+    },
+    [handleOpenSavedPrivateRoom, roomId, showToast, t]
   );
 
   const handleExportPngSnapshot = useCallback(() => {
@@ -2458,6 +5184,15 @@ export default function App() {
             else ctx.lineTo(sh.x + sh.width * px, sh.y + sh.height * py);
           });
           ctx.closePath();
+        } else if (sh.kind === 'custom') {
+          const pts = getCustomShapePoints(sh.customPoints);
+          pts.forEach((p, i) => {
+            const px = sh.x + (sh.width * p.x) / 100;
+            const py = sh.y + (sh.height * p.y) / 100;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          ctx.closePath();
         }
         ctx.stroke();
       }
@@ -2497,33 +5232,89 @@ export default function App() {
     showToast('Đã xuất hình ảnh bảng trắng PNG.');
   }, [images, lessonTitle, shapes, showToast, strokes, texts]);
 
-  const isTeacherSelf = selfProfile.role === 'teacher';
-  const isPrivateRoom = roomId.trim().toUpperCase() !== DEFAULT_PUBLIC_ROOM_ID;
+  const isTeacherSelf = isPrivateHostSelf;
   const canSelectHost =
+    isPrivateRoom &&
     (!roomFirstUserId || roomFirstUserId === selfId) &&
     (!roomHostId || roomHostId === selfId);
+  const canManageRoomPassword =
+    isPrivateRoom &&
+    (isAdminSelf || roomHostId === selfId || roomFirstUserId === selfId || users.length <= 1);
 
   const selectedBoardObject = useMemo<SelectedBoardObject | null>(() => {
     if (!selectedObjectRef) return null;
+    if (selectedObjectRef.kind === 'stroke') {
+      const item = strokes.find((s) => s.id === selectedObjectRef.id);
+      if (
+        !item ||
+        (!canModerate &&
+          !canUserDeleteElement(item.authorId, selfId, isAdminSelf) &&
+          !canEditElement(item.authorId, selfId, item.id, editGrantId, isAdminSelf))
+      ) {
+        return null;
+      }
+      const groupMembers = getStrokeGroupMembers(strokes, item.id);
+      return { kind: 'stroke', item, groupIds: groupMembers.map((m) => m.id) };
+    }
     if (selectedObjectRef.kind === 'text') {
       const item = texts.find((t) => t.id === selectedObjectRef.id);
-      if (!item || !canUserDeleteElement(item.authorId, selfId)) return null;
+      if (!item || (!canModerate && !canEditElement(item.authorId, selfId, item.id, editGrantId, isAdminSelf))) {
+        return null;
+      }
       return { kind: 'text', item };
     }
     if (selectedObjectRef.kind === 'image') {
       const item = images.find((im) => im.id === selectedObjectRef.id);
-      if (!item || !canUserDeleteElement(item.authorId, selfId)) return null;
+      if (!item || (!canModerate && !canEditElement(item.authorId, selfId, item.id, editGrantId, isAdminSelf))) {
+        return null;
+      }
       return { kind: 'image', item };
     }
     if (selectedObjectRef.kind === 'barrier') {
       const item = barriers.find((b) => b.id === selectedObjectRef.id);
-      if (!item || !canUserDeleteElement(item.authorId, selfId)) return null;
+      if (!item || (!canModerate && !canEditElement(item.authorId, selfId, item.id, editGrantId, isAdminSelf))) {
+        return null;
+      }
       return { kind: 'barrier', item };
     }
     const item = shapes.find((sh) => sh.id === selectedObjectRef.id);
-    if (!item || !canUserDeleteElement(item.authorId, selfId)) return null;
+    if (!item || (!canModerate && !canEditElement(item.authorId, selfId, item.id, editGrantId, isAdminSelf))) {
+      return null;
+    }
     return { kind: 'shape', item };
-  }, [barriers, images, selectedObjectRef, selfId, shapes, texts]);
+  }, [barriers, canModerate, editGrantId, images, isAdminSelf, selectedObjectRef, selfId, shapes, strokes, texts]);
+
+  const handleEditingTextIdChange = useCallback((id: string | null) => {
+    editingTextIdRef.current = id;
+  }, []);
+
+  const handleBlockedZoneNotice = useCallback(
+    (ownerName: string) => {
+      showToast(
+        t(
+          `Vùng kết giới của ${ownerName} đã được khóa, không thể can thiệp.`,
+          `${ownerName}'s barrier zone is locked and cannot be edited.`
+        )
+      );
+    },
+    [showToast, t]
+  );
+
+  const handleStylusTelemetry = useCallback(
+    (p: number) => {
+      if (!showSettingsBarRef.current || !stylusModeEnabledRef.current) return;
+      const now = performance.now();
+      if (p === 0 || now - lastStylusTelemetryTsRef.current >= 40) {
+        lastStylusTelemetryTsRef.current = now;
+        stylusPressureChannel.emit(p);
+      }
+    },
+    [stylusPressureChannel]
+  );
+
+  const handleStageViewportResize = useCallback((w: number, h: number) => {
+    stageSizeRef.current = { width: w, height: h };
+  }, []);
 
   const isTopBarVisible =
     Boolean(selectedBoardObject) ||
@@ -2533,9 +5324,10 @@ export default function App() {
     tool === 'arrow' ||
     tool === 'pen' ||
     tool === 'highlighter' ||
+    tool === 'eraser' ||
     tool === 'barrier';
 
-  const isWorldBlurred = entryPhase !== 'ready';
+  const isWorldBlurred = entryPhase !== 'ready' && !isWorldRevealing;
 
   return (
     <div
@@ -2543,20 +5335,56 @@ export default function App() {
       data-world-blurred={isWorldBlurred ? 'true' : 'false'}
       className="h-screen w-screen overflow-hidden flex flex-col bg-[#E5E9F0]"
     >
-      {entryPhase === 'loading' && <SplashLoaderScreen onLoaded={handleLoaderComplete} />}
-      {entryPhase === 'opener' && <CircleIntroTransition onComplete={handleIntroComplete} />}
+      {entryPhase === 'splash' && (
+        <SplashLoaderScreen
+          onLoaded={handleSplashLoaded}
+          onStartGesture={startOpeningBgm}
+          isBgmMuted={isBgmMuted}
+          isBgmPlaying={isBgmPlaying}
+          onToggleBgmMute={handleToggleBgmMute}
+        />
+      )}
 
-      {/* Live ANCAV World Workspace — stays non-interactive behind the frosted blur veil until character selection finishes */}
+      {entryPhase === 'opening' && (
+        <CircleIntroTransition
+          mode="opener"
+          onRevealStart={() => setIsOpenerRevealing(true)}
+          onComplete={handleOpenerComplete}
+        />
+      )}
+
+      {entryPhase === 'world-loading' && (
+        <CircleIntroTransition
+          key={worldLoadSessionKey}
+          mode="world-load"
+          playerName={selfProfile.name}
+          isRoomSwitch={isRoomSwitching}
+          targetRoomId={roomId}
+          isReadyToReveal={isMapReady}
+          loadProgress={mapLoadProgress}
+          statusText={mapLoadStatus}
+          onRevealStart={() => setIsWorldRevealing(true)}
+          onComplete={handleWorldLoadingComplete}
+        />
+      )}
+
+      {/* Live Anva World Workspace — mounted only after room & character are confirmed (and unmounted
+          while inside full-screen Pro Studio) so initial splash + character selection load fast with
+          zero background WhiteboardStage DOM/SVG/Chibi overhead. */}
+      {inWorkspace && !isProStudioOpen && (
       <div
         data-testid="anva-world-shell"
         className={`flex-1 min-h-0 flex flex-col ${
           isWorldBlurred ? 'pointer-events-none select-none' : ''
         }`}
       >
-      {/* Minimalist Endfield × Wuling Workspace Top Bar */}
-      <header className="h-13 shrink-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-4">
-        {/* Zone 1: Brand Logo // Title */}
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Minimalist Endfield × Wuling Workspace Top Bar (Auto-collapsed compact bar on mobile) */}
+      <header className="relative shrink-0 z-[35] has-[.notification-panel]:z-[55] bg-white border-b border-slate-200 px-2 sm:px-4 flex items-center justify-between gap-1.5 lg:gap-4 h-13">
+        {/* Zone 1: Brand Logo // Static Non-Clickable Non-Editable Title */}
+        <div
+          data-testid="header-brand-title"
+          className="flex items-center gap-2.5 min-w-0 select-none pointer-events-none"
+        >
           <AnvaLogo size="sm" />
 
           <span
@@ -2566,54 +5394,179 @@ export default function App() {
             //
           </span>
 
-          <label htmlFor="lesson-title-input" className="sr-only">
-            {t('Tên bảng', 'Board Title')}
-          </label>
-          <input
-            id="lesson-title-input"
-            type="text"
-            value={lessonTitle}
-            onChange={(e) => {
-              setLessonTitle(e.target.value);
-              socketRef.current?.emit('room:title', e.target.value);
-            }}
-            className="w-36 sm:w-56 h-8 px-2 font-display text-xs sm:text-sm font-semibold text-[#111827] bg-transparent border border-transparent hover:border-slate-200 focus:border-[#2563EB] focus:bg-slate-50 focus:outline-none truncate"
+          <h1
+            data-testid="header-app-title"
+            className="font-display text-xs sm:text-sm font-bold text-[#111827] truncate select-none max-[360px]:hidden md:max-lg:hidden"
+          >
+            Anva World
+          </h1>
+        </div>
+
+        {/* Zone 2: Center Room Selector, NÔTRI Top-Center Icon Button & Role Metadata */}
+        <div className="flex items-center gap-2.5 sm:gap-3 text-xs text-slate-500">
+          <div ref={roomDropdownRef} className="relative hidden md:block">
+            <button
+              type="button"
+              data-testid="header-room-selector-btn"
+              aria-haspopup="listbox"
+              aria-expanded={showRoomDropdown}
+              onClick={() => setShowRoomDropdown((v) => !v)}
+              className="flex items-center gap-1.5 px-2 py-1 text-slate-800 hover:text-[#2563EB] hover:bg-slate-100/80 transition-colors font-mono-tech font-semibold whitespace-nowrap"
+              title={t('Chọn hoặc chuyển phòng', 'Select or switch room')}
+            >
+              <span className="max-w-24 truncate xl:max-w-44">{roomId}</span>
+              <svg
+                width="10"
+                height="10"
+                viewBox="0 0 12 12"
+                fill="currentColor"
+                aria-hidden="true"
+                className={`text-slate-500 transition-transform duration-150 ${
+                  showRoomDropdown ? 'rotate-180 text-[#2563EB]' : ''
+                }`}
+              >
+                <polygon points="2,3.5 10,3.5 6,8.5" />
+              </svg>
+            </button>
+
+            {showRoomDropdown && (
+              <div
+                data-testid="header-room-dropdown"
+                role="listbox"
+                aria-label={t('Danh sách phòng', 'Room list')}
+                className="absolute left-1/2 -translate-x-1/2 top-full mt-2 w-64 bg-white border border-slate-200 shadow-2xl z-50 overflow-hidden"
+              >
+                <div className="h-1 w-full bg-[#111827] flex">
+                  <div className="w-12 bg-[#2563EB]" />
+                  <div className="w-6 bg-[#FACC15]" />
+                </div>
+                <div className="p-2 space-y-1">
+                  <div className="px-2 py-1 font-mono-tech text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                    {t('Phòng công cộng', 'Public Rooms')}
+                  </div>
+                  {PRESET_PUBLIC_ROOMS.map((preset) => {
+                    const active = roomId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        data-testid={`header-room-option-${preset.id}`}
+                        onClick={() => {
+                          if (!active) {
+                            switchToRoom(preset.id);
+                          }
+                          setShowRoomDropdown(false);
+                        }}
+                        className={`w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left transition-colors ${
+                          active
+                            ? 'bg-blue-50 text-[#2563EB] font-semibold'
+                            : 'text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-mono-tech text-xs font-bold truncate">
+                            {preset.id}
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {t(preset.labelVi, preset.labelEn)}
+                          </div>
+                        </div>
+                        {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const cleaned = headerRoomInput
+                      .trim()
+                      .toUpperCase()
+                      .replace(/[^A-Z0-9_-]/g, '');
+                    if (cleaned && cleaned !== roomId) {
+                      switchToRoom(cleaned);
+                    }
+                    setHeaderRoomInput('');
+                    setShowRoomDropdown(false);
+                  }}
+                  className="p-2 border-t border-slate-100 bg-slate-50 flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={headerRoomInput}
+                    onChange={(e) => setHeaderRoomInput(e.target.value)}
+                    placeholder={t('Nhập mã phòng khác...', 'Enter room code...')}
+                    maxLength={24}
+                    className="flex-1 min-w-0 h-8 px-2 text-xs font-mono-tech bg-white border border-slate-200 focus:border-[#2563EB] focus:outline-none text-[#111827]"
+                  />
+                  <button
+                    type="submit"
+                    className="h-8 px-2.5 bg-[#111827] text-white text-xs font-semibold hover:bg-slate-800 transition-colors shrink-0"
+                  >
+                    {t('Vào', 'Go')}
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
+          <span aria-hidden="true" className="hidden md:inline">·</span>
+          <div className="relative inline-flex items-center">
+            <EndfieldAudioToggle
+              muted={isBgmMuted}
+              isPlaying={isBgmPlaying || isRoomMusicPlaying}
+              onToggle={handleToggleBgmMute}
+            />
+            <EndfieldMusicAddButton
+              hasRoomTrack={Boolean(roomMusicState?.currentTrack)}
+              isOpen={showMusicPopover}
+              onClick={() => setShowMusicPopover((v) => !v)}
+            />
+            <RoomMusicPopover
+              open={showMusicPopover}
+              onClose={() => setShowMusicPopover(false)}
+              musicState={roomMusicState}
+              selfId={selfId}
+              canAddMusic={Boolean(isNotriSelf || isAdminSelf)}
+              isMuted={isBgmMuted}
+              volume={bgmVolume}
+              onToggleMute={handleToggleBgmMute}
+              onChangeVolume={handleChangeBgmVolume}
+              onAddTrack={(url, playMode) =>
+                new Promise((resolve) => {
+                  const sock = socketRef.current;
+                  if (!sock || !sock.connected) {
+                    resolve({ ok: false, error: 'Chưa kết nối tới phòng.' });
+                    return;
+                  }
+                  sock.emit(
+                    'music:add',
+                    { url, playMode },
+                    (res: { ok: boolean; error?: string }) => {
+                      resolve(res ?? { ok: false, error: 'Không nhận được phản hồi.' });
+                    }
+                  );
+                })
+              }
+              onVoteSkip={(trackId, scope) => {
+                socketRef.current?.emit('music:vote-skip', { trackId, scope });
+              }}
+              onOpenNotriUpgrade={() => setShowNotriUpgradeModal(true)}
+            />
+          </div>
+          {isAdminSelf && <AdminBadge size="xs" testId="header-admin-badge" />}
+          <span aria-hidden="true" className="hidden sm:inline">·</span>
+          <GetNotriButton
+            isNotriActive={isNotriSelf}
+            onClick={handleOpenNotriCenter}
           />
         </div>
 
-        {/* Zone 2: Room Code & Quiet Metadata */}
-        <div className="hidden md:flex items-center gap-3 text-xs text-slate-500">
-          <button
-            type="button"
-            onClick={() => {
-              const url = new URL(window.location.href);
-              url.searchParams.set('room', roomId);
-              navigator.clipboard?.writeText(url.toString()).catch(() => {});
-              setCopiedCode(true);
-              window.setTimeout(() => setCopiedCode(false), 1800);
-            }}
-            className="flex items-center gap-1.5 text-slate-700 hover:text-[#2563EB] transition-colors font-mono-tech whitespace-nowrap"
-            title={t('Sao chép liên kết mời vào phòng', 'Copy room invite link')}
-          >
-            <span>{t(`Phòng ${roomId}`, `Room ${roomId}`)}</span>
-            {copiedCode ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600" />
-            ) : (
-              <Copy className="h-3.5 w-3.5 text-slate-400" />
-            )}
-          </button>
-          <span aria-hidden="true">·</span>
-          <span className="whitespace-nowrap">
-            {selfProfile.role === 'teacher'
-              ? t('Chế độ Chủ phòng', 'Host Mode')
-              : t('Chế độ Thành viên', 'Member Mode')}
-          </span>
-        </div>
-
         {/* Zone 3: Quick Undo/Redo Icon Actions & Primary Workspace Controls */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center shrink-0 gap-1 lg:gap-2">
           <div
-            className="flex items-center border border-slate-200 bg-white"
+            className="hidden md:flex items-center border border-slate-200 bg-white"
             role="group"
             aria-label={t('Hoàn tác và làm lại thao tác bảng', 'Undo and redo board actions')}
           >
@@ -2646,17 +5599,135 @@ export default function App() {
             type="button"
             onClick={() => setShowRoomPanel((v) => !v)}
             aria-label={t('Mở danh sách thành viên phòng', 'Open room members panel')}
-            className="h-9 px-2.5 sm:px-3 flex items-center gap-1.5 text-xs font-semibold text-[#111827] bg-slate-100 hover:bg-slate-200 transition-colors whitespace-nowrap"
+            className="hidden md:flex h-9 px-2.5 sm:px-3 items-center gap-1.5 text-xs font-semibold text-[#111827] bg-slate-100 hover:bg-slate-200 transition-colors whitespace-nowrap"
           >
             <Users className="h-4 w-4 text-[#2563EB]" />
             <span className="font-numeric font-bold">{users.length}</span>
+          </button>
+
+          <NotificationBell key={accountUser?.id ?? 'guest'} inbox={inbox}
+            onFriends={() => setSocialSelection({ kind: 'friends' })} />
+          {accountUser?.isAdmin && <button type="button" data-testid="header-notri-admin-btn"
+            onClick={() => setShowNotriAdminModal(true)} title={t('Quản lý NÔTRI', 'NÔTRI management')}
+            aria-label={t('Quản lý NÔTRI', 'NÔTRI management')}
+            className="hidden md:grid h-9 w-9 shrink-0 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:border-[#2563EB] hover:text-[#2563EB]">
+            <Settings2 size={17} />
+          </button>}
+
+          {/* Self Avatar (clicks open Discord-style Profile & Account Settings Modal) */}
+          {(() => {
+            const selfHeaderAvatar =
+              accountUser?.customAvatarUrl ||
+              (isNotriSelf && notriStyle.customAvatarUrl) ||
+              getChibiById(selfProfile.avatarId).image;
+            const isHeaderCustomAva = Boolean(
+              accountUser?.customAvatarUrl || (isNotriSelf && notriStyle.customAvatarUrl)
+            );
+            const presenceMeta =
+              PRESENCE_META[accountUser?.presenceStatus ?? 'online'] ?? PRESENCE_META.online;
+            const displayLabel = selfProfile.name || accountUser?.displayName || '';
+            return (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="header-self-avatar-btn"
+                  onClick={handleRequestChangeSelfAvatar}
+                  title={t('Hồ sơ & Cài đặt cá nhân', 'Profile & Account Settings')}
+                  aria-label={t('Mở hồ sơ cá nhân của bạn', 'Open your personal profile')}
+                  className="relative h-9 w-9 rounded-full border border-slate-200 hover:border-[#2563EB] bg-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                >
+                  <img
+                    src={selfHeaderAvatar}
+                    alt={displayLabel || selfProfile.name}
+                    referrerPolicy="no-referrer"
+                    className={
+                      isHeaderCustomAva
+                        ? 'h-full w-full rounded-full object-cover'
+                        : 'h-full w-full rounded-full object-contain'
+                    }
+                  />
+                  {accountUser && (
+                    <span
+                      title={presenceMeta.label}
+                      className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white ${presenceMeta.dotClass}`}
+                    />
+                  )}
+                </button>
+
+                {accountUser ? (
+                  <button
+                    type="button"
+                    data-testid="header-login-btn"
+                    onClick={() => setShowUserProfileModal(true)}
+                    title={displayLabel}
+                    className="hidden sm:inline-flex items-center h-9 px-1 bg-transparent text-sm font-bold tracking-tight hover:opacity-80 transition-opacity whitespace-nowrap cursor-pointer max-w-36 truncate"
+                  >
+                    <span
+                      className={`truncate ${isNotriSelf ? '' : 'text-[#111827]'}`}
+                      style={
+                        isNotriSelf
+                          ? {
+                              ...buildGradientTextInlineStyle(
+                                notriStyle.nameGradientFrom,
+                                notriStyle.nameGradientTo
+                              ),
+                              fontFamily: getNotriNameFontFamily(notriStyle.nameFontFamily),
+                            }
+                          : undefined
+                      }
+                    >
+                      {displayLabel}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="header-login-btn"
+                    onClick={() => setShowAccountAuthModal(true)}
+                    title={user ? 'Drive' : t('Đăng nhập', 'Login')}
+                    className="h-9 w-9 lg:w-auto lg:px-3 flex items-center justify-center gap-1.5 text-xs font-semibold tracking-wide bg-[#111827] text-white hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <LogIn size={16} className="lg:hidden" />
+                    <span className="max-lg:sr-only max-w-28 truncate">
+                      {user ? 'Drive' : t('Đăng nhập', 'Login')}
+                    </span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
+          <button
+            type="button"
+            data-testid="header-trend-hub-btn"
+            onClick={() => setShowTrendHub(true)}
+            className="h-9 px-2.5 flex items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer border border-pink-200 bg-pink-50 text-pink-700 hover:bg-pink-100"
+            title="Xuất Thẻ Cư Dân 9:16 & Chụp Polaroid Lưu Bút 2027"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Thẻ & Lưu Bút</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="header-study-chill-btn"
+            onClick={() => setShowStudyChill((v) => !v)}
+            className={`h-9 px-2.5 flex items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer ${
+              showStudyChill || isFollowTrainActive
+                ? 'bg-amber-500 text-white'
+                : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+            }`}
+            title="Study With Me (Pomodoro + Lofi) & Đoàn Tàu Chibi"
+          >
+            <Coffee className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">{isFollowTrainActive ? 'Train' : 'Study'}</span>
           </button>
 
           <button
             type="button"
             data-testid="header-gemini-ai-btn"
             onClick={() => setShowGeminiAi((v) => !v)}
-            className={`h-9 px-3.5 flex items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer ${
+            className={`h-9 px-2.5 flex items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer ${
               showGeminiAi
                 ? 'bg-[#2563EB] text-white'
                 : 'border border-blue-200 bg-blue-50 text-[#2563EB] hover:bg-blue-100'
@@ -2664,25 +5735,50 @@ export default function App() {
             title={t('Mở trợ lý Gemini AI làm việc cùng bạn', 'Open Gemini AI Co-Worker')}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>Gemini AI</span>
+            <span className="hidden xl:inline">Gemini AI</span>
           </button>
 
           <button
             type="button"
-            data-testid="header-login-btn"
-            onClick={() => setShowVpsAuthModal(true)}
-            className="h-9 px-4 flex items-center justify-center text-xs font-semibold tracking-wide bg-[#111827] text-white hover:bg-slate-800 transition-colors whitespace-nowrap"
+            data-testid="header-settings-btn"
+            onClick={() => setShowSettings(true)}
+            aria-label={t('Mở Cài đặt', 'Open Settings')}
+            title={t('Cài đặt giao diện (Sáng/Tối), âm thanh, ngôn ngữ', 'Settings (Light/Dark, Sound, Language)')}
+            className="h-9 w-9 flex items-center justify-center border border-slate-200 bg-slate-50 hover:bg-slate-200 text-[#111827] transition-colors cursor-pointer shrink-0"
           >
-            <span>{vpsUser ? `@${vpsUser.username}` : user ? 'Drive' : t('Đăng nhập', 'Login')}</span>
+            <Settings className="h-4 w-4" />
           </button>
 
-          {vpsUser || user ? (
+          {accountUser && (
+            <button
+              type="button"
+              data-testid="header-friends-btn"
+              onClick={() => setSocialSelection({ kind: 'friends' })}
+              title={t('Bạn bè', 'Friends')}
+              className="hidden md:flex h-9 w-9 xl:w-auto xl:px-3 items-center justify-center gap-1.5 bg-[#20222a] hover:bg-[#2c2f3a] text-white text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <UserRoundCheck size={16} className="shrink-0" />
+              <span className="max-xl:sr-only">{t('Bạn bè', 'Friends')}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="header-shop-btn"
+            onClick={() => setSocialSelection({ kind: 'shop' })}
+            aria-label={t('Cửa hàng trang trí (Đang phát triển)', 'Decoration Shop (In Development)')}
+            title={t('Cửa hàng trang trí (Đang phát triển)', 'Decoration Shop (In Development)')}
+            className="hidden md:grid h-9 w-9 place-items-center bg-[#5865F2] hover:bg-[#4752C4] text-white transition-colors cursor-pointer"
+          >
+            <Store size={16} />
+          </button>
+
+          {accountUser || user ? (
             <button
               type="button"
               data-testid="header-logout-btn"
               onClick={() => {
-                if (vpsUser) {
-                  void handleVpsSignOut();
+                if (accountUser) {
+                  void handleAccountSignOut();
                 }
                 if (user) {
                   void handleSignOut();
@@ -2690,15 +5786,129 @@ export default function App() {
               }}
               aria-label={t('Đăng xuất tài khoản', 'Sign out')}
               title={t(
-                `Đăng xuất (${vpsUser ? `@${vpsUser.username}` : user?.email ?? 'Google'})`,
-                `Sign out (${vpsUser ? `@${vpsUser.username}` : user?.email ?? 'Google'})`
+                `Đăng xuất (${accountUser ? accountUser.displayName : user?.email ?? 'Google'})`,
+                `Sign out (${accountUser ? accountUser.displayName : user?.email ?? 'Google'})`
               )}
-              className="h-9 w-9 flex items-center justify-center text-slate-500 hover:text-red-600 hover:bg-slate-100 transition-colors"
+              className="hidden md:flex h-9 w-9 items-center justify-center text-slate-500 hover:text-red-600 hover:bg-slate-100 transition-colors cursor-pointer"
             >
               <LogOut className="h-4 w-4" />
             </button>
           ) : null}
+
+          {/* Mobile Expand Header Controls Button */}
+          <button
+            type="button"
+            data-testid="mobile-header-expand-btn"
+            onClick={() => setShowMobileHeaderMenu((v) => !v)}
+            aria-expanded={showMobileHeaderMenu}
+            aria-label={t('Mở rộng menu trên điện thoại', 'Toggle mobile menu')}
+            className={`md:hidden h-9 w-9 flex items-center justify-center border transition-colors ${
+              showMobileHeaderMenu
+                ? 'bg-[#111827] text-white border-[#111827]'
+                : 'bg-slate-50 text-[#111827] border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            {showMobileHeaderMenu ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
         </div>
+
+        {/* Mobile Expanded Header Drawer */}
+        {showMobileHeaderMenu && (
+          <div
+            data-testid="mobile-header-drawer"
+            className="md:hidden absolute left-0 right-0 top-full bg-white border-b border-slate-200 shadow-xl px-3 py-2.5 z-50 flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-1.5">
+              <div className="flex items-center border border-slate-200 bg-white">
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={undoCount === 0}
+                  aria-label={t('Hoàn tác', 'Undo')}
+                  className="h-8 w-8 flex items-center justify-center text-[#111827] disabled:opacity-35"
+                >
+                  <Undo2 className="h-4 w-4" />
+                </button>
+                <div className="h-4 w-px bg-slate-200" />
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={redoCount === 0}
+                  aria-label={t('Làm lại', 'Redo')}
+                  className="h-8 w-8 flex items-center justify-center text-[#111827] disabled:opacity-35"
+                >
+                  <Redo2 className="h-4 w-4" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileHeaderMenu(false);
+                  setShowRoomPanel((v) => !v);
+                }}
+                className="h-8 px-2.5 flex items-center gap-1.5 text-xs font-semibold text-[#111827] bg-slate-100 rounded-md"
+              >
+                <Users className="h-3.5 w-3.5 text-[#2563EB]" />
+                <span>{roomId}</span>
+                <span className="font-numeric font-bold text-[#2563EB]">({users.length})</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {accountUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileHeaderMenu(false);
+                    setSocialSelection({ kind: 'friends' });
+                  }}
+                  className="h-8 px-2.5 flex items-center gap-1.5 bg-[#20222a] text-white text-xs font-semibold rounded-md"
+                >
+                  <UserRoundCheck size={14} />
+                  <span>{t('Bạn bè', 'Friends')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileHeaderMenu(false);
+                  setSocialSelection({ kind: 'shop' });
+                }}
+                className="h-8 w-8 grid place-items-center bg-[#5865F2] text-white rounded-md"
+                aria-label={t('Cửa hàng trang trí', 'Shop')}
+              >
+                <Store size={15} />
+              </button>
+              {accountUser?.isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileHeaderMenu(false);
+                    setShowNotriAdminModal(true);
+                  }}
+                  className="h-8 w-8 grid place-items-center border border-slate-200 bg-white text-slate-700 rounded-md"
+                  aria-label={t('Quản lý NÔTRI', 'NÔTRI admin')}
+                >
+                  <Settings2 size={15} />
+                </button>
+              )}
+              {(accountUser || user) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileHeaderMenu(false);
+                    if (accountUser) void handleAccountSignOut();
+                    if (user) void handleSignOut();
+                  }}
+                  className="h-8 px-2.5 flex items-center gap-1 text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-md"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>{t('Thoát', 'Sign out')}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Full-Viewport Interactive Stage */}
@@ -2710,6 +5920,8 @@ export default function App() {
           activeTextFont={activeTextFont}
           textDefaults={textDefaults}
           shapeDefaults={shapeDefaults}
+          markerBlendMode={markerBlendMode}
+          activeCustomShapePreset={activeCustomShapePreset}
           activeLayerBand={activeLayerBand}
           characterLayerMode={characterLayerMode}
           isTopBarVisible={isTopBarVisible}
@@ -2717,6 +5929,10 @@ export default function App() {
           color={color}
           penOpacity={penOpacity}
           strokeWidth={strokeWidth}
+          eraserSize={eraserSize}
+          onEraserSizeChange={setEraserSize}
+          onSpectateProUser={handleSpectateProUser}
+          showRemoteCursors={cursorVisibility !== 'off'}
           stylusConfig={stylusConfig}
           camera={camera}
           strokes={strokes}
@@ -2727,6 +5943,11 @@ export default function App() {
           users={users}
           selfId={selfId}
           selfName={selfProfile.name}
+          canModerate={canModerate}
+          isAdmin={Boolean(accountUser?.isAdmin)}
+          editGrantId={editGrantId}
+          onDoubleSelect={handleDoubleSelect}
+          onRequestDelete={handleRequestDelete}
           spatialStore={spatialStore}
           isTeacherSelf={isTeacherSelf}
           targetedUserId={targetedUserId}
@@ -2740,136 +5961,55 @@ export default function App() {
           onCameraChange={handleCameraChange}
           onCommitStroke={handleCommitStroke}
           onDeleteStroke={handleDeleteStroke}
-          onMoveStroke={handleMoveStroke}
+          onBatchDeleteStrokes={handleBatchDeleteStrokes}
+          onUpdateStroke={handleUpdateStroke}
+          onBatchUpdateStrokes={handleBatchUpdateStrokes}
           onUpsertText={handleUpsertText}
           onDeleteText={handleDeleteText}
+          onEditingTextIdChange={handleEditingTextIdChange}
           onUpsertImage={handleUpsertImage}
           onDeleteImage={handleDeleteImage}
+          imageInteractions={imageInteractions}
+          strokeGroupModerations={strokeGroupModerations}
+          onToggleImageHeart={handleToggleImageHeart}
+          onToggleImageDeleteVote={handleToggleImageDeleteVote}
+          onToggleStrokeGroupDeleteVote={handleToggleStrokeGroupDeleteVote}
+          onOpenImageReport={handleOpenImageReport}
+          onEditProArtwork={handleOpenProArtworkForEdit}
           onUpsertShape={handleUpsertShape}
           onDeleteShape={handleDeleteShape}
           onUpsertBarrier={handleUpsertBarrier}
           onDeleteBarrier={handleDeleteBarrier}
           onBeginTransformHistory={pushUndoSnapshot}
           onSelectObjectRef={setSelectedObjectRef}
-          onBlockedZoneNotice={(ownerName) =>
-            showToast(
-              t(
-                `Vùng vẽ / Kết giới của ${ownerName} đã được khóa, không thể can thiệp.`,
-                `${ownerName}'s drawing / barrier zone is locked and cannot be edited.`
-              )
-            )
-          }
+          onBlockedZoneNotice={handleBlockedZoneNotice}
+          onSelectTool={(nextTool) => {
+            setTool(nextTool);
+            setSelectedObjectRef(null);
+          }}
+          onImportLocalImage={handleImportLocalImage}
+          onShowToast={showToast}
           onWalkTo={handleWalkTo}
           onSelectActor={setSelectedActorId}
+          onOpenPlayerMenu={(id, x, y) => setSocialSelection({ kind: 'player', id, x, y })}
           onToggleTargetUser={handleToggleTargetUser}
           onCursorMove={handleCursorMove}
-          onStylusTelemetry={(p, type) => {
-            setLivePressure(p);
-            setLastPointerType(type);
-          }}
-          onStageViewportResize={(w, h) => {
-            stageSizeRef.current = { width: w, height: h };
-          }}
-        />
-
-        <WorldMinimap
-          camera={camera}
-          users={users}
-          selfId={selfId}
-          strokes={strokes}
-          texts={texts}
-          shapes={shapes}
-          images={images}
-          onPanToWorld={(x, y) => handleCameraChange({ x, y }, true)}
-          onTeleportHome={() => {
-            handleCameraChange({ x: WORLD_CENTER_X, y: WORLD_CENTER_Y, zoom: 1 }, true);
-            handleWalkTo(WORLD_CENTER_X, WORLD_CENTER_Y + 60);
-            showToast(t('Đã quay về Trạm Khởi Đầu (2500, 2500)', 'Returned to Info Center'));
-          }}
-          onExportJson={() => {
-            const doc = buildCurrentDocument();
-            const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `ancav-world-${roomId.toLowerCase()}.json`;
-            a.click();
-            URL.revokeObjectURL(url);
-            showToast(t('Đã tải file JSON bảng trắng về máy!', 'Downloaded board JSON!'));
-          }}
-          onImportJson={(file) => {
-            const reader = new FileReader();
-            reader.onload = () => {
-              try {
-                const parsed = JSON.parse(String(reader.result)) as BoardDocument;
-                if (parsed && Array.isArray(parsed.strokes) && Array.isArray(parsed.texts)) {
-                  handleLoadDocument(parsed, null);
-                  showToast(t('Đã nhập bảng trắng từ file JSON!', 'Loaded board from JSON!'));
-                } else {
-                  showToast(t('File JSON không đúng định dạng ANCAV World.', 'Invalid ANCAV World JSON.'));
-                }
-              } catch {
-                showToast(t('Không đọc được file JSON này.', 'Failed to parse JSON file.'));
-              }
-            };
-            reader.readAsText(file);
-          }}
-          onExportPng={handleExportPngSnapshot}
-        />
-
-        <GeminiAssistantPanel
-          open={showGeminiAi}
-          boardContext={{
-            roomId,
-            userName: selfProfile.name,
-            strokeCount: strokes.length,
-            textSamples: texts.map((tItem) => tItem.text.trim()).filter(Boolean),
-            shapeCount: shapes.length,
-            imageCount: images.length,
-            onlineCount: users.length,
-          }}
-          onPinTextToBoard={(aiText) => {
-            const selfActor = users.find((u) => u.id === selfId);
-            const targetX = (selfActor?.x ?? camera.x) + 40;
-            const targetY = (selfActor?.y ?? camera.y) - 60;
-            const clamped = clampRectToWorld(targetX, targetY, 340, 140, WORLD_WIDTH, WORLD_HEIGHT);
-            const id = `txt_ai_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-            const note: TextItem = {
-              id,
-              authorId: selfId,
-              authorName: `${selfProfile.name} · Gemini`,
-              x: clamped.x,
-              y: clamped.y,
-              width: clamped.width,
-              text: aiText,
-              fontSize: 16,
-              fontFamily: activeTextFont,
-              fontWeight: 'normal',
-              fontStyle: 'normal',
-              align: 'left',
-              color: '#0F172A',
-              background: 'white',
-              borderEnabled: true,
-              borderColor: '#2563EB',
-              borderWidth: 2,
-              borderRadius: 12,
-              shadowEnabled: true,
-              opacity: 1,
-              zIndex: 22,
-              layerBand: activeLayerBand,
-            };
-            handleUpsertText(note);
-            setSelectedObjectRef({ kind: 'text', id });
-            handleCameraChange({ x: clamped.x + 150, y: clamped.y + 40 }, true);
-            showToast(t('Gemini AI đã ghim ghi chú lên bảng!', 'Gemini AI pinned note to board!'));
-          }}
-          onClose={() => setShowGeminiAi(false)}
+          onStylusTelemetry={handleStylusTelemetry}
+          onStageViewportResize={handleStageViewportResize}
         />
 
         {/* Unified Canva-Style Top-Center Options Bar for ALL Tools, Colors/Gradients/Eyedropper, Fonts, Shapes & Layers */}
         <CanvaObjectToolbar
           selected={selectedBoardObject}
           tool={tool}
+          onSelectTool={(nextTool) => {
+            setTool(nextTool);
+            setSelectedObjectRef(null);
+          }}
+          markerBlendMode={markerBlendMode}
+          onChangeMarkerBlendMode={setMarkerBlendMode}
+          activeCustomShapePreset={activeCustomShapePreset}
+          onSelectCustomShapePreset={setActiveCustomShapePreset}
           showSettingsBar={showSettingsBar}
           activeShapeKind={activeShapeKind}
           onSelectShapeKind={setActiveShapeKind}
@@ -2887,22 +6027,42 @@ export default function App() {
           onChangePenOpacity={setPenOpacity}
           strokeWidth={strokeWidth}
           onChangeStrokeWidth={setStrokeWidth}
+          eraserSize={eraserSize}
+          onChangeEraserSize={setEraserSize}
           stylusConfig={stylusConfig}
           onChangeStylusConfig={setStylusConfig}
-          livePressure={livePressure}
+          livePressureChannel={stylusPressureChannel}
           activeLayerBand={activeLayerBand}
           onChangeActiveLayerBand={setActiveLayerBand}
           characterLayerMode={characterLayerMode}
           onChangeCharacterLayerMode={setCharacterLayerMode}
           onUpdateText={handleUpsertText}
           onDuplicateText={handleDuplicateText}
-          onDeleteText={handleDeleteText}
+          onDeleteText={(id) => handleRequestDelete({ kind: 'text', id })}
           onUpdateImage={handleUpsertImage}
-          onDeleteImage={handleDeleteImage}
+          onDeleteImage={(id) => handleRequestDelete({ kind: 'image', id })}
+          canContinueProArtwork={
+            selectedBoardObject?.kind === 'image' &&
+            selectedBoardObject.item.isProArtwork === true &&
+            selectedBoardObject.item.authorId === selfId
+          }
+          onContinueProArtwork={handleOpenProArtworkForEdit}
           onUpdateShape={handleUpsertShape}
-          onDeleteShape={handleDeleteShape}
+          onDeleteShape={(id) => handleRequestDelete({ kind: 'shape', id })}
           onUpdateBarrier={handleUpsertBarrier}
-          onDeleteBarrier={handleDeleteBarrier}
+          onDeleteBarrier={(id) => handleRequestDelete({ kind: 'barrier', id })}
+          onDeleteStrokeGroup={(ids) => {
+            if (!ids || ids.length === 0) return;
+            const hasOwnedOrAdmin = ids.some((id) => {
+              const s = boardStateRef.current.strokes.find((st) => st.id === id);
+              return s && canUserDeleteElement(s.authorId, selfIdRef.current, isAdminRef.current);
+            });
+            if (hasOwnedOrAdmin) {
+              handleBatchDeleteStrokes(ids);
+            } else {
+              handleRequestDelete({ kind: 'stroke', id: ids[0] });
+            }
+          }}
           onChangeLayer={handleChangeObjectLayer}
           onClose={() => {
             setSelectedObjectRef(null);
@@ -2917,6 +6077,13 @@ export default function App() {
             setTool(nextTool);
             setSelectedObjectRef(null);
           }}
+          onOpenProStudio={() => {
+            setSelectedObjectRef(null);
+            setSpectatingUserId(null);
+            setEditingProArtwork(null);
+            setIsProStudioOpen(true);
+          }}
+          onLockedBarrierClick={() => showToast(BARRIER_LOCKED_NOTICE)}
           activeShapeKind={activeShapeKind}
           activeConnectorKind={activeConnectorKind}
           activeTextFont={activeTextFont}
@@ -2955,21 +6122,143 @@ export default function App() {
           onToggleCameraFollowSelf={handleToggleCameraFollowSelf}
           onAdjustCamera={(patch) => handleCameraChange(patch, false)}
           onSendReaction={handleSendReaction}
+          spamCooldownSeconds={spamCooldownSeconds}
         />
 
-        {/* Bottom-Right Collapsible Room Chat History & Composer */}
-        <ChatPanel
-          messages={chatMessages}
-          selfId={selfId}
-          onSendMessage={handleSendChatMessage}
+        {/* Synced Room Music Player (YouTube hidden engine / Spotify compact dock) */}
+        <RoomMusicPlayer
+          currentTrack={roomMusicState?.currentTrack ?? null}
+          startedAt={roomMusicState?.startedAt ?? null}
+          muted={isBgmMuted}
+          volume={bgmVolume}
+          onTrackEnded={(trackId, activeSongId) => {
+            socketRef.current?.emit('music:track-ended', { trackId, activeSongId });
+          }}
+          onActiveStateChange={setIsRoomMusicPlaying}
         />
+
+        {/* Bottom-Right Collapsible Room Chat History (hidden when bottom-left Pro Bubble Chat is active) */}
+        {!isProStudioOpen && !spectatingUserId && (
+          <ChatPanel
+            messages={chatMessages}
+            selfId={selfId}
+            selfIsNotri={isNotriSelf}
+            selfNotriStyle={notriStyle}
+            spamCooldownSeconds={spamCooldownSeconds}
+            onSendMessage={handleSendChatMessage}
+            cursorVisibility={cursorVisibility}
+            onToggleCursorVisibility={handleToggleCursorVisibility}
+            onDiscordClick={() =>
+              window.open(DISCORD_INVITE_URL, '_blank', 'noopener,noreferrer')
+            }
+            onClickSelfAvatar={handleRequestChangeSelfAvatar}
+            roomMusicState={roomMusicState}
+            onVoteSkipTrack={(trackId, scope) => {
+              socketRef.current?.emit('music:vote-skip', { trackId, scope });
+            }}
+          />
+        )}
+
+        {/* 24-Hour Private Room Temporary Retention Warning Banner + Direct Save / Re-Upload */}
+        {isPrivateRoom && entryPhase === 'ready' && !privateRoomNoticeDismissed && !availableLocalDraft && (
+          <div
+            data-testid="private-room-24h-banner"
+            role="status"
+            className={`fixed left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-24px)] px-3.5 py-2 bg-amber-50 text-amber-950 text-xs shadow-lg border border-amber-300 flex flex-wrap items-center gap-2.5 ${
+              isTopBarVisible ? 'top-28 max-md:top-38' : 'top-16 max-md:top-25'
+            }`}
+          >
+            <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+            <span className="font-medium leading-snug">
+              {t(
+                'Phòng riêng chỉ lưu tạm tối đa 24h khi trống. Hãy lưu tệp (.anva.json) — bạn có thể tự up lại tệp phiên đó để tạo lại phòng bất cứ lúc nào.',
+                'Private rooms are kept for 24h when empty. Download (.anva.json) — you can re-upload that session file anytime to recreate the room.'
+              )}
+            </span>
+            <div className="flex items-center gap-1.5 ml-auto">
+              <button
+                type="button"
+                data-testid="private-24h-save-file-btn"
+                onClick={handleDownloadPrivateRoomFile}
+                className="h-7 px-2.5 bg-[#2563EB] hover:bg-blue-700 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{t('Lưu tệp (.anva.json)', 'Save File')}</span>
+              </button>
+              <input
+                ref={privateSessionUploadRef}
+                type="file"
+                accept=".json,.anva.json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) {
+                    void handleUploadPrivateRoomSessionFile(file, roomId);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                data-testid="private-24h-upload-file-btn"
+                onClick={() => privateSessionUploadRef.current?.click()}
+                className="h-7 px-2.5 bg-[#111827] hover:bg-slate-800 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>{t('Up tệp tạo lại', 'Upload Session')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrivateRoomNoticeDismissed(true)}
+                aria-label={t('Ẩn thông báo', 'Dismiss notice')}
+                className="p-1 text-amber-700 hover:text-amber-950"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Local IndexedDB Draft Restore Banner for Private Rooms */}
+        {availableLocalDraft && isPrivateRoom && (
+          <div
+            data-testid="private-draft-restore-banner"
+            role="status"
+            className={`fixed left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 bg-white text-[#111827] text-xs shadow-xl border border-[#2563EB] flex items-center gap-3 ${
+              isTopBarVisible ? 'top-28 max-md:top-38' : 'top-16 max-md:top-25'
+            }`}
+          >
+            <span className="font-medium">
+              {t(
+                `Tìm thấy bản nháp cục bộ của phòng ${availableLocalDraft.roomId}.`,
+                `Local draft found for room ${availableLocalDraft.roomId}.`
+              )}
+            </span>
+            <button
+              type="button"
+              data-testid="restore-local-draft-btn"
+              onClick={handleRestoreLocalDraft}
+              className="px-2.5 py-1 bg-[#2563EB] hover:bg-blue-700 text-white font-semibold"
+            >
+              {t('Khôi phục', 'Restore')}
+            </button>
+            <button
+              type="button"
+              data-testid="dismiss-local-draft-btn"
+              onClick={handleDismissLocalDraft}
+              className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium"
+            >
+              {t('Bỏ qua', 'Dismiss')}
+            </button>
+          </div>
+        )}
 
         {/* Live Notice Toast */}
         {toastMsg && (
           <div
             role="status"
-            className={`fixed left-1/2 -translate-x-1/2 z-40 px-4 py-2 bg-[#111827] text-white text-xs font-medium shadow-xl border border-[#FACC15]/70 ${
-              isTopBarVisible ? 'top-28' : 'top-16'
+            className={`fixed left-1/2 -translate-x-1/2 z-40 max-w-[min(420px,90vw)] w-max [overflow-wrap:anywhere] px-4 py-2 bg-[#111827] text-white text-xs font-medium shadow-xl border border-[#FACC15]/70 ${
+              isTopBarVisible ? 'top-28 max-md:top-38' : 'top-16 max-md:top-25'
             }`}
           >
             {toastMsg}
@@ -2977,30 +6266,44 @@ export default function App() {
         )}
       </main>
       </div>
+      )}
 
-      {/* Viewport-scoped frosted blur veil during transition & character select so sharp ANCAV World never peeks early */}
+      {/* Opaque-frosted entry curtain during character-select so players NEVER see an empty unpopulated map before entering */}
       <div
         aria-hidden="true"
         data-testid="pregame-blur-veil"
         data-active={isWorldBlurred ? 'true' : 'false'}
         className={`pointer-events-none fixed inset-0 z-40 transition-opacity duration-500 ease-out ${
-          isWorldBlurred
-            ? 'opacity-100 bg-white/38 backdrop-blur-[14px]'
+          entryPhase === 'splash'
+            ? 'opacity-100 bg-white'
+            : entryPhase === 'opening' || entryPhase === 'character-select'
+            ? 'opacity-100 bg-[#F1F5F9]/95 backdrop-blur-xl'
+            : entryPhase === 'world-loading' && !isWorldRevealing
+            ? 'opacity-100 bg-white/40 backdrop-blur-[14px]'
             : 'opacity-0'
         }`}
       />
 
-      {/* Stage 3 Entry Character Selection Layer Floating Over Blurred Map OR In-Session Character Modal */}
+      {/* Entry Character Selection Layer OR In-Session Character Modal */}
       <ChibiSelectorModal
-        open={entryPhase === 'character-select' || showAvatarModal}
-        mode={entryPhase === 'character-select' ? 'entry' : 'modal'}
+        open={
+          (entryPhase === 'opening' && isOpenerRevealing) ||
+          entryPhase === 'character-select' ||
+          showAvatarModal
+        }
+        mode={
+          entryPhase === 'opening' || entryPhase === 'character-select' ? 'entry' : 'modal'
+        }
         currentAvatarId={selfProfile.avatarId}
         currentName={selfProfile.name}
         currentRole={selfProfile.role}
+        currentRoomId={roomId}
         canSelectHost={canSelectHost}
+        isPublicRoom={!isPrivateRoom}
+        isAdmin={isAdminSelf}
         onApply={handleApplyAvatar}
         onClose={() => {
-          if (entryPhase === 'character-select') {
+          if (entryPhaseRef.current === 'opening' || entryPhaseRef.current === 'character-select') {
             handleEntryCharacterDone();
           } else {
             setShowAvatarModal(false);
@@ -3016,6 +6319,9 @@ export default function App() {
         isConnected={isSocketConnected}
         isTeacherSelf={isTeacherSelf}
         targetedUserId={targetedUserId}
+        isRoomPasswordProtected={isRoomPasswordProtected}
+        canManageRoomPassword={canManageRoomPassword}
+        onUpdateRoomPassword={handleUpdateRoomPassword}
         onFocusUser={(u) => {
           const live = spatialStore.getActorPosition(u.id) ?? u;
           if (u.id !== selfId) {
@@ -3026,39 +6332,339 @@ export default function App() {
           setShowRoomPanel(false);
         }}
         onToggleTargetUser={handleToggleTargetUser}
-        onSwitchRoom={(nextRoom) => {
-          const normalized = nextRoom.trim().toUpperCase();
-          if (normalized === DEFAULT_PUBLIC_ROOM_ID && voice.isMicOn) {
-            voice.toggleMic();
-          }
-          setPendingSummon(null);
-          setSelectedObjectRef(null);
-          undoStackRef.current = [];
-          redoStackRef.current = [];
-          setUndoCount(0);
-          setRedoCount(0);
-          setRoomId(normalized);
+        onSwitchRoom={(nextRoom, options) => {
+          switchToRoom(nextRoom, options);
           setShowRoomPanel(false);
-          const url = new URL(window.location.href);
-          url.searchParams.set('room', normalized);
-          window.history.replaceState({}, '', url.toString());
+        }}
+        onExportPrivateRoomFile={handleDownloadPrivateRoomFile}
+        onUploadPrivateRoomSessionFile={(file, preferredRoomId) => {
+          void handleUploadPrivateRoomSessionFile(file, preferredRoomId);
+          setShowRoomPanel(false);
+        }}
+        onClickSelfAvatar={() => {
+          setShowRoomPanel(false);
+          handleRequestChangeSelfAvatar();
         }}
         onClose={() => setShowRoomPanel(false)}
       />
 
-      <VpsAuthModal
-        open={showVpsAuthModal}
-        vpsUser={vpsUser}
+      <RoomPasswordModal
+        prompt={roomPasswordPrompt}
+        onSubmit={handleSubmitRoomPassword}
+        onCancel={handleCancelRoomPassword}
+      />
+
+      <DiscordCaptchaModal
+        open={Boolean(pendingPrivateCaptcha)}
+        roomId={pendingPrivateCaptcha?.roomId ?? ''}
+        onVerified={handlePrivateCaptchaVerified}
+        onCancel={handleCancelPrivateCaptcha}
+      />
+
+      <UserProfileModal
+        isOpen={showUserProfileModal}
+        onClose={() => setShowUserProfileModal(false)}
+        accountUser={accountUser}
+        guestName={selfProfile.name}
+        avatarId={selfProfile.avatarId}
+        customAvatarUrl={accountUser?.customAvatarUrl ?? notriStyle.customAvatarUrl ?? null}
+        isNotri={isNotriSelf}
+        isNotriPro={Boolean(accountUser?.isNotriPro)}
+        notriStyle={notriStyle}
+        decorationId={selfDecorationId}
+        onProfileSaved={handleProfileSaved}
+        onGuestNameChange={handleGuestNameUpdated}
+        onOpenAvatarChibiPicker={() => setShowAvatarModal(true)}
+        onOpenNotriModal={handleOpenNotriCenter}
+        onOpenAccountModal={() => setShowAccountAuthModal(true)}
+        onLogout={() => {
+          if (accountUser) void handleAccountSignOut();
+          if (user) void handleSignOut();
+        }}
+      />
+
+      <NotriUpgradeModal
+        open={showNotriUpgradeModal}
+        accountId={paymentAccountId}
+        onPaid={handleNotriPayment}
+        onLogin={() => {
+          setShowNotriUpgradeModal(false);
+          setShowAccountAuthModal(true);
+        }}
+        reasonMessage={notriUpgradeReason}
+        onClose={() => {
+          setShowNotriUpgradeModal(false);
+          setNotriUpgradeReason(null);
+        }}
+      />
+
+      <NotriAdminModal open={showNotriAdminModal} onClose={() => setShowNotriAdminModal(false)} />
+
+      <NotriCustomizationModal
+        open={showNotriCustomModal}
+        validUntil={accountUser?.notriExpiresAt}
+        onRenew={accountUser && !accountUser.isNotriPro ? () => {
+          setShowNotriCustomModal(false);
+          setNotriUpgradeReason(null);
+          setShowNotriUpgradeModal(true);
+        } : undefined}
+        initialTab={notriCustomTab}
+        displayName={selfProfile.name}
+        chibiAvatarId={selfProfile.avatarId}
+        currentStyle={notriStyle}
+        isPro={Boolean(accountUser?.isNotriPro)}
+        avatarUpdatedAt={selfAvatarUpdatedAt}
+        onSave={handleSaveNotriCustomization}
+        onClose={() => setShowNotriCustomModal(false)}
+      />
+
+      <ImageReportModal
+        image={reportingImage}
+        alreadyReported={Boolean(
+          reportingImage &&
+            imageInteractions[reportingImage.id]?.reportedByIds?.includes(selfId)
+        )}
+        isSubmitting={isSubmittingReport}
+        onSubmit={handleSubmitImageReport}
+        onClose={() => {
+          if (!isSubmittingReport) setReportingImage(null);
+        }}
+      />
+
+      <LeavePrivateRoomModal
+        open={Boolean(pendingLeaveAction)}
+        roomId={roomId}
+        isLoggedIn={Boolean(accountUser)}
+        isSaving={leaveSaving}
+        errorMsg={leaveError}
+        overwritePrompt={leaveOverwritePrompt}
+        onSaveAndLeave={(replaceExisting) => {
+          void handleSavePrivateRoomAndLeave(replaceExisting);
+        }}
+        onDiscardAndLeave={handleDiscardAndLeave}
+        onExportLocalAndLeave={handleExportLocalAndLeave}
+        onOpenLogin={() => setShowAccountAuthModal(true)}
+        onBackFromOverwrite={() => {
+          setLeaveOverwritePrompt(null);
+          setLeaveError(null);
+        }}
+        onCancel={() => {
+          setPendingLeaveAction(null);
+          setLeaveOverwritePrompt(null);
+          setLeaveError(null);
+        }}
+      />
+
+      <SocialPanel selection={socialSelection} players={users} loggedIn={Boolean(accountUser)}
+        accountId={accountUser?.id} eligible={Boolean(accountUser?.isNotri || accountUser?.isNotriPro || accountUser?.isAdmin)}
+        onClose={() => setSocialSelection(null)} />
+
+      <AccountAuthModal
+        open={showAccountAuthModal}
+        accountUser={accountUser}
         roomId={roomId}
         lessonTitle={lessonTitle}
         currentAvatarId={selfProfile.avatarId}
         currentDisplayName={selfProfile.name}
         buildCurrentDocument={buildCurrentDocument}
-        onAuthSuccess={handleVpsAuthSuccess}
-        onSignOut={handleVpsSignOut}
+        onAuthSuccess={handleAccountAuthSuccess}
+        onSignOut={handleAccountSignOut}
         onLoadDocument={(doc) => handleLoadDocument(doc, null)}
+        onOpenSavedPrivateRoom={handleOpenSavedPrivateRoom}
         onOpenLocalDriveDrawer={() => setShowDriveDrawer(true)}
-        onClose={() => setShowVpsAuthModal(false)}
+        onClose={() => setShowAccountAuthModal(false)}
+      />
+
+      {inWorkspace && !isProStudioOpen && (
+        <WorldMinimap
+          camera={camera}
+          users={users}
+          selfId={selfId}
+          strokes={strokes}
+          texts={texts}
+          shapes={shapes}
+          images={images}
+          onPanToWorld={(wx, wy) => {
+            setIsCameraFollowSelf(false);
+            handleCameraChange({ x: wx, y: wy }, true);
+          }}
+          onTeleportHome={() => {
+            setIsCameraFollowSelf(true);
+            handleCameraChange({ x: selfPosRef.current.x, y: selfPosRef.current.y }, true);
+          }}
+          onExportJson={() => {
+            const doc = buildCurrentDocument();
+            const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `ancav-world-${roomId}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Đã xuất tệp JSON thành công!');
+          }}
+          onImportJson={(file) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              try {
+                const parsed = parseBoardDocument(JSON.parse(String(reader.result || '{}')));
+                handleLoadDocument(parsed, null);
+                showToast('Đã nhập tệp JSON thành công!');
+              } catch {
+                showToast('Tệp JSON không hợp lệ.');
+              }
+            };
+            reader.readAsText(file);
+          }}
+          onExportPng={handleExportPngSnapshot}
+        />
+      )}
+
+      <GeminiAssistantPanel
+        open={showGeminiAi}
+        boardContext={{
+          roomId,
+          userName: selfProfile.name,
+          strokeCount: strokes.length,
+          textSamples: texts.map((tItem) => tItem.text.trim()).filter(Boolean),
+          shapeCount: shapes.length,
+          imageCount: images.length,
+          onlineCount: users.length,
+        }}
+        onPinTextToBoard={(aiText) => {
+          const selfActor = users.find((u) => u.id === selfId);
+          const targetX = (selfActor?.x ?? camera.x) + 40;
+          const targetY = (selfActor?.y ?? camera.y) - 60;
+          const clamped = clampRectToWorld(targetX, targetY, 340, 140, WORLD_WIDTH, WORLD_HEIGHT);
+          const id = `txt_ai_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          const note: TextItem = {
+            id,
+            authorId: selfId,
+            authorName: `${selfProfile.name} · Gemini`,
+            x: clamped.x,
+            y: clamped.y,
+            width: clamped.width,
+            text: aiText,
+            fontSize: 16,
+            fontFamily: activeTextFont,
+            fontWeight: 'normal',
+            fontStyle: 'normal',
+            align: 'left',
+            color: '#0F172A',
+            background: 'white',
+            borderEnabled: true,
+            borderColor: '#2563EB',
+            borderWidth: 2,
+            borderRadius: 12,
+            shadowEnabled: true,
+            opacity: 1,
+            zIndex: 22,
+            layerBand: activeLayerBand,
+          };
+          handleUpsertText(note);
+          setSelectedObjectRef({ kind: 'text', id });
+          handleCameraChange({ x: clamped.x + 150, y: clamped.y + 40 }, true);
+          showToast(t('Gemini AI đã ghim ghi chú lên bảng!', 'Gemini AI pinned note to board!'));
+        }}
+        onClose={() => setShowGeminiAi(false)}
+      />
+
+      <TrendHubModal
+        open={showTrendHub}
+        displayName={selfProfile.name}
+        character={getChibiById(selfProfile.avatarId)}
+        roomId={roomId}
+        posX={selfPosRef.current.x}
+        posY={selfPosRef.current.y}
+        onPinSignatureNote={(noteText) => {
+          const selfActor = users.find((u) => u.id === selfId);
+          const targetX = (selfActor?.x ?? selfPosRef.current.x) + 46;
+          const targetY = (selfActor?.y ?? selfPosRef.current.y) - 56;
+          const clamped = clampRectToWorld(targetX, targetY, 320, 120, WORLD_WIDTH, WORLD_HEIGHT);
+          const id = `txt_sig_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          const note: TextItem = {
+            id,
+            authorId: selfId,
+            authorName: selfProfile.name,
+            x: clamped.x,
+            y: clamped.y,
+            width: clamped.width,
+            text: noteText,
+            fontSize: 16,
+            fontFamily: activeTextFont,
+            fontWeight: 'bold',
+            fontStyle: 'normal',
+            align: 'left',
+            color: '#0F172A',
+            background: 'white',
+            borderEnabled: true,
+            borderColor: '#EC4899',
+            borderWidth: 2,
+            borderRadius: 14,
+            shadowEnabled: true,
+            opacity: 1,
+            zIndex: 24,
+            layerBand: activeLayerBand,
+          };
+          handleUpsertText(note);
+          setSelectedObjectRef({ kind: 'text', id });
+          showToast('✍️ Đã thả Lưu Bút 2027 ngay chỗ bạn đứng!');
+        }}
+        onJoinSignaturePlaza={() => {
+          if (roomId !== 'ky-ten-2027') {
+            const url = new URL(window.location.href);
+            url.searchParams.set('room', 'ky-ten-2027');
+            window.location.href = url.toString();
+          } else {
+            showToast('🎉 Bạn đang ở ngay Quảng Trường Ký Tên 2027!');
+          }
+        }}
+        onClose={() => setShowTrendHub(false)}
+      />
+
+      <StudyChillWidget
+        open={showStudyChill}
+        isFollowTrainActive={isFollowTrainActive}
+        onlineCount={users.length}
+        onToggleFollowTrain={() => {
+          setIsFollowTrainActive((prev) => {
+            const next = !prev;
+            if (next) {
+              handleSendChatMessage('🚂 Đoàn Tàu Chibi ANCAV khởi hành! Ai lên tàu bấm Study → Train nào!');
+              showToast('🚂 Đã bật Đoàn Tàu Chibi (bám đuôi tự động)!');
+            } else {
+              showToast('🛑 Đã dừng Đoàn Tàu Chibi.');
+            }
+            return next;
+          });
+        }}
+        onTriggerEmote={(reactionId) => {
+          const opt = getReactionOptionById(reactionId);
+          handleSendReaction(opt.id, opt.label);
+        }}
+        onCheckInGoal={(goalText) => {
+          handleSendChatMessage(`🎯 Hôm nay tui học: ${goalText}`);
+          showCharacterChatBubble({
+            id: `goal_${Date.now()}`,
+            userId: selfId,
+            userName: selfProfile.name,
+            avatarId: selfProfile.avatarId,
+            text: `🎯 ${goalText}`,
+            createdAt: Date.now(),
+          });
+          showToast(`🎯 Đã check-in mục tiêu: ${goalText}`);
+        }}
+        onClose={() => setShowStudyChill(false)}
+      />
+
+      <SettingsModal
+        open={showSettings}
+        settings={appSettings}
+        onUpdateSettings={(next) => {
+          setAppSettings(next);
+          setIsCameraFollowSelf(next.cameraFollowSelf);
+        }}
+        onClose={() => setShowSettings(false)}
       />
 
       <DriveDrawer
@@ -3089,6 +6695,150 @@ export default function App() {
         onConfirm={handleConfirmClearBoard}
         onCancel={() => setShowClearConfirm(false)}
       />
+
+      <ConfirmDialog
+        open={Boolean(pendingModeration)}
+        title={
+          pendingModeration?.mode === 'delete'
+            ? t('Xóa phần tử của thành viên khác?', 'Delete another member’s element?')
+            : t('Chỉnh sửa phần tử của thành viên khác?', 'Edit another member’s element?')
+        }
+        description={
+          pendingModeration?.mode === 'delete'
+            ? t(
+                'Thao tác này sẽ xóa phần tử do người khác tạo ra trên bảng chung.',
+                'This will remove an element created by another member on the shared board.'
+              )
+            : t(
+                'Xác nhận mở quyền chỉnh sửa phần tử này với tư cách điều hành phòng.',
+                'Confirm temporary edit access for this element as room moderator.'
+              )
+        }
+        confirmLabel={
+          pendingModeration?.mode === 'delete'
+            ? t('Xác nhận xóa', 'Confirm Delete')
+            : t('Mở chỉnh sửa', 'Enable Edit')
+        }
+        cancelLabel={t('Hủy', 'Cancel')}
+        variant={pendingModeration?.mode === 'delete' ? 'danger' : 'primary'}
+        onConfirm={handleConfirmModeration}
+        onCancel={() => setPendingModeration(null)}
+      />
+
+      <ProStudioWorkspace
+        open={isProStudioOpen}
+        editingArtwork={editingProArtwork}
+        onDetachEditingArtwork={() => setEditingProArtwork(null)}
+        onExit={() => {
+          setIsProStudioOpen(false);
+          setEditingProArtwork(null);
+        }}
+        onPreviewSnapshot={handleProPreviewSnapshot}
+        onCursorUpdate={handleProCursorUpdate}
+        liveViewers={proViewersByArtist[selfId] ?? []}
+        liveMessages={proLiveMessagesByArtist[selfId] ?? []}
+        selfId={selfId}
+        spamCooldownSeconds={spamCooldownSeconds}
+        onSendLiveChat={(text) => handleSendProLiveChat(selfId, text)}
+        onInsertArtworkToBoard={(dataUrl, fileName, options) => {
+          handleInsertImageDataUrl(dataUrl, fileName, {
+            isProArtwork: true,
+            targetImageId: options?.targetImageId,
+            updateExisting: options?.isUpdate,
+          });
+          setIsProStudioOpen(false);
+          setEditingProArtwork(null);
+          showToast(
+            options?.isUpdate
+              ? 'Đã cập nhật tranh Pro lên bảng.'
+              : 'Đã xuất tranh Pro lên bảng ở tỷ lệ 30% kích thước gốc.'
+          );
+        }}
+      />
+
+      {/* Live Pro Spectate Floating Overlay with Embedded Ephemeral Live Chat & Real-Time Brush Cursor */}
+      <ProSpectateOverlay
+        artist={spectatingUserId ? users.find((u) => u.id === spectatingUserId) ?? null : null}
+        preview={spectatingUserId ? proPreviewsByUser[spectatingUserId] ?? null : null}
+        cursor={spectatingUserId ? proCursorsByUser[spectatingUserId] ?? null : null}
+        toolStatus={spectatingUserId ? proToolStatusByUser[spectatingUserId] ?? null : null}
+        viewers={spectatingUserId ? proViewersByArtist[spectatingUserId] ?? [] : []}
+        messages={spectatingUserId ? proLiveMessagesByArtist[spectatingUserId] ?? [] : []}
+        selfId={selfId}
+        spamCooldownSeconds={spamCooldownSeconds}
+        onSendLiveChat={(text) => {
+          if (spectatingUserId) handleSendProLiveChat(spectatingUserId, text);
+        }}
+        onClose={handleCloseSpectate}
+      />
+
+      {/* Server Notice Modal: AFK Kick / Public Room 50-User Limit / Anti-Idle-Bot Cooldown */}
+      {serverNoticeModal && (
+        <div
+          data-testid="server-notice-modal"
+          data-notice-kind={serverNoticeModal.kind}
+          role="alertdialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[9650] bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md bg-white border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="h-1 w-full bg-[#111827] flex">
+              <div className="w-16 bg-[#FACC15]" />
+              <div className="w-12 bg-[#2563EB]" />
+            </div>
+            <div className="p-5 space-y-3">
+              <h3 className="font-display text-base font-bold text-[#111827]">
+                {serverNoticeModal.title}
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {serverNoticeModal.message}
+              </p>
+              {typeof serverNoticeModal.retryAfterSec === 'number' && serverNoticeModal.retryAfterSec > 0 && (
+                <p className="font-mono-tech text-[11px] font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-1.5 tabular-nums">
+                  Thời gian chờ khuyến nghị: ~{serverNoticeModal.retryAfterSec} giây
+                </p>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-2">
+                {serverNoticeModal.kind === 'room-full' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setServerNoticeModal(null);
+                        if (entryPhase === 'ready') {
+                          setShowRoomPanel(true);
+                        }
+                      }}
+                      className="h-8 px-3 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors"
+                    >
+                      Chọn phòng khác
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setServerNoticeModal(null)}
+                      className="h-8 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition-colors"
+                    >
+                      Đóng
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="server-notice-reconnect-btn"
+                    onClick={() => {
+                      setServerNoticeModal(null);
+                      setReconnectSeed((s) => s + 1);
+                    }}
+                    className="h-8 px-3.5 bg-[#111827] hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
+                  >
+                    Kết nối lại phòng
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

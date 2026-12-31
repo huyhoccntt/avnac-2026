@@ -94,6 +94,23 @@ export const INFO_CENTER_OBSTACLES: WorldObstacle[] = [
   },
 ];
 
+export const INFO_CENTER_AFK_ZONE = {
+  x: WORLD_CENTER_X - 620,
+  y: WORLD_CENTER_Y - 220,
+  width: 1240,
+  height: 460,
+} as const;
+
+export function isInsideInfoCenterAfkZone(x: number, y: number): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return true;
+  return (
+    x >= INFO_CENTER_AFK_ZONE.x &&
+    x <= INFO_CENTER_AFK_ZONE.x + INFO_CENTER_AFK_ZONE.width &&
+    y >= INFO_CENTER_AFK_ZONE.y &&
+    y <= INFO_CENTER_AFK_ZONE.y + INFO_CENTER_AFK_ZONE.height
+  );
+}
+
 /**
  * Checks whether a circular character footprint intersects an AABB obstacle.
  */

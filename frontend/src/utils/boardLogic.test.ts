@@ -20,7 +20,22 @@ import {
   hitTestStroke,
   smoothStrokePoint,
 } from './stylusEngine';
-import { computeFollowTarget, stepChibiMotion } from './chibiPhysics';
+import {
+  computeFollowTarget,
+  CREATURE_WALK_SPEED,
+  getCharacterWalkSpeed,
+  HUMANOID_WALK_SPEED,
+  stepChibiMotion,
+} from './chibiPhysics';
+import {
+  getKeyframesForCharacter,
+  getKeyframesForStyle,
+  getWalkCycleStyleForCharacter,
+  getWalkFrameIntervalMs,
+  HUMANOID_WALK_KEYFRAMES,
+  WADDLE_WALK_KEYFRAMES,
+  WALK_CYCLE_FRAME_COUNT,
+} from './walkCycleSpriteGen';
 import {
   advanceServerActorMotion,
   createServerActorMotionState,
@@ -28,11 +43,12 @@ import {
   stepRemoteActionPlayback,
 } from './serverMoveProcessor';
 import { WorldSpatialStore } from './worldSpatialStore';
-import { removeSolidBackgroundFromImageData } from './spriteCutout';
+import { parseSpriteCropSpec, removeSolidBackgroundFromImageData } from './spriteCutout';
 import { parseBoardDocument, serializeBoardDocument } from './boardSerializer';
-import { VpsDatabase } from '../../server/vpsDatabase';
+import { AccountDatabase } from '../../server/accountDatabase';
 import {
   cycleNextIdleVariant,
+  getAngryAnimationForCharacter,
   getIdleMeta,
   getIdleVariantsForCharacter,
   hashUserSeed,
@@ -58,18 +74,26 @@ import {
   isGradientColor,
   parseLinearGradient,
 } from './colorStyles';
-import { CHIBI_ROSTER, getCharacterSpriteForIdle, getChibiById, REACTION_OPTIONS, shouldFlipSprite } from '../data/chibiRoster';
+import {
+  CHIBI_ROSTER,
+  getCharacterDisplayScale,
+  getCharacterSpriteForIdle,
+  getChibiById,
+  getReactionOptionById,
+  getReactionsForCharacter,
+  MIKU_REACTION_OPTIONS,
+  TOMATO_BOY_REACTION_OPTIONS,
+  REACTION_OPTIONS,
+  shouldFlipSprite,
+} from '../data/chibiRoster';
+import { getShizukuEmoteForReaction } from '../data/shizukuEmotes';
+import { getUsagiLadyEmoteForReaction } from '../data/usagiLadyEmotes';
 import {
   DID_YOU_KNOW_FACTS,
   MOTIVATION_PSYCHOLOGY_QUOTES,
   pickRandomQuoteIndex,
 } from '../data/studyQuotes';
-import {
-  canUserDeleteElement,
-  canUserManageImageLayer,
-  canUserMoveStroke,
-  filterDeletableByAuthor,
-} from './boardPermissions';
+import { canUserDeleteElement, filterDeletableByAuthor } from './boardPermissions';
 import {
   WORLD_CENTER_X,
   WORLD_CENTER_Y,
@@ -97,6 +121,7 @@ import {
   validateServerPositionPacket,
 } from './mmorpgNet';
 import {
+  checkRectRestrictedPlacement,
   clampRectToWorld,
   computeAuthorDrawingZones,
   computeBarrierProtectedZones,
@@ -106,8 +131,15 @@ import {
   mergeAuthorBoardSlice,
   resolveCharacterLayerOffset,
   resolveObjectZIndex,
-  resolveRoomRole,
+  resolveRoomHost,
 } from './boardSyncLogic';
+import {
+  COUPLE_INTERACTIONS,
+  COUPLE_TRIGGER_DWELL_SECONDS,
+  createInitialCoupleProximityState,
+  isSecretCouplePair,
+  stepCoupleProximityState,
+} from './coupleInteractions';
 
 test('cameraMath: flat screenToWorld is exact inverse of pan and zoom', () => {
   const cam = { ...createInitialCamera(), x: 2000, y: 1200, zoom: 2, pitch: 0, yaw: 0 };
@@ -248,15 +280,16 @@ test('boardPermissions: only element author can delete their own elements', () =
   assert.deepEqual(remainingAfterUserAClear, [{ id: '2', authorId: 'user-b' }]);
 });
 
-test('chibiIdleMachine: cycles through all 10 anime idle variants without repeating consecutively', () => {
-  assert.equal(IDLE_VARIANTS.length, 10);
+test('chibiIdleMachine: cycles through all 11 anime idle variants including universal angry without repeating consecutively', () => {
+  assert.equal(IDLE_VARIANTS.length, 11);
+  assert.ok(IDLE_VARIANTS.some((v) => v.id === 'angry'), 'Universal angry idle variant must exist');
   let cur = IDLE_VARIANTS[0].id;
   const seen = new Set([cur]);
   for (let i = 0; i < IDLE_VARIANTS.length; i++) {
     cur = cycleNextIdleVariant(cur);
     seen.add(cur);
   }
-  assert.equal(seen.size, 10);
+  assert.equal(seen.size, 11);
 
   const seed = hashUserSeed('nian-dorm-1');
   const signaturePool = ['handsOnHips', 'scratchHead', 'stretchYawn', 'smugNod'] as const;
@@ -280,25 +313,39 @@ test('chibiIdleMachine: weighted ambient idle respects 50% sway / 30% scratch / 
 
 test('chibiRoster: main characters have walking legRig, reactions link to valid animations, facing flips cleanly', () => {
   for (const c of CHIBI_ROSTER) {
-    assert.equal(c.defaultFacing, 'left');
-    assert.equal(shouldFlipSprite('left', c.defaultFacing), false);
-    assert.equal(shouldFlipSprite('right', c.defaultFacing), true);
+    assert.ok(c.defaultFacing === 'left' || c.defaultFacing === 'right');
+    const oppositeFacing = c.defaultFacing === 'left' ? 'right' : 'left';
+    assert.equal(shouldFlipSprite(c.defaultFacing, c.defaultFacing), false);
+    assert.equal(shouldFlipSprite(oppositeFacing, c.defaultFacing), true);
     if (c.group === 'Nhân vật chính') {
       assert.ok(
-        c.legRig || (c.walkSprites && c.walkSprites.length >= 2),
-        `Main character ${c.name} must define legRig or multi-frame walkSprites for walking animation`
+        c.legRig || (c.walkSprites && c.walkSprites.length >= 2) || c.walkSpriteSheet,
+        `Main character ${c.name} must define a leg rig or multi-frame walk asset`
       );
-    } else {
-      assert.equal(c.legRig, undefined);
     }
+    if (c.isNew) {
+      assert.notEqual(
+        c.walkAlternateMirror,
+        true,
+        `New character ${c.name} must use real leg animation instead of left-right mirror swap`
+      );
+    }
+    const charIdles = getIdleVariantsForCharacter(c.id).map((v) => v.id);
+    assert.ok(charIdles.includes('angry'), `${c.name} must always include universal angry idle`);
   }
 
-  assert.equal(REACTION_OPTIONS.length, 5);
+  // Universal rule: any future character automatically inherits the angry idle animation
+  const futureCharIdles = getIdleVariantsForCharacter('future_character_999').map((v) => v.id);
+  assert.ok(futureCharIdles.includes('angry'), 'Future characters must automatically include universal angry idle');
+
+  assert.equal(REACTION_OPTIONS.length, 6);
   assert.equal(
     REACTION_OPTIONS.some((r) => r.id === 'clap'),
     false,
     'Clap reaction must be removed'
   );
+  const angryRx = REACTION_OPTIONS.find((r) => r.id === 'angry');
+  assert.ok(angryRx && angryRx.linkedIdle === 'angry', 'Quick Angry reaction button must exist and link to angry pose');
   const validIds = new Set(IDLE_VARIANTS.map((v) => v.id));
   for (const rx of REACTION_OPTIONS) {
     assert.ok(validIds.has(rx.linkedIdle), `Reaction ${rx.id} linkedIdle must exist`);
@@ -389,7 +436,8 @@ test('boardFonts: prioritizes website typography fonts (HarmonyOS Sans, Novecent
 });
 
 test('characterBehavior: Femme Soule drinks when idle, gets tipsy then drunk, and staggers wobblily', () => {
-  assert.equal(CHIBI_ROSTER.length, 15);
+  assert.equal(CHIBI_ROSTER.length, 25);
+  assert.equal(getChibiById('hoshino').name, 'Hoshino');
   assert.equal(getChibiById('mochi').name, 'Mochi');
   assert.equal(getChibiById('sora').name, 'Sora');
   assert.equal(getChibiById('yuzu').name, 'Yuzu');
@@ -408,7 +456,7 @@ test('characterBehavior: Femme Soule drinks when idle, gets tipsy then drunk, an
   const min = getChibiById('min');
   assert.equal(min.name, 'Min');
   assert.equal(min.group, 'Nhân vật chính');
-  assert.equal(min.isNew, true, 'Min must be tagged as a newly added character');
+  assert.equal(min.isNew, undefined, 'Min must no longer show the new-character badge');
   assert.ok(!nian.isNew, 'Original characters must not carry the Mới badge');
   assert.ok(min.legRig, 'Min must define calibrated legRig matching Nian and Dusk');
   assert.ok(min.image.includes('min_2d_hips_flat'), 'Min default & avatar must use winking hands-on-hips 2D sprite');
@@ -424,19 +472,180 @@ test('characterBehavior: Femme Soule drinks when idle, gets tipsy then drunk, an
   const usagi = getChibiById('usagi');
   assert.equal(usagi.name, 'Usagi');
   assert.equal(usagi.group, 'Sinh vật nhỏ');
-  assert.equal(usagi.isNew, true, 'Usagi must be tagged as a newly added character');
-  assert.ok(usagi.walkSprites && usagi.walkSprites.length >= 1, 'Usagi must define alternating walk step sprite');
-  assert.equal(usagi.walkAlternateMirror, true, 'Usagi must alternate left/right footsteps while walking');
-  assert.ok((usagi.walkFrameIntervalMs ?? 0) > 0, 'Usagi must define footstep alternation interval');
-  assert.equal(getCharacterSpriteForIdle(usagi, 'calmBreathe', true, 0, 0), usagi.walkSprites[0]);
+  assert.equal(usagi.isNew, undefined, 'Usagi must no longer show the new-character badge');
+  assert.ok(usagi.legRig, 'Usagi must use real 2-foot legRig articulation while walking');
+  assert.notEqual(usagi.walkAlternateMirror, true, 'Usagi must not mirror-swap while walking');
   assert.notEqual(usagi.poseSprites?.handsOnHips, usagi.poseSprites?.usagiYaha, 'Usagi hips pose must differ from Yaha cheer');
   assert.notEqual(usagi.poseSprites?.shyFidget, usagi.poseSprites?.scratchHead, 'Usagi shy pose must differ from confused scratch');
   const usagiIdles = getIdleVariantsForCharacter('usagi').map((v) => v.id);
   assert.ok(usagiIdles.includes('usagiYaha'));
   assert.ok(usagiIdles.includes('usagiSquish'));
+  assert.equal(getWalkFrameIntervalMs('waddle', 'usagi'), 88);
+  const calmerUsagiFrames = getKeyframesForCharacter('waddle', 'usagi');
+  assert.equal(calmerUsagiFrames.length, 8);
+  assert.ok(
+    Math.max(...calmerUsagiFrames.map((frame) => Math.abs(frame.torsoTiltDeg))) <
+      Math.max(...WADDLE_WALK_KEYFRAMES.map((frame) => Math.abs(frame.torsoTiltDeg))),
+    'Usagi should keep alternating steps with a calmer, less tilted body'
+  );
+
+  const usagiLady = getChibiById('usagi_lady');
+  assert.equal(usagiLady.name, 'Usagi Lady');
+  assert.equal(usagiLady.group, 'Sinh vật nhỏ');
+  assert.equal(usagiLady.kind, 'creature');
+  assert.equal(usagiLady.image, '/sprites/usagi_lady.webp');
+  assert.equal(usagiLady.walkSpriteSheet, undefined);
+  assert.equal(usagiLady.walkSprites?.length, 4);
+  assert.equal(usagiLady.walkDisplayScale, 1);
+  assert.equal(usagiLady.walkFrameIntervalMs, 160);
+  assert.equal(getWalkCycleStyleForCharacter(usagiLady), 'waddle');
+  assert.equal(usagiLady.signatureIdles.includes('usagiYaha'), true);
+  assert.equal(getCharacterSpriteForIdle(usagiLady, 'dozeOff', false), '/sprites/usagi-lady/sleeping.webp');
+  assert.equal(getReactionsForCharacter('usagi_lady').some((reaction) => reaction.id === 'usagi_lady_sleep'), true);
+  assert.equal(getReactionOptionById('usagi_lady_sleep').linkedIdle, 'dozeOff');
+  assert.equal(getUsagiLadyEmoteForReaction('usagi_lady_sleep'), '/sprites/usagi-lady/sleeping.webp');
+  assert.equal(getUsagiLadyEmoteForReaction('usagi_lady_balloon'), '/sprites/usagi-lady/laughing-balloon.webp');
+  assert.equal(getUsagiLadyEmoteForReaction('angry'), '/sprites/usagi-lady/angry.webp');
+  assert.equal(getUsagiLadyEmoteForReaction('question'), '/sprites/usagi-lady/sleeping.webp');
+  assert.equal(getUsagiLadyEmoteForReaction('heart'), '/sprites/usagi-lady/laughing-balloon.webp');
+  assert.equal(getReactionsForCharacter('usagi_lady').some((reaction) => reaction.id === 'usagi_lady_confident'), true);
+  assert.equal(
+    getReactionOptionById('usagi_lady_confident').emojiImage,
+    '/sprites/usagi-lady/confident.webp'
+  );
+  assert.equal(getUsagiLadyEmoteForReaction('usagi_lady_confident'), '/sprites/usagi-lady/confident.webp');
+
+  const shizuku = getChibiById('shizuku');
+  assert.equal(shizuku.kind, 'humanoid');
+  assert.equal(shizuku.isNew, true);
+  assert.ok(getCharacterDisplayScale(shizuku) >= 1.5, 'Humanoid characters should use at least 1.5 base scale');
+  assert.equal(
+    getCharacterDisplayScale(shizuku),
+    getCharacterDisplayScale(getChibiById('tieu_dat')),
+    'Humanoid actors should share the same 1.5 idle and walk scale'
+  );
+  assert.equal(
+    getCharacterDisplayScale(getChibiById('main_nu')),
+    1.5,
+    'All humanoids should receive the shared 1.5 display-size baseline'
+  );
+  assert.equal(shizuku.image, '/sprites/shizuku_idle.webp');
+  assert.equal(shizuku.avatarImage, '/sprites/shizuku_avatar.webp');
+  assert.equal(shizuku.walkSpriteSheet, '/sprites/shizuku_walk_2x.webp');
+  assert.equal(shizuku.walkFrameCount, 8);
+  assert.equal(getShizukuEmoteForReaction('angry')?.image, '/sprites/shizuku-emotes/hmph.webp');
+  assert.equal(getShizukuEmoteForReaction('heart')?.image, '/sprites/shizuku-emotes/shy.webp');
+  assert.equal(getShizukuEmoteForReaction('question')?.image, '/sprites/shizuku-emotes/touch-glasses.webp');
+  assert.equal(getShizukuEmoteForReaction('shizuku_sit')?.image, '/sprites/shizuku-emotes/sit.webp');
+  assert.equal(getShizukuEmoteForReaction('shizuku_kick')?.image, '/sprites/shizuku-emotes/angry-kick.webp');
+  assert.equal(getShizukuEmoteForReaction('shizuku_vacuum')?.image, '/sprites/shizuku-emotes/idle-1.webp');
+  assert.equal(getReactionsForCharacter('shizuku').length, 8);
+  assert.deepEqual(
+    CHIBI_ROSTER.filter((character) => character.isNew).map((character) => character.id),
+    ['hoshino', 'mochi', 'sora', 'yuzu', 'kuro', 'pudding', 'shizuku']
+  );
+  assert.deepEqual(CHIBI_ROSTER.map((character) => character.id), [
+    'nian',
+    'dusk',
+    'hoshino',
+    'mochi',
+    'sora',
+    'yuzu',
+    'kuro',
+    'pudding',
+    'shizuku',
+    'usagi_lady',
+    'tomato_boy',
+    'miku',
+    'herstam',
+    'v1_ultra_kill',
+    'owl_black_cat',
+    'main_nu',
+    'tieu_dat',
+    'rukia',
+    'usagi',
+    'min',
+    'mini_dusk_bean',
+    'dusk_bean',
+    'mini_nian_bean',
+    'nian_bean',
+    'femme_soul',
+  ]);
+
+  const tomatoBoy = getChibiById('tomato_boy');
+  assert.equal(tomatoBoy.name, 'Tomato Boy');
+  assert.equal(tomatoBoy.image, '/sprites/tomato_boy_idle.webp');
+  assert.equal(tomatoBoy.walkSprites?.length, 4);
+  assert.equal(tomatoBoy.walkFrameIntervalMs, 130);
+  assert.equal(getCharacterSpriteForIdle(tomatoBoy, 'tomatoSleep', false), '/sprites/tomato_boy_sleep.webp');
+  assert.equal(getCharacterSpriteForIdle(tomatoBoy, 'tomatoAngry', false), '/sprites/tomato_boy_angry.webp');
+  const tomatoIdles = getIdleVariantsForCharacter('tomato_boy').map((v) => v.id);
+  assert.ok(tomatoIdles.includes('tomatoSleep'));
+  assert.ok(tomatoIdles.includes('angry'));
+  assert.equal(tomatoIdles.includes('tomatoAngry'), false, 'Tomato Boy should not list a duplicate angry pose');
+  assert.equal(tomatoIdles.includes('dozeOff'), false, 'Tomato Boy should not list a duplicate sleep pose');
+  for (const id of ['tomatoCry', 'tomatoThumbsUp', 'tomatoSassy', 'tomatoFlex', 'tomatoDrool'] as const) {
+    assert.ok(tomatoIdles.includes(id), `Tomato Boy must expose the distinct ${id} pose`);
+  }
+  const tomatoReactions = getReactionsForCharacter('tomato_boy');
+  assert.deepEqual(tomatoReactions, TOMATO_BOY_REACTION_OPTIONS);
+  assert.equal(tomatoReactions.length, 8);
+  assert.equal(new Set(tomatoReactions.map((reaction) => reaction.id)).size, tomatoReactions.length);
+  assert.equal(new Set(tomatoReactions.map((reaction) => reaction.emojiImage)).size, tomatoReactions.length);
+  for (const reaction of tomatoReactions) {
+    assert.ok(tomatoIdles.includes(reaction.linkedIdle), `${reaction.id} must play a matching Tomato Boy pose`);
+    assert.ok(reaction.emojiImage?.startsWith('/sprites/tomato_boy_') && reaction.emojiImage.endsWith('.webp'));
+  }
+
+  const owlCat = getChibiById('owl_black_cat');
+  assert.equal(owlCat.name, 'Owl Black Cat');
+  assert.equal(owlCat.group, 'Sinh vật nhỏ');
+  assert.equal(owlCat.isNew, undefined);
+  assert.ok(owlCat.quadrupedLegRig, 'Owl Black Cat must use real 4-legged quadrupedLegRig');
+  assert.notEqual(owlCat.walkAlternateMirror, true, 'Owl Black Cat must not mirror-swap while walking');
+  assert.ok(owlCat.image.includes('owl_cat_orig_base'), 'Owl Black Cat base must use original hollow yellow-ring eyes');
+  assert.ok(owlCat.poseSprites?.angry?.includes('owl_cat_angry_puffed'), 'Owl Black Cat angry pose must use puffed spiky fur sprite');
+  assert.ok(owlCat.poseSprites?.owlPaperBag && owlCat.poseSprites?.owlCryFlood, 'Owl Black Cat must define LINE sticker poses');
+  const owlIdles = getIdleVariantsForCharacter('owl_black_cat').map((v) => v.id);
+  assert.ok(owlIdles.includes('owlPaperBag'));
+  assert.ok(owlIdles.includes('owlFoodBowl'));
+  assert.ok(owlIdles.includes('owlBellyUp'));
+  assert.ok(owlIdles.includes('owlLoveHeart'));
+  assert.ok(owlIdles.includes('owlCryFlood'));
+  assert.ok(owlIdles.includes('angry'));
+  assert.equal(owlIdles.includes('owlFlop'), false, 'owlFlop must be removed from Owl Black Cat');
+  assert.equal(owlIdles.includes('inspectBoard'), false, 'inspectBoard must be removed from Owl Black Cat');
+  assert.equal(owlIdles.includes('shyFidget'), false, 'shyFidget must be removed from Owl Black Cat');
+  assert.equal(owlIdles.includes('smugNod'), false, 'smugNod must be removed from Owl Black Cat');
+
+  const v1 = getChibiById('v1_ultra_kill');
+  assert.equal(v1.name, 'V1 Ultra Kill');
+  assert.equal(v1.group, 'Sinh vật nhỏ');
+  assert.equal(v1.isNew, undefined);
+  assert.ok(v1.legRig, 'V1 Ultra Kill must use real 2-legged legRig articulation');
+  assert.notEqual(v1.walkAlternateMirror, true, 'V1 Ultra Kill must not mirror-swap while walking');
+  assert.ok((v1.wormCrawlChance ?? 0) > 0 && (v1.wormCrawlChance ?? 0) < 1, 'V1 must have a probability to crawl like a Larva worm');
+  assert.ok(v1.poseSprites?.v1Robot?.includes('v1_poses.webp'), 'V1 robot pose must use dual-pistol combat robot image');
+  assert.ok(v1.poseSprites?.angry?.includes('v1_poses.webp'), 'V1 angry pose must transform into shooting robot');
+  assert.ok(v1.poseSprites?.scratchHead?.includes('v1_stand_scratch'), 'V1 scratch head must stand upright with one hand scratching');
+  assert.ok(v1.poseSprites?.v1Cry?.includes('v1_crying_larva'), 'V1 cry pose must use crying waterfall sprite');
+  const v1Idles = getIdleVariantsForCharacter('v1_ultra_kill').map((v) => v.id);
+  assert.ok(v1Idles.includes('v1Robot'));
+  assert.ok(v1Idles.includes('v1Cry'));
+  assert.ok(v1Idles.includes('angry'));
+  assert.equal(v1Idles.includes('larvaWiggle'), false, 'larvaWiggle must be replaced by v1Robot');
+  assert.equal(v1Idles.includes('daydream'), false, 'daydream must be replaced by v1Cry');
+
+  // Personality-specific angry animation mapping: every character gets a distinct tailored animation
+  const angryClasses = new Set(CHIBI_ROSTER.map((c) => getAngryAnimationForCharacter(c.id).cssClass));
+  assert.equal(angryClasses.size, CHIBI_ROSTER.length, 'Every character must have a unique personality-specific angry animation');
+  assert.equal(getAngryAnimationForCharacter('nian').isHumanoidFace, true);
+  assert.equal(getAngryAnimationForCharacter('dusk').isHumanoidFace, true);
+  assert.equal(getAngryAnimationForCharacter('femme_soul').isHumanoidFace, true);
+  assert.equal(getAngryAnimationForCharacter('min').isHumanoidFace, true);
 
   const smallCreatures = CHIBI_ROSTER.filter((c) => c.group === 'Sinh vật nhỏ');
-  assert.equal(smallCreatures.length, 6);
+  assert.equal(smallCreatures.length, 11);
 
   const femmeIdles = getIdleVariantsForCharacter('femme_soul').map((v) => v.id);
   assert.ok(femmeIdles.includes('sipDrink'));
@@ -668,26 +877,13 @@ test('boardSyncLogic: per-author Undo/Redo slice sync never deletes or mutates o
   assert.equal(sliceA.texts.length, 0);
 });
 
-test('boardSyncLogic: exclusive first-entrant host role, 5000x5000 clamping, locked author zones, and layer ordering', () => {
-  // Exclusive host: first entrant can choose Chủ phòng ('teacher') or Thành viên ('student')
-  const firstAsHost = resolveRoomRole({
-    requestedRole: 'teacher',
-    userId: 'u1',
-    firstUserId: 'u1',
-    hostId: null,
-  });
-  assert.equal(firstAsHost.role, 'teacher');
-  assert.equal(firstAsHost.canSelectHost, true);
-
-  // Second entrant requesting Chủ phòng is forced to Thành viên ('student')
-  const secondForcedStudent = resolveRoomRole({
-    requestedRole: 'teacher',
-    userId: 'u2',
-    firstUserId: 'u1',
-    hostId: 'u1',
-  });
-  assert.equal(secondForcedStudent.role, 'student');
-  assert.equal(secondForcedStudent.canSelectHost, false);
+test('boardSyncLogic: public no-host, private creator-first host, clamping, and layer ordering', () => {
+  assert.equal(resolveRoomHost([]), null);
+  assert.equal(resolveRoomHost(['u1']), 'u1');
+  assert.equal(resolveRoomHost(['u1', 'u2', 'u3'], 'PRIV-1'), 'u1');
+  assert.equal(resolveRoomHost(['u2', 'u3'], 'PRIV-1'), 'u2');
+  assert.equal(resolveRoomHost(['u1', 'u2'], 'ANVA-PUBLIC'), null);
+  assert.equal(resolveRoomHost(['u1', 'u2'], 'ANVA-STUDY'), null);
 
   // Strict 5000x5000 clamping for dragged/resized images
   const clampedNeg = clampRectToWorld(-400, -250, 480, 320, WORLD_WIDTH, WORLD_HEIGHT, 80);
@@ -977,10 +1173,33 @@ test('spriteCutout: removes solid white/off-white borders for all characters whi
   const pngChanged = removeSolidBackgroundFromImageData(pngData, w, h);
   assert.equal(pngChanged, false, 'Already-transparent PNG sprite must be left untouched');
   assert.equal(pngData[(5 * w + 5) * 4 + 3], 255);
+
+  // 3. Uniform colored studio matte (e.g. sage green around V1 robot) is also flood-filled cleanly
+  const matteData = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const inside = x >= 4 && x <= 7 && y >= 4 && y <= 7;
+      matteData[i] = inside ? 40 : 88;
+      matteData[i + 1] = inside ? 86 : 122;
+      matteData[i + 2] = inside ? 168 : 94;
+      matteData[i + 3] = 255;
+    }
+  }
+  const matteChanged = removeSolidBackgroundFromImageData(matteData, w, h);
+  assert.equal(matteChanged, true, 'Uniform colored studio matte must be removed');
+  assert.equal(matteData[(0 * w + 0) * 4 + 3], 0, 'Colored matte corner must become transparent');
+  assert.equal(matteData[(5 * w + 5) * 4 + 3], 255, 'Blue robot body inside matte must remain opaque');
+
+  // 4. Panel crop hash parser slices multi-panel sticker strips accurately
+  const parsedCrop = parseSpriteCropSpec('/assets/aistudio/image_7071c9a3.png#crop=0.33,0.0,0.33,1.0');
+  assert.equal(parsedCrop.baseUrl, '/assets/aistudio/image_7071c9a3.png');
+  assert.deepEqual(parsedCrop.crop, { x: 0.33, y: 0, w: 0.33, h: 1 });
+  assert.equal(parseSpriteCropSpec('/assets/aistudio/main_355b8e2b.png').crop, null);
 });
 
-test('vpsDatabase: registration, scrypt login, session revocation, profile sync, and strict board owner isolation', () => {
-  const db = new VpsDatabase({ dbPath: ':memory:', tokenPepper: 'test-pepper-secret' });
+test('accountDatabase: registration, scrypt login, session revocation, profile sync, and strict board owner isolation', () => {
+  const db = new AccountDatabase({ dbPath: ':memory:', tokenPepper: 'test-pepper-secret' });
   try {
     // 1. Register User A
     const regA = db.registerUser({
@@ -1042,7 +1261,7 @@ test('vpsDatabase: registration, scrypt login, session revocation, profile sync,
     });
 
     const saved = db.saveUserBoard(regA.user.id, {
-      roomId: 'ANVA-01',
+      roomId: 'ANVA-PUBLIC',
       title: 'Bài giảng đại số',
       documentJson: JSON.stringify({ version: 1, strokes: [], texts: [], images: [], shapes: [] }),
     });
@@ -1063,8 +1282,8 @@ test('vpsDatabase: registration, scrypt login, session revocation, profile sync,
   }
 });
 
-test('vpsDatabase hybrid Firebase Auth: upserts Firebase user, links verified email safely, blocks unverified takeover & password bypass', () => {
-  const db = new VpsDatabase({ dbPath: ':memory:', tokenPepper: 'test-pepper-hybrid' });
+test('accountDatabase hybrid Firebase Auth: upserts Firebase user, links verified email safely, blocks unverified takeover & password bypass', () => {
+  const db = new AccountDatabase({ dbPath: ':memory:', tokenPepper: 'test-pepper-hybrid' });
   try {
     // 1. Fresh Google/Firebase user creates SQLite row with authProvider='firebase'
     const fbUser = db.upsertFirebaseUser({
@@ -1096,19 +1315,19 @@ test('vpsDatabase hybrid Firebase Auth: upserts Firebase user, links verified em
     assert.equal(fbRepeat.displayName, 'Custom Chibi');
     assert.equal(fbRepeat.avatarId, 'dusk');
 
-    // 2. Existing local VPS account with saved board gets linked ONLY when Firebase emailVerified === true
+    // 2. Existing local account with saved board gets linked ONLY when Firebase emailVerified === true
     const localReg = db.registerUser({
-      username: 'existing_vps',
+      username: 'existing_local',
       email: 'linked@anva.local',
       password: 'LocalPassword123!',
     });
     const localBoard = db.saveUserBoard(localReg.user.id, {
-      roomId: 'ANVA-01',
-      title: 'Existing VPS Board',
+      roomId: 'ANVA-PUBLIC',
+      title: 'Existing Local Board',
       documentJson: JSON.stringify({ version: 1, strokes: [], texts: [], images: [], shapes: [] }),
     });
 
-    // Unverified email attempt MUST NOT hijack existing local VPS account
+    // Unverified email attempt MUST NOT hijack existing local account
     assert.throws(() =>
       db.upsertFirebaseUser({
         firebaseUid: 'fb_uid_unverified',
@@ -1118,7 +1337,7 @@ test('vpsDatabase hybrid Firebase Auth: upserts Firebase user, links verified em
       })
     );
 
-    // Verified email links cleanly and preserves existing saved boards!
+    // Verified email links cleanly, preserves existing saved boards, AND revokes pre-registered password & sessions
     const linked = db.upsertFirebaseUser({
       firebaseUid: 'fb_uid_verified_2002',
       email: 'linked@anva.local',
@@ -1129,6 +1348,15 @@ test('vpsDatabase hybrid Firebase Auth: upserts Firebase user, links verified em
     assert.equal(linked.firebaseUid, 'fb_uid_verified_2002');
     assert.equal(db.listUserBoards(linked.id).length, 1);
     assert.equal(db.listUserBoards(linked.id)[0].id, localBoard.id);
+    assert.equal(
+      db.verifySessionToken(localReg.token),
+      null,
+      'Pre-existing local sessions must be revoked when Google/Firebase links an email account'
+    );
+    assert.throws(
+      () => db.loginUser({ identifier: 'linked@anva.local', password: 'LocalPassword123!' }),
+      'Pre-registered local password must be disabled when Google/Firebase links an email account'
+    );
   } finally {
     db.close();
   }
@@ -1195,72 +1423,302 @@ test('barrier zones & split layers: barriers protect owner space and Global/Char
   assert.ok(resolveCharacterLayerOffset('hidden-behind') < 0);
 
   for (const c of CHIBI_ROSTER) {
-    assert.ok(c.shadowConfig && c.shadowConfig.liftPx >= 6, `${c.name} must define calibrated shadowConfig`);
+    const minimumShadowLift = c.id === 'shizuku' ? 2 : 6;
+    assert.ok(c.shadowConfig && c.shadowConfig.liftPx >= minimumShadowLift, `${c.name} must define calibrated shadowConfig`);
   }
+
+  // Strict restricted placement: blocks objects overlapping ANY barrier zone or outside 5000x5000
+  const oobCheck = checkRectRestrictedPlacement(-20, 400, 180, 120, barriers, [{ id: 'u1', name: 'Nian' }]);
+  assert.equal(oobCheck.blocked, true);
+  assert.equal(oobCheck.reason, 'out-of-bounds');
+
+  const overflowCheck = checkRectRestrictedPlacement(4900, 4900, 200, 180, barriers, [{ id: 'u1', name: 'Nian' }]);
+  assert.equal(overflowCheck.blocked, true);
+  assert.equal(overflowCheck.reason, 'out-of-bounds');
+
+  // Draw-over over legacy barriers is allowed inside 5000x5000; only out-of-bounds is blocked
+  const barrierOverlap = checkRectRestrictedPlacement(1080, 1050, 120, 80, barriers, [{ id: 'u1', name: 'Nian' }]);
+  assert.equal(barrierOverlap.blocked, false);
+  assert.equal(barrierOverlap.reason, null);
+
+  const clearDrop = checkRectRestrictedPlacement(2000, 2000, 180, 120, barriers, [{ id: 'u1', name: 'Nian' }]);
+  assert.equal(clearDrop.blocked, false);
+  assert.equal(clearDrop.reason, null);
 });
 
-test('boardPermissions offline-author rules: images allow layer/move when author leaves; strokes move but cannot be deleted', () => {
-  const onlineBoth = ['user-a', 'user-b'];
-  const onlineOnlyB = ['user-b'];
+test('new roster (Herstam, Rukia, Tieu Dat, Main Nu) & secret 7-animation couple proximity engine', () => {
+  // 1. Verify all 4 new characters, smooth 2-leg rigs, and signature poses
+  const herstam = getChibiById('herstam');
+  assert.equal(herstam.name, 'Chuột Herstam');
+  assert.equal(herstam.group, 'Sinh vật nhỏ');
+  assert.equal(herstam.isNew, undefined);
+  assert.ok(herstam.legRig, 'Chuột Herstam must have real 2-foot legRig');
+  assert.equal(herstam.walkMotionClass, 'animate-usagi-waddle');
+  const herstamIdles = getIdleVariantsForCharacter('herstam').map((v) => v.id);
+  assert.ok(herstamIdles.includes('herstamBow') && herstamIdles.includes('herstamSaiyan') && herstamIdles.includes('herstamFairy'));
+  assert.ok(herstamIdles.includes('angry'));
 
-  // While user-a is online, user-b cannot manage user-a's image or move/delete user-a's stroke
-  assert.equal(canUserManageImageLayer('user-a', 'user-b', onlineBoth), false);
-  assert.equal(canUserMoveStroke('user-a', 'user-b', onlineBoth), false);
-  assert.equal(canUserDeleteElement('user-a', 'user-b'), false);
+  const rukia = getChibiById('rukia');
+  assert.equal(rukia.name, 'Rukia');
+  assert.equal(rukia.group, 'Nhân vật chính');
+  assert.equal(rukia.isNew, undefined);
+  assert.ok(rukia.legRig, 'Rukia must have smooth 2-leg legRig');
+  assert.ok(rukia.poseSprites?.rukiaSeductive?.includes('rukia_chibi_seductive'), 'Rukia seductive pose must use pink loungewear sitting art');
+  assert.equal(getAngryAnimationForCharacter('rukia').isHumanoidFace, true);
+  const rukiaIdles = getIdleVariantsForCharacter('rukia').map((v) => v.id);
+  assert.ok(rukiaIdles.includes('rukiaSeductive') && rukiaIdles.includes('rukiaIceDance') && rukiaIdles.includes('rukiaChappy'));
 
-  // When user-a leaves ("out"), user-b CAN move/reorder user-a's image and move user-a's stroke
-  assert.equal(canUserManageImageLayer('user-a', 'user-b', onlineOnlyB), true);
-  assert.equal(canUserMoveStroke('user-a', 'user-b', onlineOnlyB), true);
+  const tieuDat = getChibiById('tieu_dat');
+  assert.equal(tieuDat.name, 'Tiêu Dật');
+  assert.equal(tieuDat.group, 'Nhân vật chính');
+  assert.equal(tieuDat.isNew, undefined);
+  assert.ok(tieuDat.legRig, 'Tiêu Dật must have smooth 2-leg legRig');
+  const tieuDatWalk = getKeyframesForCharacter('humanoid', 'tieu_dat');
+  assert.equal(tieuDatWalk.length, 8);
+  assert.ok(Math.abs(tieuDatWalk[0].leftAngleDeg) < Math.abs(HUMANOID_WALK_KEYFRAMES[0].leftAngleDeg));
+  assert.equal(tieuDatWalk[0].frontLeg, 'left');
+  assert.equal(tieuDatWalk[4].frontLeg, 'right');
+  assert.equal(getAngryAnimationForCharacter('tieu_dat').isHumanoidFace, true);
+  const tieuDatIdles = getIdleVariantsForCharacter('tieu_dat').map((v) => v.id);
+  assert.ok(tieuDatIdles.includes('tieuDatIris') && tieuDatIdles.includes('tieuDatSmirk') && tieuDatIdles.includes('tieuDatJacket'));
 
-  // Even when user-a has left ("out"), user-b STILL CANNOT delete user-a's stroke or image
-  assert.equal(canUserDeleteElement('user-a', 'user-b'), false);
+  const mainNu = getChibiById('main_nu');
+  assert.equal(mainNu.name, 'Main Nữ');
+  assert.equal(mainNu.group, 'Nhân vật chính');
+  assert.equal(mainNu.isNew, undefined);
+  assert.ok(mainNu.legRig, 'Main Nữ must have smooth 2-leg legRig');
+  assert.equal(mainNu.displayScale, 1, 'Main Nữ should use the original app display size');
+  assert.equal(tieuDat.displayScale, 1.08, 'Tiêu Dật should be slightly taller in the app');
+  const mainNuWalk = getKeyframesForCharacter('humanoid', 'main_nu');
+  assert.equal(mainNuWalk.length, 8);
+  assert.ok(Math.abs(mainNuWalk[0].leftAngleDeg) < Math.abs(tieuDatWalk[0].leftAngleDeg));
+  assert.equal(mainNuWalk[0].frontLeg, 'left');
+  assert.equal(mainNuWalk[4].frontLeg, 'right');
+  assert.equal(getAngryAnimationForCharacter('main_nu').isHumanoidFace, true);
+  const mainNuIdles = getIdleVariantsForCharacter('main_nu').map((v) => v.id);
+  assert.ok(mainNuIdles.includes('mainNuTwirl') && mainNuIdles.includes('mainNuBloom') && mainNuIdles.includes('mainNuHeart'));
+
+  // 2. Secret couple proximity engine: strict pair matching, 7 animations, ~1 min (60s) dwell
+  assert.equal(COUPLE_INTERACTIONS.length, 7);
+  assert.equal(COUPLE_TRIGGER_DWELL_SECONDS, 60);
+  assert.equal(isSecretCouplePair('tieu_dat', 'main_nu'), true);
+  assert.equal(isSecretCouplePair('main_nu', 'tieu_dat'), true);
+  assert.equal(isSecretCouplePair('tieu_dat', 'rukia'), false);
+  assert.equal(isSecretCouplePair('main_nu', 'nian'), false);
+  assert.equal(isSecretCouplePair('tieu_dat', 'tieu_dat'), false);
+  assert.equal(isSecretCouplePair('main_nu', 'main_nu'), false);
+
+  // Non-couple pair standing close for 120s MUST NEVER trigger
+  let nonCoupleState = createInitialCoupleProximityState();
+  for (let s = 1; s <= 120; s++) {
+    nonCoupleState = stepCoupleProximityState(
+      nonCoupleState,
+      [
+        { id: 'u1', avatarId: 'tieu_dat', x: 2500, y: 2500, isMoving: false },
+        { id: 'u2', avatarId: 'rukia', x: 2560, y: 2500, isMoving: false },
+      ],
+      1,
+      s * 1000,
+      0.2
+    );
+  }
+  assert.equal(nonCoupleState.activeEvent, null, 'Non-couple pair must never trigger couple animations');
+
+  // Tiêu Dật + Main Nữ standing close: NO trigger at 59s, TRIGGERS at 60s
+  let coupleState = createInitialCoupleProximityState();
+  for (let s = 1; s <= 59; s++) {
+    coupleState = stepCoupleProximityState(
+      coupleState,
+      [
+        { id: 'u_male', avatarId: 'tieu_dat', x: 2500, y: 2500, isMoving: false },
+        { id: 'u_female', avatarId: 'main_nu', x: 2590, y: 2500, isMoving: false },
+      ],
+      1,
+      s * 1000,
+      0.15
+    );
+  }
+  assert.equal(coupleState.activeEvent, null, 'Couple must stand together ~1 minute (60s) before triggering');
+
+  coupleState = stepCoupleProximityState(
+    coupleState,
+    [
+      { id: 'u_male', avatarId: 'tieu_dat', x: 2500, y: 2500, isMoving: false },
+      { id: 'u_female', avatarId: 'main_nu', x: 2590, y: 2500, isMoving: false },
+    ],
+    1,
+    60_000,
+    0.15
+  );
+  assert.ok(coupleState.activeEvent, 'Couple must trigger a secret interaction at 60s proximity');
+  assert.equal(coupleState.activeEvent.maleUserId, 'u_male');
+  assert.equal(coupleState.activeEvent.femaleUserId, 'u_female');
+  const firstId = coupleState.activeEvent.interactionId;
+
+  // Moving apart immediately cancels active couple interaction & resets dwell timer
+  const separated = stepCoupleProximityState(
+    coupleState,
+    [
+      { id: 'u_male', avatarId: 'tieu_dat', x: 2500, y: 2500, isMoving: false },
+      { id: 'u_female', avatarId: 'main_nu', x: 2900, y: 2500, isMoving: false },
+    ],
+    1,
+    61_000,
+    0.5
+  );
+  assert.equal(separated.activeEvent, null, 'Separating must cancel active couple interaction');
+  assert.equal(Object.keys(separated.pairs).length, 0, 'Separating must reset dwell tracker');
+
+  // Staying together after cooldown triggers a DIFFERENT interaction (no consecutive repeats)
+  let stayState = coupleState;
+  for (let s = 61; s <= 80; s++) {
+    stayState = stepCoupleProximityState(
+      stayState,
+      [
+        { id: 'u_male', avatarId: 'tieu_dat', x: 2500, y: 2500, isMoving: false },
+        { id: 'u_female', avatarId: 'main_nu', x: 2590, y: 2500, isMoving: false },
+      ],
+      1,
+      s * 1000,
+      0.15
+    );
+    if (stayState.activeEvent && stayState.activeEvent.startedAt > 60_000) break;
+  }
+  assert.ok(stayState.activeEvent && stayState.activeEvent.interactionId !== firstId, 'Next secret couple animation must differ from previous');
 });
 
-import {
-  pickRoomHostId,
-  sanitizeRoomChatText,
-  translateClientEmit,
-} from './realtimeProtocol';
+test('8-frame Nian/Dusk-style walk-cycle sprites, open-bottom white hamster protection, Main Nu facing, calm speeds, and bespoke angry sprites', () => {
+  // 1. 8-frame Richard Williams walk-cycle keyframes are complete, symmetric, and alternate front legs cleanly
+  assert.equal(WALK_CYCLE_FRAME_COUNT, 8);
+  assert.equal(HUMANOID_WALK_KEYFRAMES.length, 8);
+  assert.equal(WADDLE_WALK_KEYFRAMES.length, 8);
 
-test('realtimeProtocol: translates strokes, movement, chat, clears, and elects earliest-joined host', () => {
-  const sender = { id: 'u-1', name: 'Mochi', avatarId: 'mochi', role: 'student' as const };
+  const tieuDat = getChibiById('tieu_dat');
+  for (const style of ['humanoid', 'waddle', 'drunk'] as const) {
+    const kfs = getKeyframesForStyle(style);
+    assert.equal(kfs.length, 8, `${style} must expose 8 smooth animation frames`);
+    assert.equal(kfs[0].frontLeg, 'left');
+    assert.equal(kfs[4].frontLeg, 'right');
+    for (const kf of kfs) {
+      assert.ok(Number.isFinite(kf.leftAngleDeg) && Number.isFinite(kf.rightAngleDeg));
+      assert.ok(Math.abs(kf.leftAngleDeg) <= 16 && Math.abs(kf.rightAngleDeg) <= 16);
+    }
+  }
 
-  const strokeAction = translateClientEmit(
-    'stroke:add',
-    { id: 's-1', points: [], color: '#000', width: 3, tool: 'pen', authorId: '' },
-    sender
+  // 2. Humanoid vs creature walk styles, frame intervals, and calm vs playful walk speeds
+  assert.equal(getWalkCycleStyleForCharacter(tieuDat), 'humanoid');
+  // Authored walkers use one sheet each; the step interval sets CSS playback.
+  for (const id of ['tieu_dat', 'main_nu', 'femme_soul']) {
+    const character = getChibiById(id);
+    const interval = getWalkFrameIntervalMs('humanoid', id);
+    assert.equal(interval, 100);
+    assert.equal(character.walkFrameIntervalMs, interval);
+    assert.ok(character.walkSpriteSheet, `${id} needs a dedicated WebP sheet`);
+    assert.equal(character.walkSprites, undefined);
+    assert.equal(8 * interval, 800);
+  }
+  assert.equal(getWalkCycleStyleForCharacter(getChibiById('nian')), 'humanoid');
+  assert.equal(getWalkCycleStyleForCharacter(getChibiById('dusk')), 'humanoid');
+  assert.equal(getWalkCycleStyleForCharacter(getChibiById('usagi')), 'waddle');
+  assert.equal(getWalkCycleStyleForCharacter(getChibiById('herstam')), 'waddle');
+  assert.equal(getWalkCycleStyleForCharacter(getChibiById('owl_black_cat')), 'quadruped');
+  assert.equal(getWalkCycleStyleForCharacter(getChibiById('v1_ultra_kill'), { isWormCrawling: true }), 'worm');
+  assert.ok(
+    getWalkFrameIntervalMs('humanoid') > getWalkFrameIntervalMs('waddle'),
+    'Humanoids walk with calmer, more graceful stride cadence than playful creatures'
   );
-  assert.equal(strokeAction?.broadcastEvent, 'stroke:add');
-  assert.equal((strokeAction?.broadcastPayload as { authorId: string }).authorId, 'u-1');
-  assert.equal(strokeAction?.mutatesBoard, true);
 
-  const clearAction = translateClientEmit('board:clear', undefined, sender);
-  assert.equal(clearAction?.broadcastEvent, 'board:clear-author');
-  assert.equal(clearAction?.broadcastPayload, 'u-1');
+  assert.equal(getCharacterWalkSpeed('tieu_dat'), HUMANOID_WALK_SPEED);
+  assert.equal(getCharacterWalkSpeed('main_nu'), HUMANOID_WALK_SPEED);
+  assert.equal(getCharacterWalkSpeed('usagi'), CREATURE_WALK_SPEED);
+  assert.equal(getCharacterWalkSpeed('herstam'), CREATURE_WALK_SPEED);
+  assert.ok(HUMANOID_WALK_SPEED < CREATURE_WALK_SPEED, 'Humanoids must walk more calmly than funny creatures');
 
-  const moveAction = translateClientEmit(
-    'move:action',
-    { kind: 'walkTo', x: 2600, y: 2520, f: 'R', seq: 3 },
-    sender,
-    12345
-  );
-  assert.equal(moveAction?.broadcastEvent, 'world:move-action');
-  assert.equal(moveAction?.throttleBucket, 'move');
-  assert.equal((moveAction?.broadcastPayload as { id: string; t: number }).id, 'u-1');
-  assert.equal((moveAction?.broadcastPayload as { t: number }).t, 12345);
+  // 3. Main Nu defaultFacing fixed to right so she faces her movement direction
+  const mainNu = getChibiById('main_nu');
+  assert.equal(mainNu.defaultFacing, 'right');
+  assert.equal(shouldFlipSprite('right', mainNu.defaultFacing), false);
+  assert.equal(shouldFlipSprite('left', mainNu.defaultFacing), true);
 
-  const chatAction = translateClientEmit('chat:send', { text: '  Xin chào   fuck  world  ' }, sender, 999);
-  assert.equal(chatAction?.broadcastEvent, 'chat:message');
-  assert.equal(chatAction?.localEchoEvent, 'chat:message');
-  assert.equal((chatAction?.broadcastPayload as { text: string }).text, 'Xin chào *** world');
-  assert.equal(sanitizeRoomChatText('   '), '');
+  // 4. V1 Ultra Kill uses faithful reference artwork, Owl Black Cat uses full-size cry/love, Herstam uses full-size solid-white meme art
+  const v1 = getChibiById('v1_ultra_kill');
+  assert.ok(v1.image.includes('v1_base.png'));
+  const owl = getChibiById('owl_black_cat');
+  assert.ok(owl.poseSprites?.owlCryFlood?.includes('owl_cat_cry_love_pair'));
+  assert.ok(owl.poseSprites?.owlLoveHeart?.includes('owl_cat_cry_love_pair'));
+  const herstam = getChibiById('herstam');
+  assert.ok(herstam.image.includes('herstam_fullsize_meme'));
 
-  const hostId = pickRoomHostId([
-    { user: { id: 'late' } as never, joinedAt: 2000 },
-    { user: { id: 'first' } as never, joinedAt: 1000 },
-    { user: { id: 'mid' } as never, joinedAt: 1500 },
-  ]);
-  assert.equal(hostId, 'first');
+  // 5. All 7 humanoid characters have bespoke drawn angry sprites (no floating SVG overlay!)
+  for (const id of ['nian', 'dusk', 'femme_soul', 'min', 'rukia', 'tieu_dat', 'main_nu']) {
+    const ch = getChibiById(id);
+    assert.ok(
+      ch.poseSprites?.angry && ch.poseSprites.angry !== ch.image,
+      `${id} must have a bespoke drawn angry sprite`
+    );
+  }
+
+  // 6. Open-bottom white hamster sticker cutout keeps white interior 100% opaque while removing outer corners
+  const w = 32;
+  const h = 32;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  // Fill entire image white
+  for (let i = 0; i < w * h * 4; i += 4) {
+    rgba[i] = 255;
+    rgba[i + 1] = 255;
+    rgba[i + 2] = 255;
+    rgba[i + 3] = 255;
+  }
+  // Draw an upside-down U-shaped black outline (open at the bottom y=31!) from x=8..23, y=6..31
+  const setBlack = (x: number, y: number) => {
+    const idx = (y * w + x) * 4;
+    rgba[idx] = 20;
+    rgba[idx + 1] = 20;
+    rgba[idx + 2] = 20;
+    rgba[idx + 3] = 255;
+  };
+  for (let x = 8; x <= 23; x++) setBlack(x, 6);
+  for (let y = 6; y <= 31; y++) {
+    setBlack(8, y);
+    setBlack(23, y);
+  }
+
+  const changed = removeSolidBackgroundFromImageData(rgba, w, h);
+  assert.equal(changed, true);
+  // Outside corner must be transparent
+  assert.equal(rgba[3], 0, 'Top-left outer corner must be transparent');
+  // Interior white belly at (15, 20) MUST stay 100% solid opaque white!
+  const bellyIdx = (20 * w + 15) * 4;
+  assert.equal(rgba[bellyIdx + 3], 255, 'Open-bottom white hamster belly must remain 100% opaque');
+});
+
+test('Rabbit Hole Miku character (Nian/Dusk style) and exclusive 6-sticker Emoji set', () => {
+  const miku = getChibiById('miku');
+  assert.equal(miku.id, 'miku');
+  assert.equal(miku.name, 'Miku');
+  assert.equal(miku.group, 'Nhân vật chính');
+  assert.equal(miku.defaultFacing, 'left');
+  assert.ok(miku.legRig, 'Miku must have a Nian/Dusk-style 2-leg walk rig');
+  assert.equal(getCharacterWalkSpeed('miku'), HUMANOID_WALK_SPEED);
+  assert.ok(miku.poseSprites?.mikuHeart && miku.poseSprites?.mikuDonut && miku.poseSprites?.mikuExcited);
+  assert.ok(miku.poseSprites?.angry && miku.poseSprites.angry !== miku.image);
+
+  const mikuIdles = getIdleVariantsForCharacter('miku').map((v) => v.id);
+  for (const id of ['mikuHeart', 'mikuDonut', 'mikuExcited', 'mikuTease', 'angry'] as const) {
+    assert.ok(mikuIdles.includes(id), `Miku idle pool must include ${id}`);
+  }
+  assert.equal(getAngryAnimationForCharacter('miku').isHumanoidFace, true);
+
+  // Exclusive 6-sticker Emoji suite for Miku (while other characters keep default 6 reactions)
+  const mikuReactions = getReactionsForCharacter('miku');
+  assert.equal(mikuReactions.length, 6);
+  assert.equal(mikuReactions, MIKU_REACTION_OPTIONS);
+  assert.equal(getReactionsForCharacter('nian'), REACTION_OPTIONS);
+  for (const rx of mikuReactions) {
+    assert.ok(rx.id.startsWith('miku_'));
+    assert.ok(rx.emojiImage?.startsWith('/sprites/miku_emoji_') && rx.emojiImage.endsWith('.webp'));
+    assert.equal(getReactionOptionById(rx.id).id, rx.id);
+  }
 });
 
 

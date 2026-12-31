@@ -1,3 +1,4 @@
+import { isPublicRoom } from '../config/anvaConfig.ts';
 import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
@@ -14,7 +15,6 @@ import type {
   ShapeItem,
   StrokeItem,
   TextItem,
-  UserRole,
 } from '../types/board.ts';
 
 /**
@@ -94,27 +94,55 @@ export function clampRectToWorld(
   };
 }
 
-/**
- * Enforces the room host rule:
- * - Users enter rooms as 'student' (Thành viên) by default.
- * - ONLY the first user in the room (when no other host exists) may select/hold 'teacher' (Chủ phòng).
- * - Any subsequent entrant is forced to 'student'.
- */
-export function resolveRoomRole(params: {
-  requestedRole: UserRole;
-  userId: string;
-  firstUserId: string | null;
-  hostId: string | null;
-}): { role: UserRole; canSelectHost: boolean } {
-  const { requestedRole, userId, firstUserId, hostId } = params;
-  const isFirstEntrant = !firstUserId || firstUserId === userId;
-  const noOtherHost = !hostId || hostId === userId;
-  const canSelectHost = isFirstEntrant && noOtherHost;
+export const DEFAULT_BOARD_IMAGE_INSERT_SCALE = 0.3;
 
-  if (requestedRole === 'teacher' && canSelectHost) {
-    return { role: 'teacher', canSelectHost: true };
+export function computeInitialBoardImageSize(
+  naturalWidth: number,
+  naturalHeight: number,
+  scale = DEFAULT_BOARD_IMAGE_INSERT_SCALE,
+  minEdge = 48,
+  maxEdge = 2400
+): { width: number; height: number } {
+  const nw = Math.max(1, Number.isFinite(naturalWidth) ? naturalWidth : 320);
+  const nh = Math.max(1, Number.isFinite(naturalHeight) ? naturalHeight : 240);
+  const ratio = nh / nw;
+  let width = Math.round(nw * scale);
+  let height = Math.round(nh * scale);
+
+  if (width > maxEdge || height > maxEdge) {
+    const shrink = maxEdge / Math.max(width, height);
+    width = Math.round(width * shrink);
+    height = Math.round(height * shrink);
   }
-  return { role: 'student', canSelectHost };
+
+  const floorW = Math.min(minEdge, Math.round(nw));
+  const floorH = Math.min(minEdge, Math.round(nh));
+  if (width < floorW) {
+    width = floorW;
+    height = Math.max(1, Math.round(width * ratio));
+  }
+  if (height < floorH) {
+    height = floorH;
+    width = Math.max(1, Math.round(height / Math.max(0.01, ratio)));
+  }
+
+  return {
+    width: Math.max(24, width),
+    height: Math.max(24, height),
+  };
+}
+
+/**
+ * Resolves the room host ID:
+ * - Public rooms NEVER have a host (all members have equal rights).
+ * - Private rooms keep the earliest remaining member (room creator first, succeeding in join order if they leave).
+ */
+export function resolveRoomHost(userIds: Iterable<string>, roomId?: string): string | null {
+  if (roomId && isPublicRoom(roomId)) {
+    return null;
+  }
+  const list = Array.from(userIds);
+  return list[0] ?? null;
 }
 
 /**
@@ -247,6 +275,48 @@ export function computeBarrierProtectedZones(
     barrierId: b.id,
     color: b.color,
   }));
+}
+
+export interface RestrictedDropCheck {
+  blocked: boolean;
+  reason: 'out-of-bounds' | 'barrier' | null;
+  barrierOwner?: string;
+  barrierId?: string;
+}
+
+/**
+ * Checks whether placing, dragging, or resizing an image/object violates the 5000x5000 world bounds.
+ * Draw-over restrictions on other players' objects and barriers have been removed so members
+ * can freely draw/place anywhere inside the 5000x5000 world.
+ */
+export function checkRectRestrictedPlacement(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  _barriers: BarrierZoneItem[] = [],
+  _users: Pick<ChibiUser, 'id' | 'name'>[] = [],
+  options?: {
+    worldW?: number;
+    worldH?: number;
+    excludeBarrierId?: string;
+    ignoreBarriers?: boolean;
+    selfId?: string;
+  }
+): RestrictedDropCheck {
+  const worldW = options?.worldW ?? WORLD_WIDTH;
+  const worldH = options?.worldH ?? WORLD_HEIGHT;
+
+  const rx1 = Math.min(x, x + width);
+  const ry1 = Math.min(y, y + height);
+  const rx2 = Math.max(x, x + width);
+  const ry2 = Math.max(y, y + height);
+
+  if (rx1 < 0 || ry1 < 0 || rx2 > worldW || ry2 > worldH) {
+    return { blocked: true, reason: 'out-of-bounds' };
+  }
+
+  return { blocked: false, reason: null };
 }
 
 /**

@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
@@ -18,17 +16,7 @@ function resolveFirebaseProjectId(): string | null {
   if (fromEnv && fromEnv !== 'remixed-project-id') {
     return fromEnv;
   }
-
-  try {
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (!fs.existsSync(configPath)) return null;
-    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: string };
-    const projectId = (raw?.projectId || '').trim();
-    if (!projectId || projectId === 'remixed-project-id') return null;
-    return projectId;
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 let cachedProjectId: string | null | undefined;
@@ -44,11 +32,6 @@ export function isFirebaseAuthVerifierEnabled(): boolean {
   return Boolean(getConfiguredFirebaseProjectId());
 }
 
-/**
- * Verifies a client Firebase ID Token cryptographically against Google's public x509 keys
- * using only `projectId` (no service account JSON or IAM roles required).
- * Works identically on AI Studio Starter Tier projects and standalone self-hosted VPS servers.
- */
 export async function verifyFirebaseIdToken(
   idToken: string
 ): Promise<VerifiedFirebaseIdentity | null> {

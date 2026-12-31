@@ -1,4 +1,4 @@
-import { TextFontId } from '../types/board';
+import type { TextFontId } from '../types/board.ts';
 
 export type FontCategory = 'app' | 'canva' | 'google';
 

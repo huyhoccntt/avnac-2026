@@ -21,7 +21,25 @@ export interface KeyInputState {
   right: boolean;
 }
 
-export const CHIBI_WALK_SPEED = 290; // world px per second
+export const CHIBI_WALK_SPEED = 290; // legacy baseline constant (px/sec)
+export const HUMANOID_WALK_SPEED = 175; // Calm, graceful stroll for humanoid characters (world px/sec)
+export const CREATURE_WALK_SPEED = 225; // Playful, lively pace for funny small creatures (world px/sec)
+
+const HUMANOID_AVATAR_IDS = new Set([
+  'nian',
+  'dusk',
+  'femme_soul',
+  'min',
+  'rukia',
+  'tieu_dat',
+  'main_nu',
+  'miku',
+]);
+
+export function getCharacterWalkSpeed(avatarId?: string): number {
+  if (!avatarId) return HUMANOID_WALK_SPEED;
+  return HUMANOID_AVATAR_IDS.has(avatarId) ? HUMANOID_WALK_SPEED : CREATURE_WALK_SPEED;
+}
 
 /**
  * Computes a clean semi-circular formation slot behind/beside the teacher so students

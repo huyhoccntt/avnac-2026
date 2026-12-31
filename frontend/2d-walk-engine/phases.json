@@ -1,0 +1,42 @@
+[
+  {
+    "phase": "contact-left",
+    "support": "left",
+    "swing": "right"
+  },
+  {
+    "phase": "down-left",
+    "support": "left",
+    "swing": "right"
+  },
+  {
+    "phase": "passing-left",
+    "support": "left",
+    "swing": "right"
+  },
+  {
+    "phase": "up-left",
+    "support": "left",
+    "swing": "right"
+  },
+  {
+    "phase": "contact-right",
+    "support": "right",
+    "swing": "left"
+  },
+  {
+    "phase": "down-right",
+    "support": "right",
+    "swing": "left"
+  },
+  {
+    "phase": "passing-right",
+    "support": "right",
+    "swing": "left"
+  },
+  {
+    "phase": "up-right",
+    "support": "right",
+    "swing": "left"
+  }
+]

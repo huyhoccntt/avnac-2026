@@ -1,8 +1,12 @@
 import React from 'react';
+import { assetUrl } from '../utils/assetUrl';
+
+export const ANVA_LOGO_SRC = assetUrl('/anva-logo.svg');
 
 interface AnvaLogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
+  imgClassName?: string;
 }
 
 /**
@@ -12,6 +16,7 @@ interface AnvaLogoProps {
 export const AnvaLogo: React.FC<AnvaLogoProps> = ({
   size = 'md',
   className = '',
+  imgClassName = '',
 }) => {
   const scaleConfig =
     size === 'sm'

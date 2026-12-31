@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 
 interface UseVoiceChatOptions {
+  enabled: boolean;
   socket: Socket | null;
   remoteUserIds: string[];
   onAudioLevelChange: (level: number, isMicOn: boolean) => void;
@@ -12,6 +13,7 @@ const RTC_CONFIG: RTCConfiguration = {
 };
 
 export function useVoiceChat({
+  enabled,
   socket,
   remoteUserIds,
   onAudioLevelChange,
@@ -56,7 +58,7 @@ export function useVoiceChat({
       }
 
       pc.onicecandidate = (e) => {
-        if (e.candidate && socket) {
+        if (e.candidate && socket && enabled) {
           socket.emit('voice:ice-candidate', {
             targetId: peerId,
             candidate: e.candidate,
@@ -89,12 +91,12 @@ export function useVoiceChat({
       peersRef.current.set(peerId, pc);
       return pc;
     },
-    [cleanupPeer, socket]
+    [cleanupPeer, enabled, socket]
   );
 
-  // Listen to WebRTC signaling events
+  // Listen to WebRTC signaling events ONLY when enabled (Private Rooms only)
   useEffect(() => {
-    if (!socket) return;
+    if (!socket || !enabled) return;
 
     const handleOffer = async (payload: { fromId: string; sdp: RTCSessionDescriptionInit }) => {
       try {
@@ -139,7 +141,7 @@ export function useVoiceChat({
       socket.off('voice:answer', handleAnswer);
       socket.off('voice:ice-candidate', handleIce);
     };
-  }, [createPeerConnection, socket]);
+  }, [createPeerConnection, enabled, socket]);
 
   // Clean up disconnected peers
   useEffect(() => {
@@ -174,8 +176,20 @@ export function useVoiceChat({
     onAudioLevelRef.current(0, false);
   }, [cleanupPeer]);
 
+  // Automatically disable microphone & close WebRTC peers whenever voice is disabled (e.g., entering Public room)
+  useEffect(() => {
+    if (!enabled) {
+      stopMic();
+      setMicError(null);
+    }
+  }, [enabled, stopMic]);
+
   const toggleMic = useCallback(async () => {
     setMicError(null);
+    if (!enabled) {
+      stopMic();
+      return;
+    }
     if (isMicOn) {
       stopMic();
       return;
@@ -198,8 +212,9 @@ export function useVoiceChat({
       setIsMicOn(true);
       onAudioLevelRef.current(0.05, true);
 
-      // Live microphone volume meter via Web Audio AnalyserNode
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         const ctx = new AudioCtx();
         const source = ctx.createMediaStreamSource(stream);
@@ -220,7 +235,6 @@ export function useVoiceChat({
         }, 120);
       }
 
-      // Initiate WebRTC audio connections to existing peers in room
       if (socket) {
         for (const peerId of remoteUserIds) {
           const pc = createPeerConnection(peerId);
@@ -233,7 +247,7 @@ export function useVoiceChat({
       setMicError('Không tìm thấy micro hoặc chưa cấp quyền truy cập micro.');
       setIsMicOn(false);
     }
-  }, [createPeerConnection, isMicOn, remoteUserIds, socket, stopMic]);
+  }, [createPeerConnection, enabled, isMicOn, remoteUserIds, socket, stopMic]);
 
   useEffect(() => {
     return () => {
@@ -246,6 +260,7 @@ export function useVoiceChat({
     micError,
     localAudioLevel,
     toggleMic,
+    stopMic,
     clearMicError: () => setMicError(null),
   };
 }

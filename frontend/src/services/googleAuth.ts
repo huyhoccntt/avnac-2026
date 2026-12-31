@@ -7,15 +7,12 @@ import {
   type Auth,
   type User,
 } from 'firebase/auth';
-const appletFirebaseConfig: Partial<FirebaseOptions> = {};
-
 export const DRIVE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/drive.readonly',
 ];
 
 function resolveFirebaseConfig(): FirebaseOptions | null {
-  // Allow explicit VITE_FIREBASE_* overrides when hosting externally, otherwise use provisioned applet config
   const envApiKey = (import.meta.env.VITE_FIREBASE_API_KEY ?? '').trim();
   const envProjectId = (import.meta.env.VITE_FIREBASE_PROJECT_ID ?? '').trim();
   const envAppId = (import.meta.env.VITE_FIREBASE_APP_ID ?? '').trim();
@@ -34,23 +31,6 @@ function resolveFirebaseConfig(): FirebaseOptions | null {
     };
   }
 
-  const cfg = appletFirebaseConfig as Partial<FirebaseOptions> | undefined;
-  if (
-    cfg?.apiKey &&
-    cfg?.projectId &&
-    cfg?.appId &&
-    cfg.projectId !== 'remixed-project-id'
-  ) {
-    return {
-      apiKey: cfg.apiKey,
-      authDomain: cfg.authDomain || `${cfg.projectId}.firebaseapp.com`,
-      projectId: cfg.projectId,
-      storageBucket: cfg.storageBucket || `${cfg.projectId}.firebasestorage.app`,
-      messagingSenderId: cfg.messagingSenderId || '',
-      appId: cfg.appId,
-    };
-  }
-
   return null;
 }
 
@@ -61,28 +41,21 @@ if (resolvedConfig) {
   authInstance = getAuth(app);
 }
 
-// Basic Google Auth provider for 1-click Firebase Auth -> VPS SQLite hybrid login
 const basicGoogleProvider = new GoogleAuthProvider();
 basicGoogleProvider.setCustomParameters({ prompt: 'select_account' });
 
-// Extended Google provider with Drive scopes for Drive Drawer export/import
 const driveGoogleProvider = new GoogleAuthProvider();
 for (const scope of DRIVE_SCOPES) {
   driveGoogleProvider.addScope(scope);
 }
 
 let isSigningIn = false;
-// Strictly in-memory OAuth access token cache (never localStorage or sessionStorage)
 let cachedAccessToken: string | null = null;
 
 export const isGoogleAuthConfigured = (): boolean => authInstance !== null;
 
 export const getFirebaseAuthInstance = (): Auth | null => authInstance;
 
-/**
- * Retrieves a fresh Firebase ID Token for the currently signed-in Firebase user.
- * Held strictly in memory by Firebase Auth SDK / caller — never written to localStorage.
- */
 export const getCurrentFirebaseIdToken = async (forceRefresh = false): Promise<string | null> => {
   if (!authInstance?.currentUser) return null;
   try {
@@ -92,9 +65,6 @@ export const getCurrentFirebaseIdToken = async (forceRefresh = false): Promise<s
   }
 };
 
-/**
- * Subscribes to Firebase Auth session state for Hybrid Firebase Auth + VPS SQLite sync.
- */
 export const subscribeFirebaseAuthUser = (
   onChange: (user: User | null) => void
 ): (() => void) => {
@@ -105,9 +75,6 @@ export const subscribeFirebaseAuthUser = (
   return onAuthStateChanged(authInstance, onChange);
 };
 
-/**
- * 1-click Google Sign-In via Firebase Auth popup (for Hybrid Firebase Auth + VPS SQLite backend).
- */
 export const firebaseGoogleSignIn = async (): Promise<{ user: User; idToken: string }> => {
   if (!authInstance) {
     throw new Error('Firebase Auth chưa được cấu hình cho ứng dụng này.');
