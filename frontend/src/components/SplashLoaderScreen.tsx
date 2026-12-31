@@ -1,3 +1,4 @@
+import { assetUrl } from '../utils/assetUrl';
 import React, { useCallback, useEffect, useState } from 'react';
 import { CHIBI_ROSTER } from '../data/chibiRoster';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -15,9 +16,9 @@ interface SplashLoaderScreenProps {
 
 const STATIC_PRELOAD_ASSETS = [
   ANVA_LOGO_SRC,
-  '/sprites/app/intro_circle_b.png',
-  '/sprites/app/intro_circle_a.png',
-  '/sprites/app/intro_circle_c.png',
+  assetUrl('/sprites/app/intro_circle_b.png'),
+  assetUrl('/sprites/app/intro_circle_a.png'),
+  assetUrl('/sprites/app/intro_circle_c.png'),
 ];
 
 // Preload ONLY each character's single base card sprite during boot so the splash screen opens

@@ -1,3 +1,4 @@
+import { assetUrl } from '../utils/assetUrl';
 /**
  * Lazy asset manager for Anva Pro Studio.
  * Automatically loads the bundled Studio assets (167 brushes, 211 tip masks,
@@ -157,7 +158,7 @@ export interface StudioAssetBundle {
   manifestVersion: number;
 }
 
-export const STUDIO_ASSET_BASE_URL = '/pro-studio-assets';
+export const STUDIO_ASSET_BASE_URL = assetUrl('/pro-studio-assets');
 
 let cachedBundle: StudioAssetBundle | null = null;
 let bundlePromise: Promise<StudioAssetBundle> | null = null;

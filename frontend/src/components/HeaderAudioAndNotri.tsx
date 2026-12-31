@@ -1,7 +1,8 @@
+import { assetUrl } from '../utils/assetUrl';
 import React from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 
-export const OPENING_BGM_SRC = '/audio/welcome_to_anva_world.mp3';
+export const OPENING_BGM_SRC = assetUrl('/audio/welcome_to_anva_world.mp3');
 export const BGM_MUTE_STORAGE_KEY = 'anva_world_bgm_muted_v1';
 export const BGM_VOLUME_STORAGE_KEY = 'anva_world_bgm_volume_v1';
 export const DEFAULT_BGM_VOLUME = 0.42;

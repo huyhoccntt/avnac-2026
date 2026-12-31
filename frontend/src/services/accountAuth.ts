@@ -1,6 +1,41 @@
 import type { BoardDocument, NotriStyleConfig, PresenceStatus } from '../types/board';
 import type { NotriOrder, NotriOrderStatus, NotriPlan } from '../types/notriPayment';
 import { getCurrentFirebaseIdToken, logout as firebaseLogout } from './googleAuth';
+import { isSupabaseConfigured } from './supabaseClient';
+import {
+  restoreSupabaseSession,
+  vpsDeleteBoard,
+  vpsGetBoard,
+  vpsListBoards,
+  vpsLogin,
+  vpsLogout,
+  vpsRegister,
+  vpsSaveBoard,
+  vpsUpdateProfile,
+  type VpsUser,
+} from './vpsAuth';
+
+function mapVpsUserToAccountUser(u: VpsUser): AccountUser {
+  return {
+    id: u.id,
+    isAdmin: false,
+    isNotri: false,
+    isNotriPro: false,
+    username: u.username,
+    email: u.email,
+    displayName: u.displayName,
+    avatarId: u.avatarId || 'nian',
+    role: u.role,
+    firebaseUid: u.firebaseUid ?? null,
+    authProvider: 'local',
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt,
+  };
+}
+
+function useSupabaseBackend(): boolean {
+  return !getApiBaseUrl() && isSupabaseConfigured();
+}
 
 export interface AccountUser {
   id: string;
@@ -167,6 +202,14 @@ export function getAccountSessionToken(): string | null {
 }
 
 export async function accountGetCurrentUser(): Promise<AccountUser | null> {
+  if (useSupabaseBackend()) {
+    try {
+      const restored = await restoreSupabaseSession();
+      return restored ? mapVpsUserToAccountUser(restored) : null;
+    } catch {
+      return null;
+    }
+  }
   const token = await resolveActiveBearerToken();
   if (!token) return null;
   try {
@@ -306,6 +349,13 @@ export async function accountRegister(input: {
   displayName?: string;
   avatarId?: string;
 }): Promise<{ user: AccountUser; token: string }> {
+  if (useSupabaseBackend()) {
+    const res = await vpsRegister(input);
+    inMemoryBearerToken = res.token;
+    activeAuthKind = 'local';
+    writeStoredSessionToken(res.token);
+    return { user: mapVpsUserToAccountUser(res.user), token: res.token };
+  }
   const data = await apiFetch<{ user: AccountUser; token: string }>('/api/auth/register', {
     method: 'POST',
     body: JSON.stringify(input),
@@ -320,6 +370,13 @@ export async function accountLogin(input: {
   identifier: string;
   password: string;
 }): Promise<{ user: AccountUser; token: string }> {
+  if (useSupabaseBackend()) {
+    const res = await vpsLogin(input);
+    inMemoryBearerToken = res.token;
+    activeAuthKind = 'local';
+    writeStoredSessionToken(res.token);
+    return { user: mapVpsUserToAccountUser(res.user), token: res.token };
+  }
   const data = await apiFetch<{ user: AccountUser; token: string }>('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify(input),
@@ -331,6 +388,16 @@ export async function accountLogin(input: {
 }
 
 export async function accountLogout(): Promise<void> {
+  if (useSupabaseBackend()) {
+    try {
+      await vpsLogout();
+    } finally {
+      inMemoryBearerToken = null;
+      activeAuthKind = null;
+      writeStoredSessionToken(null);
+    }
+    return;
+  }
   const kind = activeAuthKind;
   try {
     if (kind === 'local' && inMemoryBearerToken) {
@@ -357,6 +424,13 @@ export async function accountUpdateProfile(patch: {
   profileBorderId?: string | null;
   notriStyle?: Partial<NotriStyleConfig>;
 }): Promise<AccountUser> {
+  if (useSupabaseBackend()) {
+    const updated = await vpsUpdateProfile({
+      displayName: patch.displayName,
+      avatarId: patch.avatarId,
+    });
+    return mapVpsUserToAccountUser(updated);
+  }
   const data = await apiFetch<{ user: AccountUser }>('/api/auth/profile', {
     method: 'PUT',
     body: JSON.stringify(patch),
@@ -365,6 +439,9 @@ export async function accountUpdateProfile(patch: {
 }
 
 export async function accountListBoards(): Promise<AccountBoardSummary[]> {
+  if (useSupabaseBackend()) {
+    return vpsListBoards();
+  }
   const data = await apiFetch<{ boards: AccountBoardSummary[] }>('/api/boards');
   return data.boards;
 }
@@ -375,6 +452,9 @@ export async function accountSaveBoard(input: {
   title: string;
   document: BoardDocument;
 }): Promise<AccountBoardSummary> {
+  if (useSupabaseBackend()) {
+    return vpsSaveBoard(input);
+  }
   const data = await apiFetch<{ board: AccountBoardSummary }>('/api/boards', {
     method: 'POST',
     body: JSON.stringify({
@@ -388,11 +468,17 @@ export async function accountSaveBoard(input: {
 }
 
 export async function accountGetBoard(boardId: string): Promise<AccountBoardDetail> {
+  if (useSupabaseBackend()) {
+    return vpsGetBoard(boardId);
+  }
   const data = await apiFetch<{ board: AccountBoardDetail }>(`/api/boards/${encodeURIComponent(boardId)}`);
   return data.board;
 }
 
 export async function accountDeleteBoard(boardId: string): Promise<void> {
+  if (useSupabaseBackend()) {
+    return vpsDeleteBoard(boardId);
+  }
   await apiFetch(`/api/boards/${encodeURIComponent(boardId)}`, {
     method: 'DELETE',
   });

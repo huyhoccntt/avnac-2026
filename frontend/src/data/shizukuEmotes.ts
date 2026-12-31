@@ -1,3 +1,4 @@
+import { assetUrl } from '../utils/assetUrl';
 export type ShizukuEmoteId =
   | 'joy'
   | 'sleepy'
@@ -19,15 +20,15 @@ export interface ShizukuEmotePose {
 }
 
 export const SHIZUKU_EMOTE_SPRITES = {
-  joy: '/sprites/shizuku-emotes/idle-2.webp',
-  sleepy: '/sprites/shizuku-emotes/sleepy.webp',
-  surprised: '/sprites/shizuku-emotes/wonder.webp',
-  hmph: '/sprites/shizuku-emotes/hmph.webp',
-  touchGlasses: '/sprites/shizuku-emotes/touch-glasses.webp',
-  shy: '/sprites/shizuku-emotes/shy.webp',
-  sit: '/sprites/shizuku-emotes/sit.webp',
-  kick: '/sprites/shizuku-emotes/angry-kick.webp',
-  vacuum: '/sprites/shizuku-emotes/idle-1.webp',
+  joy: assetUrl('/sprites/shizuku-emotes/idle-2.webp'),
+  sleepy: assetUrl('/sprites/shizuku-emotes/sleepy.webp'),
+  surprised: assetUrl('/sprites/shizuku-emotes/wonder.webp'),
+  hmph: assetUrl('/sprites/shizuku-emotes/hmph.webp'),
+  touchGlasses: assetUrl('/sprites/shizuku-emotes/touch-glasses.webp'),
+  shy: assetUrl('/sprites/shizuku-emotes/shy.webp'),
+  sit: assetUrl('/sprites/shizuku-emotes/sit.webp'),
+  kick: assetUrl('/sprites/shizuku-emotes/angry-kick.webp'),
+  vacuum: assetUrl('/sprites/shizuku-emotes/idle-1.webp'),
 } as const;
 
 /** Pose exports use only the approved Shizuku walk or idle artwork plus a small drawn cue. */
@@ -42,7 +43,7 @@ export const SHIZUKU_EMOTE_POSES: readonly ShizukuEmotePose[] = [
   },
   {
     id: 'sleepy',
-    image: '/sprites/shizuku-emotes/sleepy.webp',
+    image: assetUrl('/sprites/shizuku-emotes/sleepy.webp'),
     reactionIds: ['shizuku_sleep'],
     label: 'Shizuku buồn ngủ',
     animation: 'dozeOff',

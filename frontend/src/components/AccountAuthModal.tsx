@@ -153,9 +153,11 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
         onAuthSuccess(res.user);
         setStatusMsg(t('Tạo tài khoản thành công.', 'Account created.'));
       }
-    } catch {
+    } catch (err) {
       setErrorMsg(
-        mode === 'login'
+        err instanceof Error && err.message
+          ? err.message
+          : mode === 'login'
           ? t('Thông tin đăng nhập không chính xác.', 'Invalid credentials.')
           : t('Không thể tạo tài khoản. Vui lòng kiểm tra lại thông tin.', 'Could not create account.')
       );

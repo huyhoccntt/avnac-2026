@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import {
   DID_YOU_KNOW_FACTS,
@@ -27,10 +27,19 @@ export const BoardSignageStructures: React.FC = React.memo(() => {
     pickRandomQuoteIndex(Date.now() + Math.floor(Math.random() * 997))
   );
   const [factIdx, setFactIdx] = useState<number>(0);
+  const [isFactPaused, setIsFactPaused] = useState(false);
   const [isSpinningTip, setIsSpinningTip] = useState(false);
 
   const activeQuote = MOTIVATION_PSYCHOLOGY_QUOTES[quoteIdx] ?? MOTIVATION_PSYCHOLOGY_QUOTES[0];
   const activeFact = DID_YOU_KNOW_FACTS[factIdx] ?? DID_YOU_KNOW_FACTS[0];
+
+  useEffect(() => {
+    if (isFactPaused || DID_YOU_KNOW_FACTS.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setFactIdx((prev) => (prev + 1) % DID_YOU_KNOW_FACTS.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [isFactPaused, factIdx]);
 
   const handleRefreshTip = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -120,7 +129,7 @@ export const BoardSignageStructures: React.FC = React.memo(() => {
           <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-3 bg-[#FAFBFC] flex items-center gap-2">
             <span className="h-px w-6 bg-[#2563EB]/30" />
             <span className="font-mono-tech text-[8.5px] font-semibold tracking-[0.3em] text-[#2563EB]/55 uppercase whitespace-nowrap">
-              ANVA · INFO CENTER
+              ANCAV · INFO CENTER
             </span>
             <span className="h-px w-6 bg-[#2563EB]/30" />
           </div>
@@ -391,27 +400,49 @@ export const BoardSignageStructures: React.FC = React.memo(() => {
               </div>
             </div>
 
-            {/* Bottom Info Ticker Strip */}
-            <div className="px-5 py-2.5 bg-[#111827] text-white flex items-center justify-between gap-3 border-t border-slate-800">
-              <div className="flex items-center gap-2.5 min-w-0">
+            {/* Bottom Info Ticker Strip (Auto-Cycling with Fixed Height — Zero Layout Jump) */}
+            <div
+              onMouseEnter={() => setIsFactPaused(true)}
+              onMouseLeave={() => setIsFactPaused(false)}
+              className="pointer-events-auto relative h-[48px] px-5 bg-[#111827] text-white flex items-center justify-between gap-3 border-t border-slate-800 overflow-hidden"
+            >
+              <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
                 <span className="h-3.5 w-1 bg-[#2563EB] shrink-0" aria-hidden="true" />
-                <p className="text-[11.5px] leading-snug font-medium text-slate-100">
+                <p
+                  key={factIdx}
+                  className="animate-fact-slide-in text-[11.5px] leading-snug font-medium text-slate-100 line-clamp-2"
+                >
                   {activeFact}
                 </p>
               </div>
-              <button
-                type="button"
-                data-board-interactive="true"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setFactIdx((prev) => (prev + 1) % DID_YOU_KNOW_FACTS.length);
-                }}
-                aria-label={t('Đổi thông tin thú vị khác', 'Show next fun fact')}
-                title={t('Xem thêm điều thú vị', 'Next fact')}
-                className="pointer-events-auto text-[10px] font-mono-tech font-semibold uppercase tracking-wider text-slate-300 hover:text-[#FACC15] transition-colors shrink-0"
-              >
-                {t('Tiếp', 'Next')}
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono-tech text-[9.5px] text-slate-400">
+                  {factIdx + 1}/{DID_YOU_KNOW_FACTS.length}
+                </span>
+                <button
+                  type="button"
+                  data-board-interactive="true"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setFactIdx((prev) => (prev + 1) % DID_YOU_KNOW_FACTS.length);
+                  }}
+                  aria-label={t('Đổi thông tin thú vị khác', 'Show next fun fact')}
+                  title={t('Xem thêm điều thú vị', 'Next fact')}
+                  className="pointer-events-auto rounded px-1.5 py-0.5 text-[10px] font-mono-tech font-semibold uppercase tracking-wider text-slate-300 hover:bg-white/10 hover:text-[#FACC15] transition-colors shrink-0 cursor-pointer"
+                >
+                  {t('Tiếp', 'Next')}
+                </button>
+              </div>
+
+              {/* Live 5s Auto-Advance Progress Line */}
+              {!isFactPaused && (
+                <span
+                  key={`bar-${factIdx}`}
+                  aria-hidden="true"
+                  className="animate-fact-progress pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#2563EB] via-[#38BDF8] to-[#FACC15]"
+                />
+              )}
             </div>
           </div>
 

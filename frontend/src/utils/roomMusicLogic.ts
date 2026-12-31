@@ -1,3 +1,4 @@
+import { assetUrl } from './assetUrl';
 import { ANVA_CONFIG } from '../config/anvaConfig.ts';
 import type {
   MusicPlatform,
@@ -22,7 +23,7 @@ export const DEFAULT_WORLD_PLAYLIST: readonly DefaultWorldTrack[] = [
     id: 'anva_world_ost_01',
     title: 'Welcome to Anva World',
     artist: 'Anva World OST',
-    src: '/audio/welcome_to_anva_world.mp3',
+    src: assetUrl('/audio/welcome_to_anva_world.mp3'),
   },
 ];
 
