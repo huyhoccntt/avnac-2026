@@ -12,6 +12,8 @@ import type {
   TextItem,
 } from '../types/board';
 
+import { sanitizeInfoCenterNotice } from './infoCenter';
+
 export interface TranslatedRealtimeAction {
   /** Broadcast event name sent to other peers in the Supabase Realtime channel */
   broadcastEvent?: string;
@@ -70,6 +72,19 @@ export function translateClientEmit(
       return {
         broadcastEvent: 'room:title',
         broadcastPayload: title,
+        mutatesBoard: true,
+      };
+    }
+    case 'info-center:update': {
+      const notice = sanitizeInfoCenterNotice(payload, {
+        updatedByName: sender.name,
+        updatedAt: nowMs,
+      });
+      return {
+        broadcastEvent: 'info-center:updated',
+        broadcastPayload: notice,
+        localEchoEvent: 'info-center:updated',
+        localEchoPayload: notice,
         mutatesBoard: true,
       };
     }

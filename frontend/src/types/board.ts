@@ -604,6 +604,29 @@ export interface CameraState {
   preset: CameraPreset;
 }
 
+export type InfoCenterLayout = 'two-column' | 'banner';
+
+export interface InfoCenterNotice {
+  /** Layout mode for the INFO CENTER main cabinet: 2 columns or full-width announcement banner. */
+  layout: InfoCenterLayout;
+  /** Optional custom right louver badge (replaces "TRẠM KHỞI ĐẦU" / "START STATION"). */
+  stationLabel?: string;
+  /** Left column title (or main announcement headline when layout === 'banner'). */
+  leftTitle?: string;
+  /** Left column body (or main announcement body when layout === 'banner'). */
+  leftBody?: string;
+  /** Right column title (used when layout === 'two-column'). */
+  rightTitle?: string;
+  /** Right column body (used when layout === 'two-column'). */
+  rightBody?: string;
+  /** Optional custom cycling announcements for the bottom dark ticker bar (up to 6). */
+  tickerItems?: string[];
+  /** Display name of the Admin or Room Host who last edited the board. */
+  updatedByName?: string;
+  /** Epoch ms timestamp of the last edit. */
+  updatedAt?: number;
+}
+
 export interface BoardDocument {
   version: number;
   title: string;
@@ -615,6 +638,7 @@ export interface BoardDocument {
   images: BoardImageItem[];
   shapes: ShapeItem[];
   barriers?: BarrierZoneItem[];
+  infoCenter?: InfoCenterNotice | null;
 }
 
 export interface RoomSnapshot {
@@ -625,6 +649,7 @@ export interface RoomSnapshot {
   images: BoardImageItem[];
   shapes: ShapeItem[];
   barriers?: BarrierZoneItem[];
+  infoCenter?: InfoCenterNotice | null;
   users: ChibiUser[];
   targetedUserId?: string | null;
   hostId?: string | null;

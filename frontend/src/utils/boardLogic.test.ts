@@ -257,12 +257,21 @@ test('boardSerializer: round-trips lesson document with multiple geometric shape
     texts: [],
     images: [],
     shapes,
+    infoCenter: {
+      layout: 'two-column',
+      stationLabel: 'LỚP GIẢI TÍCH',
+      leftTitle: 'Bài tập hôm nay',
+      leftBody: 'Làm câu 1-5 trang 42.',
+      tickerItems: ['Nghỉ giải lao lúc 20:30.'],
+    },
   });
   const parsed = parseBoardDocument(JSON.parse(JSON.stringify(doc)));
   assert.equal(parsed.title, 'Giải tích chương 2');
   assert.equal(parsed.version, 1);
   assert.equal(parsed.shapes.length, 5);
   assert.equal(parsed.shapes[3].kind, 'line');
+  assert.equal(parsed.infoCenter?.stationLabel, 'LỚP GIẢI TÍCH');
+  assert.deepEqual(parsed.infoCenter?.tickerItems, ['Nghỉ giải lao lúc 20:30.']);
   assert.throws(() => parseBoardDocument(null));
 });
 

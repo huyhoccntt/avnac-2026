@@ -1,14 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Pencil, RefreshCw } from 'lucide-react';
 import {
   DID_YOU_KNOW_FACTS,
   MOTIVATION_PSYCHOLOGY_QUOTES,
   pickRandomQuoteIndex,
 } from '../data/studyQuotes';
 import { useLanguage } from '../i18n/LanguageContext';
-import { WORLD_CENTER_X, WORLD_CENTER_Y } from '../types/board';
+import { WORLD_CENTER_X, WORLD_CENTER_Y, type InfoCenterNotice } from '../types/board';
+import { hasCustomInfoCenterContent } from '../utils/infoCenter';
 import { computeDepthZIndex, INFO_CENTER_OBSTACLES } from '../utils/worldCollision';
 import { AnvaLogo } from './AnvaLogo';
+
+export interface BoardSignageStructuresProps {
+  infoCenter?: InfoCenterNotice | null;
+  canEditInfoCenter?: boolean;
+  onOpenEditInfoCenter?: () => void;
+}
 
 /**
  * 2.5D MMORPG Info Center Architectural Plaza (TS Online × Arknights Endfield × Wuling).
@@ -21,7 +28,11 @@ import { AnvaLogo } from './AnvaLogo';
  * Characters walking behind a structure (`y < footY`) naturally pass behind its elevated 2.5D panel/roof;
  * characters walking in front (`y > footY`) render crisply in front of its stone terrace plinth.
  */
-export const BoardSignageStructures: React.FC = React.memo(() => {
+export const BoardSignageStructures: React.FC<BoardSignageStructuresProps> = React.memo(({
+  infoCenter = null,
+  canEditInfoCenter = false,
+  onOpenEditInfoCenter,
+}) => {
   const { t } = useLanguage();
   const [quoteIdx, setQuoteIdx] = useState<number>(() =>
     pickRandomQuoteIndex(Date.now() + Math.floor(Math.random() * 997))
@@ -30,16 +41,28 @@ export const BoardSignageStructures: React.FC = React.memo(() => {
   const [isFactPaused, setIsFactPaused] = useState(false);
   const [isSpinningTip, setIsSpinningTip] = useState(false);
 
+  const hasCustomNotice = hasCustomInfoCenterContent(infoCenter);
+  const tickerList =
+    infoCenter?.tickerItems && infoCenter.tickerItems.length > 0
+      ? infoCenter.tickerItems
+      : DID_YOU_KNOW_FACTS;
+  const tickerSignature = tickerList.join('\u0000');
+  const safeFactIdx = tickerList.length > 0 ? factIdx % tickerList.length : 0;
+
   const activeQuote = MOTIVATION_PSYCHOLOGY_QUOTES[quoteIdx] ?? MOTIVATION_PSYCHOLOGY_QUOTES[0];
-  const activeFact = DID_YOU_KNOW_FACTS[factIdx] ?? DID_YOU_KNOW_FACTS[0];
+  const activeFact = tickerList[safeFactIdx] ?? DID_YOU_KNOW_FACTS[0];
 
   useEffect(() => {
-    if (isFactPaused || DID_YOU_KNOW_FACTS.length <= 1) return;
+    setFactIdx(0);
+  }, [tickerSignature]);
+
+  useEffect(() => {
+    if (isFactPaused || tickerList.length <= 1) return;
     const timer = window.setInterval(() => {
-      setFactIdx((prev) => (prev + 1) % DID_YOU_KNOW_FACTS.length);
+      setFactIdx((prev) => (prev + 1) % tickerList.length);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [isFactPaused, factIdx]);
+  }, [isFactPaused, safeFactIdx, tickerList.length]);
 
   const handleRefreshTip = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -337,8 +360,11 @@ export const BoardSignageStructures: React.FC = React.memo(() => {
               <span className="bg-[#111827] text-white font-mono-tech text-[10px] font-semibold tracking-[0.24em] px-2.5 py-0.5 uppercase">
                 INFO CENTER
               </span>
-              <span className="bg-white/95 border border-slate-300 px-2 py-0.5 font-mono-tech text-[9px] font-semibold tracking-[0.18em] text-slate-600 uppercase">
-                {t('TRẠM KHỞI ĐẦU', 'START STATION')}
+              <span
+                data-testid="info-center-station-label"
+                className="bg-white/95 border border-slate-300 px-2 py-0.5 font-mono-tech text-[9px] font-semibold tracking-[0.18em] text-slate-600 uppercase max-w-[230px] truncate"
+              >
+                {infoCenter?.stationLabel || t('TRẠM KHỞI ĐẦU', 'START STATION')}
               </span>
             </div>
             {/* Extruded 2.5D Louver Right Side */}
@@ -365,39 +391,108 @@ export const BoardSignageStructures: React.FC = React.memo(() => {
             <div className="px-5 py-3.5">
               <div className="flex items-center justify-between gap-3">
                 <AnvaLogo size="sm" />
-                <span className="font-mono-tech text-[10px] font-medium tracking-[0.16em] text-slate-400 uppercase">
-                  INFO CENTER
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {hasCustomNotice && (
+                    <span
+                      data-testid="info-center-custom-badge"
+                      title={
+                        infoCenter?.updatedByName
+                          ? t(
+                              `Cập nhật bởi ${infoCenter.updatedByName}`,
+                              `Updated by ${infoCenter.updatedByName}`
+                            )
+                          : undefined
+                      }
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#2563EB]/10 border border-[#2563EB]/25 text-[#2563EB] font-mono-tech text-[9px] font-semibold tracking-[0.14em] uppercase"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#2563EB]" aria-hidden="true" />
+                      {t('THÔNG BÁO', 'NOTICE')}
+                    </span>
+                  )}
+                  <span className="font-mono-tech text-[10px] font-medium tracking-[0.16em] text-slate-400 uppercase">
+                    INFO CENTER
+                  </span>
+                  {canEditInfoCenter && onOpenEditInfoCenter && (
+                    <button
+                      type="button"
+                      data-testid="info-center-edit-btn"
+                      data-board-interactive="true"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenEditInfoCenter();
+                      }}
+                      aria-label={t(
+                        'Chỉnh sửa nội dung bảng INFO CENTER',
+                        'Edit INFO CENTER billboard'
+                      )}
+                      title={t(
+                        'Chỉnh sửa nội dung bảng INFO CENTER',
+                        'Edit INFO CENTER billboard'
+                      )}
+                      className="pointer-events-auto inline-flex items-center gap-1 px-2 py-0.5 bg-[#111827] hover:bg-[#2563EB] text-white font-mono-tech text-[9.5px] font-semibold tracking-wider uppercase transition-colors cursor-pointer"
+                    >
+                      <Pencil className="h-2.5 w-2.5" />
+                      {t('Sửa', 'Edit')}
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {/* Unified Subtle Gray Divider Lines (no multi-color bars, no icons) */}
-              <div className="mt-3 pt-3 border-t border-slate-200 grid grid-cols-2">
-                <div className="pr-4 border-r border-slate-200">
-                  <p className="font-display text-xs font-bold text-[#111827]">
-                    {t('Di chuyển tự do', 'Free Movement')}
-                  </p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-                    {t('Nhấn ', 'Press ')}
-                    <span className="font-mono-tech font-semibold text-[#111827]">WASD</span>
-                    {t(
-                      ' hoặc chọn Bước chân rồi bấm lên bảng để đi lại.',
-                      ' or choose Walk and click the board to move around.'
+              {/* Unified Subtle Gray Divider Lines — supports default 2-col, custom 2-col, or full-width announcement banner */}
+              {infoCenter?.layout === 'banner' && (infoCenter.leftTitle || infoCenter.leftBody) ? (
+                <div
+                  data-testid="info-center-banner-body"
+                  className="mt-3 pt-3 border-t border-slate-200 flex items-start gap-2.5 min-h-[68px]"
+                >
+                  <span className="mt-0.5 h-12 w-1 bg-[#2563EB] shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display text-xs font-bold text-[#111827] line-clamp-1">
+                      {infoCenter.leftTitle || t('Thông báo phòng', 'Room Announcement')}
+                    </p>
+                    {infoCenter.leftBody && (
+                      <p className="mt-1 text-[11px] leading-snug text-slate-600 line-clamp-3 whitespace-pre-line break-words">
+                        {infoCenter.leftBody}
+                      </p>
                     )}
-                  </p>
+                  </div>
                 </div>
+              ) : (
+                <div className="mt-3 pt-3 border-t border-slate-200 grid grid-cols-2 min-h-[68px]">
+                  <div className="pr-4 border-r border-slate-200 min-w-0">
+                    <p className="font-display text-xs font-bold text-[#111827] line-clamp-1">
+                      {infoCenter?.leftTitle || t('Di chuyển tự do', 'Free Movement')}
+                    </p>
+                    {infoCenter?.leftBody ? (
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-600 line-clamp-3 whitespace-pre-line break-words">
+                        {infoCenter.leftBody}
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
+                        {t('Nhấn ', 'Press ')}
+                        <span className="font-mono-tech font-semibold text-[#111827]">WASD</span>
+                        {t(
+                          ' hoặc chọn Bước chân rồi bấm lên bảng để đi lại.',
+                          ' or choose Walk and click the board to move around.'
+                        )}
+                      </p>
+                    )}
+                  </div>
 
-                <div className="pl-4">
-                  <p className="font-display text-xs font-bold text-[#111827]">
-                    {t('Emoji cảm xúc', 'Emoji Reactions')}
-                  </p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-                    {t(
-                      'Bấm nút cảm xúc ở thanh dưới để nhân vật tự làm biểu cảm và động tác tương ứng.',
-                      'Tap reactions on the bottom bar so your character performs expressive poses.'
-                    )}
-                  </p>
+                  <div className="pl-4 min-w-0">
+                    <p className="font-display text-xs font-bold text-[#111827] line-clamp-1">
+                      {infoCenter?.rightTitle || t('Emoji cảm xúc', 'Emoji Reactions')}
+                    </p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-600 line-clamp-3 whitespace-pre-line break-words">
+                      {infoCenter?.rightBody ||
+                        t(
+                          'Bấm nút cảm xúc ở thanh dưới để nhân vật tự làm biểu cảm và động tác tương ứng.',
+                          'Tap reactions on the bottom bar so your character performs expressive poses.'
+                        )}
+                    </p>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Bottom Info Ticker Strip (Auto-Cycling with Fixed Height — Zero Layout Jump) */}
@@ -409,7 +504,7 @@ export const BoardSignageStructures: React.FC = React.memo(() => {
               <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
                 <span className="h-3.5 w-1 bg-[#2563EB] shrink-0" aria-hidden="true" />
                 <p
-                  key={factIdx}
+                  key={`${tickerSignature}-${safeFactIdx}`}
                   className="animate-fact-slide-in text-[11.5px] leading-snug font-medium text-slate-100 line-clamp-2"
                 >
                   {activeFact}
@@ -417,28 +512,30 @@ export const BoardSignageStructures: React.FC = React.memo(() => {
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <span className="font-mono-tech text-[9.5px] text-slate-400">
-                  {factIdx + 1}/{DID_YOU_KNOW_FACTS.length}
+                  {safeFactIdx + 1}/{tickerList.length}
                 </span>
-                <button
-                  type="button"
-                  data-board-interactive="true"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setFactIdx((prev) => (prev + 1) % DID_YOU_KNOW_FACTS.length);
-                  }}
-                  aria-label={t('Đổi thông tin thú vị khác', 'Show next fun fact')}
-                  title={t('Xem thêm điều thú vị', 'Next fact')}
-                  className="pointer-events-auto rounded px-1.5 py-0.5 text-[10px] font-mono-tech font-semibold uppercase tracking-wider text-slate-300 hover:bg-white/10 hover:text-[#FACC15] transition-colors shrink-0 cursor-pointer"
-                >
-                  {t('Tiếp', 'Next')}
-                </button>
+                {tickerList.length > 1 && (
+                  <button
+                    type="button"
+                    data-board-interactive="true"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setFactIdx((prev) => (prev + 1) % tickerList.length);
+                    }}
+                    aria-label={t('Đổi thông tin thú vị khác', 'Show next fun fact')}
+                    title={t('Xem thêm điều thú vị', 'Next fact')}
+                    className="pointer-events-auto rounded px-1.5 py-0.5 text-[10px] font-mono-tech font-semibold uppercase tracking-wider text-slate-300 hover:bg-white/10 hover:text-[#FACC15] transition-colors shrink-0 cursor-pointer"
+                  >
+                    {t('Tiếp', 'Next')}
+                  </button>
+                )}
               </div>
 
               {/* Live 5s Auto-Advance Progress Line */}
-              {!isFactPaused && (
+              {!isFactPaused && tickerList.length > 1 && (
                 <span
-                  key={`bar-${factIdx}`}
+                  key={`bar-${tickerSignature}-${safeFactIdx}`}
                   aria-hidden="true"
                   className="animate-fact-progress pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#2563EB] via-[#38BDF8] to-[#FACC15]"
                 />

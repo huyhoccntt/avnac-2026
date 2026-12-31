@@ -46,6 +46,7 @@ import type { DecorationId } from './components/DecorationFrame';
 import { DriveDrawer } from './components/DriveDrawer';
 import { GeminiAssistantPanel } from './components/GeminiAssistantPanel';
 import { ImageReportModal } from './components/ImageReportModal';
+import { InfoCenterEditorModal } from './components/InfoCenterEditorModal';
 import { LeavePrivateRoomModal } from './components/LeavePrivateRoomModal';
 import { NotriCustomizationModal } from './components/NotriCustomizationModal';
 import {
@@ -133,6 +134,7 @@ import {
   sealImageToVault,
 } from './utils/protectedImageCodec';
 import { getTransparentSpriteUrl } from './utils/spriteCutout';
+import { sanitizeInfoCenterNotice } from './utils/infoCenter';
 import {
   AuthorBoardSlice,
   BarrierZoneItem,
@@ -150,6 +152,7 @@ import {
   GeometricShapeKind,
   IdleAnimationKind,
   ImageInteractionState,
+  InfoCenterNotice,
   LayerAction,
   MarkerBlendMode,
   NotriStyleConfig,
@@ -660,6 +663,10 @@ export default function App() {
   const [images, setImages] = useState<BoardImageItem[]>([]);
   const [shapes, setShapes] = useState<ShapeItem[]>([]);
   const [barriers, setBarriers] = useState<BarrierZoneItem[]>([]);
+  const [infoCenterNotice, setInfoCenterNotice] = useState<InfoCenterNotice | null>(null);
+  const infoCenterNoticeRef = useRef<InfoCenterNotice | null>(null);
+  infoCenterNoticeRef.current = infoCenterNotice;
+  const [showInfoCenterEditor, setShowInfoCenterEditor] = useState(false);
 
   // Per-Author Undo / Redo Stacks (ONLY tracks & restores the current user's own items)
   const boardStateRef = useRef<AuthorBoardSlice>({ strokes, texts, images, shapes, barriers });
@@ -1436,7 +1443,7 @@ export default function App() {
       !hasCustomVpsSocket && isSupabaseConfigured()
         ? (createSupabaseRealtimeSocket(
             roomId,
-            () => boardStateRef.current,
+            () => ({ ...boardStateRef.current, infoCenter: infoCenterNoticeRef.current }),
             () => lessonTitle
           ) as unknown as Socket)
         : io(getSocketUrl(), {
@@ -1880,6 +1887,9 @@ export default function App() {
         socket.emit('cursor:visibility', { mode: cursorVisibilityRef.current });
       }
       setLessonTitle(payload.snapshot.title);
+      const nextInfoCenter = sanitizeInfoCenterNotice(payload.snapshot.infoCenter);
+      infoCenterNoticeRef.current = nextInfoCenter;
+      setInfoCenterNotice(nextInfoCenter);
       boardStateRef.current = {
         strokes: payload.snapshot.strokes,
         texts: payload.snapshot.texts,
@@ -1917,7 +1927,10 @@ export default function App() {
         const docToLoad = pendingHydrateDocRef.current.doc;
         pendingHydrateDocRef.current = null;
         const nextBarriers = docToLoad.barriers ?? [];
+        const hydratedInfoCenter = sanitizeInfoCenterNotice(docToLoad.infoCenter);
         setLessonTitle(docToLoad.title);
+        infoCenterNoticeRef.current = hydratedInfoCenter;
+        setInfoCenterNotice(hydratedInfoCenter);
         boardStateRef.current = {
           strokes: docToLoad.strokes,
           texts: docToLoad.texts,
@@ -1937,6 +1950,7 @@ export default function App() {
           images: docToLoad.images,
           shapes: docToLoad.shapes,
           barriers: nextBarriers,
+          infoCenter: hydratedInfoCenter,
         });
       } else if (
         !isPublicRoom(joinedCode) &&
@@ -1951,6 +1965,18 @@ export default function App() {
     });
 
     socket.on('room:title', (title: string) => setLessonTitle(title));
+
+    socket.on('info-center:updated', (notice: InfoCenterNotice | null) => {
+      const clean = sanitizeInfoCenterNotice(notice);
+      infoCenterNoticeRef.current = clean;
+      setInfoCenterNotice(clean);
+    });
+
+    socket.on('info-center:error', (payload: { error?: string }) => {
+      if (payload?.error) {
+        showToast(payload.error);
+      }
+    });
 
     socket.on('stroke:add', (stroke: StrokeItem) => {
       setStrokes((prev) => (prev.some((s) => s.id === stroke.id) ? prev : [...prev, stroke]));
@@ -2234,6 +2260,7 @@ export default function App() {
         images: BoardImageItem[];
         shapes: ShapeItem[];
         barriers?: BarrierZoneItem[];
+        infoCenter?: InfoCenterNotice | null;
       }) => {
         setLessonTitle(payload.title);
         const nextBarriers = payload.barriers ?? [];
@@ -2249,6 +2276,11 @@ export default function App() {
         setImages(payload.images);
         setShapes(payload.shapes);
         setBarriers(nextBarriers);
+        if ('infoCenter' in payload) {
+          const nextInfoCenter = sanitizeInfoCenterNotice(payload.infoCenter);
+          infoCenterNoticeRef.current = nextInfoCenter;
+          setInfoCenterNotice(nextInfoCenter);
+        }
       }
     );
 
@@ -3888,6 +3920,53 @@ export default function App() {
 
   const isPrivateHostSelf = isPrivateRoom && Boolean(roomHostId && roomHostId === selfId);
   const canModerate = Boolean(isAdminSelf || isPrivateHostSelf);
+  const canEditInfoCenter = Boolean(
+    isAdminSelf || (isPrivateRoom && (roomHostId === selfId || (!roomHostId && users.length <= 1)))
+  );
+
+  useEffect(() => {
+    if (!canEditInfoCenter) {
+      setShowInfoCenterEditor(false);
+    }
+  }, [canEditInfoCenter]);
+
+  const handleSaveInfoCenter = useCallback(
+    (draft: InfoCenterNotice | null) => {
+      if (!canEditInfoCenter) {
+        showToast(
+          t(
+            'Chỉ Admin hoặc Chủ phòng mới có quyền chỉnh sửa bảng INFO CENTER.',
+            'Only Admin or Room Host can edit the INFO CENTER billboard.'
+          )
+        );
+        return;
+      }
+      const editorName =
+        selfProfileRef.current.name || accountUserRef.current?.displayName || 'Admin';
+      const clean = sanitizeInfoCenterNotice(draft, {
+        updatedByName: editorName,
+        updatedAt: Date.now(),
+      });
+      infoCenterNoticeRef.current = clean;
+      setInfoCenterNotice(clean);
+      if (isPrivateRoomRef.current) {
+        setPrivateRoomDirty(true);
+      }
+      socketRef.current?.emit('info-center:update', clean);
+      showToast(
+        clean
+          ? t(
+              'Đã cập nhật thông báo trên bảng INFO CENTER cho cả phòng.',
+              'Updated the INFO CENTER billboard for everyone in the room.'
+            )
+          : t(
+              'Đã khôi phục bảng INFO CENTER về nội dung mặc định.',
+              'Restored the INFO CENTER billboard to its default content.'
+            )
+      );
+    },
+    [canEditInfoCenter, showToast, t]
+  );
 
   const findAuthorIdForRef = useCallback((ref: NonNullable<SelectedObjectRef>): string | undefined => {
     const b = boardStateRef.current;
@@ -4865,20 +4944,24 @@ export default function App() {
         images,
         shapes,
         barriers,
+        infoCenter: infoCenterNotice,
       }),
-    [barriers, images, lessonTitle, shapes, strokes, texts]
+    [barriers, images, infoCenterNotice, lessonTitle, shapes, strokes, texts]
   );
 
   const handleLoadDocument = useCallback(
     (doc: BoardDocument, driveFileId: string | null) => {
       pushUndoSnapshot();
       const nextBarriers = doc.barriers ?? [];
+      const nextInfoCenter = sanitizeInfoCenterNotice(doc.infoCenter);
       setLessonTitle(doc.title);
       setStrokes(doc.strokes);
       setTexts(doc.texts);
       setImages(doc.images);
       setShapes(doc.shapes);
       setBarriers(nextBarriers);
+      infoCenterNoticeRef.current = nextInfoCenter;
+      setInfoCenterNotice(nextInfoCenter);
       setActiveDriveFileId(driveFileId);
       socketRef.current?.emit('board:replace', {
         title: doc.title,
@@ -4887,6 +4970,7 @@ export default function App() {
         images: doc.images,
         shapes: doc.shapes,
         barriers: nextBarriers,
+        infoCenter: nextInfoCenter,
       });
     },
     [pushUndoSnapshot]
@@ -4895,7 +4979,7 @@ export default function App() {
   // Stage 2: IndexedDB local auto-draft + beforeunload guard for unsaved Private rooms
   useEffect(() => {
     if (!isPrivateRoom || !privateRoomDirty) return;
-    if (!hasMeaningfulBoardContent({ strokes, texts, images, shapes, barriers })) {
+    if (!hasMeaningfulBoardContent({ strokes, texts, images, shapes, barriers, infoCenter: infoCenterNotice })) {
       setPrivateRoomDirty(false);
       void deletePrivateRoomDraft(roomId);
       return;
@@ -4909,19 +4993,21 @@ export default function App() {
         images,
         shapes,
         barriers,
+        infoCenter: infoCenterNotice,
       });
       void savePrivateRoomDraft(roomId, { title: lessonTitle || roomId, document: doc });
     }, ANVA_CONFIG.persistence.privateDraftDebounceMs);
 
     return () => window.clearTimeout(timer);
-  }, [barriers, images, isPrivateRoom, lessonTitle, privateRoomDirty, roomId, shapes, strokes, texts]);
+  }, [barriers, images, infoCenterNotice, isPrivateRoom, lessonTitle, privateRoomDirty, roomId, shapes, strokes, texts]);
 
   useEffect(() => {
     if (!isPrivateRoom || !privateRoomDirty) return;
 
     const persistNow = () => {
       const cur = boardStateRef.current;
-      if (!hasMeaningfulBoardContent(cur)) return;
+      const curInfoCenter = infoCenterNoticeRef.current;
+      if (!hasMeaningfulBoardContent({ ...cur, infoCenter: curInfoCenter })) return;
       const doc = serializeBoardDocument({
         title: lessonTitle,
         strokes: cur.strokes,
@@ -4929,12 +5015,13 @@ export default function App() {
         images: cur.images,
         shapes: cur.shapes,
         barriers: cur.barriers,
+        infoCenter: curInfoCenter,
       });
       void savePrivateRoomDraft(roomId, { title: lessonTitle || roomId, document: doc });
     };
 
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!hasMeaningfulBoardContent(boardStateRef.current)) return;
+      if (!hasMeaningfulBoardContent({ ...boardStateRef.current, infoCenter: infoCenterNoticeRef.current })) return;
       persistNow();
       e.preventDefault();
       e.returnValue = '';
@@ -5945,6 +6032,9 @@ export default function App() {
           selfName={selfProfile.name}
           canModerate={canModerate}
           isAdmin={Boolean(accountUser?.isAdmin)}
+          infoCenter={infoCenterNotice}
+          canEditInfoCenter={canEditInfoCenter}
+          onOpenEditInfoCenter={() => setShowInfoCenterEditor(true)}
           editGrantId={editGrantId}
           onDoubleSelect={handleDoubleSelect}
           onRequestDelete={handleRequestDelete}
@@ -6345,6 +6435,8 @@ export default function App() {
           setShowRoomPanel(false);
           handleRequestChangeSelfAvatar();
         }}
+        canEditInfoCenter={canEditInfoCenter}
+        onEditInfoCenter={() => setShowInfoCenterEditor(true)}
         onClose={() => setShowRoomPanel(false)}
       />
 
@@ -6352,6 +6444,16 @@ export default function App() {
         prompt={roomPasswordPrompt}
         onSubmit={handleSubmitRoomPassword}
         onCancel={handleCancelRoomPassword}
+      />
+
+      <InfoCenterEditorModal
+        open={showInfoCenterEditor && canEditInfoCenter}
+        roomId={roomId}
+        isAdmin={isAdminSelf}
+        isPrivateHost={isPrivateHostSelf}
+        initialNotice={infoCenterNotice}
+        onSave={handleSaveInfoCenter}
+        onClose={() => setShowInfoCenterEditor(false)}
       />
 
       <DiscordCaptchaModal

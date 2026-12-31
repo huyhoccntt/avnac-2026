@@ -162,6 +162,15 @@ test('PublicRoomPersistenceManager auto-saves ANVA-PUBLIC & ANVA-STUDY across re
           label: 'Kết giới',
         },
       ],
+      infoCenter: {
+        layout: 'banner',
+        stationLabel: 'THÔNG BÁO CHUNG',
+        leftTitle: 'Chào mừng tới phòng Công Khai',
+        leftBody: 'Giữ không gian học tập lịch sự và thân thiện nhé!',
+        tickerItems: ['Admin đã cập nhật lịch sự kiện cuối tuần.'],
+        updatedByName: 'Admin',
+        updatedAt: 1735660800000,
+      },
     };
 
     const studyRoom: PublicRoomPersistableState = {
@@ -212,6 +221,7 @@ test('PublicRoomPersistenceManager auto-saves ANVA-PUBLIC & ANVA-STUDY across re
       images: [],
       shapes: [],
       barriers: [],
+      infoCenter: null,
     };
     const hydratedPub = manager2.hydrateRoom(freshPublic);
     assert.equal(hydratedPub, true);
@@ -220,6 +230,10 @@ test('PublicRoomPersistenceManager auto-saves ANVA-PUBLIC & ANVA-STUDY across re
     assert.equal(freshPublic.texts[0]?.text, 'Ghi chú pub');
     assert.equal(freshPublic.shapes.length, 1);
     assert.equal(freshPublic.barriers.length, 1);
+    assert.equal(freshPublic.infoCenter?.layout, 'banner');
+    assert.equal(freshPublic.infoCenter?.stationLabel, 'THÔNG BÁO CHUNG');
+    assert.equal(freshPublic.infoCenter?.leftTitle, 'Chào mừng tới phòng Công Khai');
+    assert.deepEqual(freshPublic.infoCenter?.tickerItems, ['Admin đã cập nhật lịch sự kiện cuối tuần.']);
 
     const freshStudy: PublicRoomPersistableState = {
       roomId: 'ANVA-STUDY',

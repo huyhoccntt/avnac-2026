@@ -9,6 +9,7 @@ import {
   GraduationCap,
   KeyRound,
   Lock,
+  Megaphone,
   Mic,
   MicOff,
   Upload,
@@ -49,6 +50,8 @@ interface RoomPanelProps {
   targetedUserId: string | null;
   isRoomPasswordProtected?: boolean;
   canManageRoomPassword?: boolean;
+  canEditInfoCenter?: boolean;
+  onEditInfoCenter?: () => void;
   onUpdateRoomPassword?: (nextPassword: string | null) => void;
   onFocusUser: (user: ChibiUser) => void;
   onToggleTargetUser: (userId: string) => void;
@@ -69,6 +72,8 @@ export const RoomPanel: React.FC<RoomPanelProps> = ({
   targetedUserId,
   isRoomPasswordProtected = false,
   canManageRoomPassword = false,
+  canEditInfoCenter = false,
+  onEditInfoCenter,
   onUpdateRoomPassword,
   onFocusUser,
   onToggleTargetUser,
@@ -195,6 +200,21 @@ export const RoomPanel: React.FC<RoomPanelProps> = ({
             <span>{copied ? t('Đã chép link', 'Link Copied') : t('Mời bạn học', 'Copy Invite')}</span>
           </button>
         </div>
+
+        {canEditInfoCenter && onEditInfoCenter && (
+          <button
+            type="button"
+            data-testid="room-panel-edit-info-center-btn"
+            onClick={() => {
+              onClose();
+              onEditInfoCenter();
+            }}
+            className="w-full h-8 px-3 flex items-center justify-center gap-1.5 text-xs font-semibold bg-white border border-[#2563EB]/35 text-[#2563EB] hover:bg-[#2563EB] hover:text-white transition-colors cursor-pointer"
+          >
+            <Megaphone className="h-3.5 w-3.5" />
+            <span>{t('Chỉnh sửa bảng INFO CENTER', 'Edit INFO CENTER Billboard')}</span>
+          </button>
+        )}
 
         {/* 2 Official Public Rooms */}
         <div className="space-y-1.5">

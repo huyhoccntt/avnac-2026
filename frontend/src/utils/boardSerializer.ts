@@ -2,12 +2,14 @@ import {
   BarrierZoneItem,
   BoardDocument,
   BoardImageItem,
+  InfoCenterNotice,
   ShapeItem,
   StrokeItem,
   TextItem,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../types/board';
+import { sanitizeInfoCenterNotice } from './infoCenter';
 
 export const BOARD_DOC_VERSION = 1;
 
@@ -18,7 +20,9 @@ export function serializeBoardDocument(params: {
   images: BoardImageItem[];
   shapes: ShapeItem[];
   barriers?: BarrierZoneItem[];
+  infoCenter?: InfoCenterNotice | null;
 }): BoardDocument {
+  const cleanInfoCenter = sanitizeInfoCenterNotice(params.infoCenter);
   return {
     version: BOARD_DOC_VERSION,
     title: params.title.trim() || 'Bài giảng chưa đặt tên',
@@ -30,6 +34,7 @@ export function serializeBoardDocument(params: {
     images: params.images,
     shapes: params.shapes,
     barriers: params.barriers ?? [],
+    ...(cleanInfoCenter ? { infoCenter: cleanInfoCenter } : {}),
   };
 }
 
@@ -43,6 +48,7 @@ export function parseBoardDocument(raw: unknown): BoardDocument {
   const images = Array.isArray(obj.images) ? (obj.images as BoardImageItem[]) : [];
   const shapes = Array.isArray(obj.shapes) ? (obj.shapes as ShapeItem[]) : [];
   const barriers = Array.isArray(obj.barriers) ? (obj.barriers as BarrierZoneItem[]) : [];
+  const infoCenter = sanitizeInfoCenterNotice(obj.infoCenter);
 
   return {
     version: typeof obj.version === 'number' ? obj.version : BOARD_DOC_VERSION,
@@ -55,5 +61,6 @@ export function parseBoardDocument(raw: unknown): BoardDocument {
     images,
     shapes,
     barriers,
+    ...(infoCenter ? { infoCenter } : {}),
   };
 }

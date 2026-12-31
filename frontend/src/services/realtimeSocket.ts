@@ -4,11 +4,13 @@ import type {
   BoardImageItem,
   ChatMessage,
   ChibiUser,
+  InfoCenterNotice,
   RoomSnapshot,
   ShapeItem,
   StrokeItem,
   TextItem,
 } from '../types/board';
+import { hasCustomInfoCenterContent, sanitizeInfoCenterNotice } from '../utils/infoCenter';
 import { getSupabaseClient } from './supabaseClient';
 import {
   pickRoomHostId,
@@ -22,6 +24,7 @@ export interface RealtimeBoardState {
   images: BoardImageItem[];
   shapes: ShapeItem[];
   barriers?: BarrierZoneItem[];
+  infoCenter?: InfoCenterNotice | null;
 }
 
 export interface RealtimeSocketLike {
@@ -150,6 +153,7 @@ export function createSupabaseRealtimeSocket(
       images: fallbackBoard.images ?? [],
       shapes: fallbackBoard.shapes ?? [],
       barriers: fallbackBoard.barriers ?? [],
+      infoCenter: sanitizeInfoCenterNotice(fallbackBoard.infoCenter),
     };
     let messages: ChatMessage[] = [];
 
@@ -180,6 +184,8 @@ export function createSupabaseRealtimeSocket(
             images: Array.isArray(doc.images) ? doc.images : board.images,
             shapes: Array.isArray(doc.shapes) ? doc.shapes : board.shapes,
             barriers: Array.isArray(doc.barriers) ? doc.barriers : board.barriers,
+            infoCenter:
+              'infoCenter' in doc ? sanitizeInfoCenterNotice(doc.infoCenter) : board.infoCenter,
           };
         }
       }
@@ -224,6 +230,7 @@ export function createSupabaseRealtimeSocket(
     // Relay all peer broadcast events straight into App.tsx's listeners
     const relayedEvents = [
       'room:title',
+      'info-center:updated',
       'stroke:add',
       'stroke:delete',
       'text:upsert',
@@ -263,7 +270,8 @@ export function createSupabaseRealtimeSocket(
         board.texts.length > 0 ||
         board.images.length > 0 ||
         board.shapes.length > 0 ||
-        (board.barriers?.length ?? 0) > 0;
+        (board.barriers?.length ?? 0) > 0 ||
+        hasCustomInfoCenterContent(board.infoCenter);
       if (!hasContent) return;
       void ch.send({
         type: 'broadcast',
@@ -285,6 +293,7 @@ export function createSupabaseRealtimeSocket(
         images: Array.isArray(payload.images) ? payload.images : [],
         shapes: Array.isArray(payload.shapes) ? payload.shapes : [],
         barriers: Array.isArray(payload.barriers) ? payload.barriers : [],
+        infoCenter: sanitizeInfoCenterNotice(payload.infoCenter),
       });
     });
 
@@ -342,6 +351,7 @@ export function createSupabaseRealtimeSocket(
           images: initial.board.images,
           shapes: initial.board.shapes,
           barriers: initial.board.barriers,
+          infoCenter: initial.board.infoCenter ?? null,
           users: entries.map((e) => e.user),
           targetedUserId: null,
           chatMessages: initial.messages,

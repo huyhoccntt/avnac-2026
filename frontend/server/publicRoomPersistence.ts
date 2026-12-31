@@ -2,10 +2,12 @@ import { ANVA_CONFIG, isPublicRoom, normalizeRoomCode } from '../src/config/anva
 import type {
   BarrierZoneItem,
   BoardImageItem,
+  InfoCenterNotice,
   ShapeItem,
   StrokeItem,
   TextItem,
 } from '../src/types/board.ts';
+import { sanitizeInfoCenterNotice } from '../src/utils/infoCenter.ts';
 import { sanitizeBoardTitle } from './inputSanitizer.ts';
 import type { AccountDatabase } from './accountDatabase.ts';
 
@@ -17,6 +19,7 @@ export interface PublicRoomPersistableState {
   images: BoardImageItem[];
   shapes: ShapeItem[];
   barriers: BarrierZoneItem[];
+  infoCenter?: InfoCenterNotice | null;
 }
 
 interface SerializedPublicBoard {
@@ -26,6 +29,7 @@ interface SerializedPublicBoard {
   images: BoardImageItem[];
   shapes: ShapeItem[];
   barriers: BarrierZoneItem[];
+  infoCenter?: InfoCenterNotice | null;
 }
 
 export class PublicRoomPersistenceManager {
@@ -54,6 +58,7 @@ export class PublicRoomPersistenceManager {
       room.images = Array.isArray(parsed.images) ? parsed.images : [];
       room.shapes = Array.isArray(parsed.shapes) ? parsed.shapes : [];
       room.barriers = Array.isArray(parsed.barriers) ? parsed.barriers : [];
+      room.infoCenter = sanitizeInfoCenterNotice(parsed.infoCenter);
       return true;
     } catch {
       return false;
@@ -95,6 +100,7 @@ export class PublicRoomPersistenceManager {
     if (!room) return false;
     this.dirtyRooms.delete(cleanId);
 
+    const cleanInfoCenter = sanitizeInfoCenterNotice(room.infoCenter);
     const payload: SerializedPublicBoard = {
       version: 1,
       strokes: room.strokes,
@@ -102,6 +108,7 @@ export class PublicRoomPersistenceManager {
       images: room.images,
       shapes: room.shapes,
       barriers: room.barriers,
+      ...(cleanInfoCenter ? { infoCenter: cleanInfoCenter } : {}),
     };
 
     try {

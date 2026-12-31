@@ -14,6 +14,7 @@ import {
   CustomShapePresetId,
   GeometricShapeKind,
   ImageInteractionState,
+  InfoCenterNotice,
   MarkerBlendMode,
   ObjectLayerBand,
   ReactionBurst,
@@ -141,6 +142,9 @@ interface WhiteboardStageProps {
   selfName: string;
   canModerate: boolean;
   isAdmin?: boolean;
+  infoCenter?: InfoCenterNotice | null;
+  canEditInfoCenter?: boolean;
+  onOpenEditInfoCenter?: () => void;
   editGrantId: string | null;
   onDoubleSelect: (ref: NonNullable<SelectedObjectRef>) => void;
   onRequestDelete: (ref: NonNullable<SelectedObjectRef>) => void;
@@ -610,6 +614,9 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
   selfId,
   canModerate,
   isAdmin = false,
+  infoCenter = null,
+  canEditInfoCenter = false,
+  onOpenEditInfoCenter,
   editGrantId,
   onDoubleSelect,
   onRequestDelete,
@@ -2551,7 +2558,11 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
         </div>
 
         {/* Architectural Info Center Station + ANCAV Multi-NPC Plaza & VIP Station */}
-        <BoardSignageStructures />
+        <BoardSignageStructures
+          infoCenter={infoCenter}
+          canEditInfoCenter={canEditInfoCenter}
+          onOpenEditInfoCenter={onOpenEditInfoCenter}
+        />
         <HuyNpcStation />
         <VipShopNpc />
 

@@ -68,6 +68,7 @@ import type {
   CursorVisibilityMode,
   DailyImageQuota,
   ImageInteractionState,
+  InfoCenterNotice,
   MusicPlatform,
   NotriStyleConfig,
   PlaylistPlayMode,
@@ -93,6 +94,7 @@ import {
   mergeAuthorBoardSlice,
   resolveRoomHost,
 } from './src/utils/boardSyncLogic.ts';
+import { sanitizeInfoCenterNotice } from './src/utils/infoCenter.ts';
 import {
   evaluateSkipVotes,
   parseMusicUrl,
@@ -169,6 +171,7 @@ interface ServerRoomState {
   images: BoardImageItem[];
   shapes: ShapeItem[];
   barriers: BarrierZoneItem[];
+  infoCenter: InfoCenterNotice | null;
   users: Map<string, ChibiUser>;
   motionStates: Map<string, ServerActorMotionState>;
   socketToUserId: Map<string, string>;
@@ -232,6 +235,7 @@ function getOrCreateRoom(
       images: [],
       shapes: [],
       barriers: [],
+      infoCenter: null,
       users: new Map(),
       motionStates: new Map(),
       socketToUserId: new Map(),
@@ -371,6 +375,7 @@ function serializeRoom(room: ServerRoomState): RoomSnapshot {
     images: room.images,
     shapes: room.shapes,
     barriers: room.barriers,
+    infoCenter: room.infoCenter,
     users: Array.from(room.users.values()),
     targetedUserId: room.targetedUserId,
     hostId: room.hostId,
@@ -1934,6 +1939,27 @@ async function startServer() {
       socket.to(joinedRoomId).emit('room:title', room.title);
     });
 
+    socket.on('info-center:update', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      const room = rooms.get(joinedRoomId);
+      if (!room) return;
+      const uid = getUserIdForSocket(room, socket.id);
+      if (!isModeratorInRoom(room, uid)) {
+        socket.emit('info-center:error', {
+          error: 'Chỉ Admin hoặc Chủ phòng mới có quyền chỉnh sửa bảng INFO CENTER.',
+        });
+        return;
+      }
+      const editorName = room.users.get(uid)?.name || 'Admin';
+      room.infoCenter = sanitizeInfoCenterNotice(payload, {
+        updatedByName: editorName,
+        updatedAt: Date.now(),
+      });
+      room.lastActiveAt = Date.now();
+      publicPersistence.scheduleSave(room);
+      io.to(joinedRoomId).emit('info-center:updated', room.infoCenter);
+    });
+
     socket.on(
       'board:authorize-edit',
       (
@@ -2763,6 +2789,7 @@ async function startServer() {
         images: BoardImageItem[];
         shapes: ShapeItem[];
         barriers?: BarrierZoneItem[];
+        infoCenter?: InfoCenterNotice | null;
       }) => {
         if (!joinedRoomId || !payload) return;
         if (isPublicRoom(joinedRoomId)) return;
@@ -2809,6 +2836,13 @@ async function startServer() {
           .slice(0, ANVA_CONFIG.security.maxBarriersPerRoom)
           .map((b) => sanitizeBarrierItemPayload(b, b?.authorId || uid, b?.authorName || authorName))
           .filter((x): x is BarrierZoneItem => Boolean(x));
+        const cleanInfoCenter =
+          'infoCenter' in payload
+            ? sanitizeInfoCenterNotice(payload.infoCenter, {
+                updatedByName: authorName,
+                updatedAt: Date.now(),
+              })
+            : room.infoCenter;
 
         room.title = cleanTitle;
         room.strokes = cleanStrokes;
@@ -2817,6 +2851,7 @@ async function startServer() {
         pruneOrphanImageInteractions(room);
         room.shapes = cleanShapes;
         room.barriers = cleanBarriers;
+        room.infoCenter = cleanInfoCenter;
         room.lastActiveAt = Date.now();
 
         socket.to(joinedRoomId).emit('board:replace', {
@@ -2826,6 +2861,7 @@ async function startServer() {
           images: cleanImages,
           shapes: cleanShapes,
           barriers: cleanBarriers,
+          infoCenter: cleanInfoCenter,
         });
       }
     );

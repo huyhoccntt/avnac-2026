@@ -1,5 +1,6 @@
 import { ANVA_CONFIG, isPublicRoom, normalizeRoomCode } from '../config/anvaConfig';
-import type { AuthorBoardSlice, BoardDocument } from '../types/board';
+import type { AuthorBoardSlice, BoardDocument, InfoCenterNotice } from '../types/board';
+import { hasCustomInfoCenterContent } from '../utils/infoCenter';
 
 export interface PrivateRoomDraftRecord {
   roomId: string;
@@ -15,13 +16,16 @@ const DB_VERSION = 1;
 // Graceful in-memory fallback when IndexedDB is unavailable (e.g., restricted environments/tests)
 const memoryDraftFallback = new Map<string, PrivateRoomDraftRecord>();
 
-export function hasMeaningfulBoardContent(slice: Partial<AuthorBoardSlice>): boolean {
+export function hasMeaningfulBoardContent(
+  slice: Partial<AuthorBoardSlice> & { infoCenter?: InfoCenterNotice | null }
+): boolean {
   return (
     (slice.strokes?.length ?? 0) > 0 ||
     (slice.texts?.length ?? 0) > 0 ||
     (slice.images?.length ?? 0) > 0 ||
     (slice.shapes?.length ?? 0) > 0 ||
-    (slice.barriers?.length ?? 0) > 0
+    (slice.barriers?.length ?? 0) > 0 ||
+    hasCustomInfoCenterContent(slice.infoCenter)
   );
 }
 
