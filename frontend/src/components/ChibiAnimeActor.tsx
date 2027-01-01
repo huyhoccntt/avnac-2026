@@ -1021,14 +1021,18 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
     rawSpriteUrl;
 
   const walkSourceCutout = resolvedWalkCutout ?? spriteSrc;
+  const isUncutJpegWalkSource =
+    !resolvedWalkCutout && /\.(jpe?g)(?:$|[?#])/i.test(walkSourceCutout);
 
   // Generate frames only for characters without an authored sheet or frame set.
   const [bakedWalkFrames, setBakedWalkFrames] = useState<string[] | null>(() =>
-    authoredWalkFrames || character.walkSpriteSheet || useOwlWalk ? null : getCachedWalkCycleFrames(walkSourceCutout, walkStyle, character)
+    authoredWalkFrames || character.walkSpriteSheet || useOwlWalk || isUncutJpegWalkSource
+      ? null
+      : getCachedWalkCycleFrames(walkSourceCutout, walkStyle, character)
   );
 
   useEffect(() => {
-    if (useOwlWalk || authoredWalkFrames || character.walkSpriteSheet) return;
+    if (useOwlWalk || authoredWalkFrames || character.walkSpriteSheet || isUncutJpegWalkSource) return;
     const cached = getCachedWalkCycleFrames(walkSourceCutout, walkStyle, character);
     if (cached) {
       setBakedWalkFrames(cached);
@@ -1042,7 +1046,7 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
     return () => {
       active = false;
     };
-  }, [walkSourceCutout, walkStyle, character, useOwlWalk, authoredWalkFrames]);
+  }, [walkSourceCutout, walkStyle, character, useOwlWalk, authoredWalkFrames, isUncutJpegWalkSource]);
 
   const activeWalkFrames =
     useOwlWalk

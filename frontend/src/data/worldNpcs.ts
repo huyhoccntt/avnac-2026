@@ -23,7 +23,7 @@ export const WORLD_NPCS: WorldNpcDefinition[] = [
     id: 'npc-huy-hoshino',
     name: 'Huy(Đẹp Gái)',
     subtitle: 'Trạm Dừng Chân · Takanashi Hoshino (Blue Archive)',
-    sprite: assetUrl('/npcs/npc-huy-hoshino.jpg'),
+    sprite: assetUrl('/npcs/npc-huy-hoshino.webp'),
     badgeColor: '#EC4899',
     bubbleText: 'nạp víp để mở tất cả các chức năng',
     offsetX: -275,
