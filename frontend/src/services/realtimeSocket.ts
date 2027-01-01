@@ -11,7 +11,7 @@ import type {
   TextItem,
 } from '../types/board';
 import { hasCustomInfoCenterContent, sanitizeInfoCenterNotice } from '../utils/infoCenter';
-import { getSupabaseClient } from './supabaseClient';
+import { getSupabaseClient, SUPABASE_PROJECT_URL } from './supabaseClient';
 import {
   pickRoomHostId,
   translateClientEmit,
@@ -392,7 +392,18 @@ export function createSupabaseRealtimeSocket(
       }
       return this;
     },
-    emit(event, payload) {
+    emit(event, payload, ack?: (res: { ok: boolean; serverTime: number }) => void) {
+      if (event === 'net:ping') {
+        const cb = typeof payload === 'function' ? (payload as typeof ack) : ack;
+        if (typeof cb === 'function') {
+          const url = `${SUPABASE_PROJECT_URL.replace(/\/$/, '')}/auth/v1/health?_t=${Date.now()}`;
+          void fetch(url, { method: 'GET', mode: 'no-cors', cache: 'no-store' })
+            .then(() => cb({ ok: true, serverTime: Date.now() }))
+            .catch(() => cb({ ok: false, serverTime: Date.now() }));
+        }
+        return this;
+      }
+
       if (event === 'room:join') {
         const joinPayload = payload as { clientId?: string; user?: Omit<ChibiUser, 'id'> };
         const userId = joinPayload?.clientId || `guest_${Math.random().toString(36).slice(2, 10)}`;

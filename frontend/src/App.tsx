@@ -24,6 +24,8 @@ import {
   Undo2,
   Upload,
   Users,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { AnvaLogo } from './components/AnvaLogo';
@@ -48,6 +50,7 @@ import { GeminiAssistantPanel } from './components/GeminiAssistantPanel';
 import { ImageReportModal } from './components/ImageReportModal';
 import { InfoCenterEditorModal } from './components/InfoCenterEditorModal';
 import { LeavePrivateRoomModal } from './components/LeavePrivateRoomModal';
+import { NetworkTestModal } from './components/NetworkTestModal';
 import { NotriCustomizationModal } from './components/NotriCustomizationModal';
 import {
   applyAppSettingsToDom,
@@ -59,7 +62,13 @@ import { StudyChillWidget } from './components/StudyChillWidget';
 import { TrendHubModal } from './components/TrendHubModal';
 import { WorldMinimap } from './components/WorldMinimap';
 import { createSupabaseRealtimeSocket } from './services/realtimeSocket';
-import { isSupabaseConfigured } from './services/supabaseClient';
+import { isSupabaseConfigured, SUPABASE_PROJECT_URL } from './services/supabaseClient';
+import { assetUrl } from './utils/assetUrl';
+import {
+  evaluateNetworkQuality,
+  probeSocketPing,
+  type NetworkQualityGrade,
+} from './utils/networkDiagnostics';
 import { NotriUpgradeModal } from './components/NotriUpgradeModal';
 import { NotriAdminModal } from './components/NotriAdminModal';
 import { NotificationBell } from './components/NotificationBell';
@@ -924,6 +933,27 @@ export default function App() {
   const spatialStore = spatialStoreRef.current;
   const socketRef = useRef<Socket | null>(null);
   const [isSocketConnected, setIsSocketConnected] = useState(false);
+  const [showNetworkTest, setShowNetworkTest] = useState(false);
+  const [livePingMs, setLivePingMs] = useState<number | null>(null);
+  const [liveNetGrade, setLiveNetGrade] = useState<NetworkQualityGrade>('good');
+  const activeTransport: 'supabase-realtime' | 'socket-io' = useMemo(() => {
+    const hasCustomVpsSocket = Boolean(
+      (import.meta.env.VITE_VPS_SOCKET_URL ?? '').trim() ||
+        (import.meta.env.VITE_VPS_API_URL ?? '').trim()
+    );
+    return !hasCustomVpsSocket && isSupabaseConfigured() ? 'supabase-realtime' : 'socket-io';
+  }, []);
+
+  const emitSocketPing = useCallback((cb: (ok: boolean) => void) => {
+    const sock = socketRef.current;
+    if (!sock || !sock.connected) {
+      cb(false);
+      return;
+    }
+    sock.emit('net:ping', { ts: Date.now() }, (res?: { ok?: boolean }) => {
+      cb(Boolean(res?.ok !== false));
+    });
+  }, []);
   const keysRef = useRef<KeyInputState>({ up: false, down: false, left: false, right: false });
   const walkTargetRef = useRef<{ x: number; y: number } | null>(null);
   const selfPosRef = useRef({
@@ -1409,6 +1439,51 @@ export default function App() {
   // Defer live Socket.IO join, 60fps physics loop, and heavy WhiteboardStage DOM until
   // the user selects their room & character (or enters directly with ?skipIntro=1).
   const inWorkspace = entryPhase === 'world-loading' || entryPhase === 'ready';
+
+  useEffect(() => {
+    if (!inWorkspace) return;
+    let cancelled = false;
+    const sampleOnce = async () => {
+      if (cancelled || document.hidden) return;
+      const online = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (!online) {
+        setLivePingMs(null);
+        setLiveNetGrade('offline');
+        return;
+      }
+      const rtt = await probeSocketPing(
+        socketRef.current?.connected ? emitSocketPing : null,
+        assetUrl('/anva-logo.svg'),
+        3500
+      );
+      if (cancelled) return;
+      setLivePingMs(rtt);
+      setLiveNetGrade(
+        evaluateNetworkQuality({
+          online,
+          avgMs: rtt,
+          jitterMs: 0,
+          packetLossPct: rtt === null ? 100 : 0,
+        })
+      );
+    };
+    const initialTimer = window.setTimeout(() => void sampleOnce(), 1600);
+    const intervalId = window.setInterval(() => void sampleOnce(), 20_000);
+    const onOnline = () => void sampleOnce();
+    const onOffline = () => {
+      setLivePingMs(null);
+      setLiveNetGrade('offline');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [emitSocketPing, inWorkspace, isSocketConnected]);
 
   useEffect(() => {
     const updateRemaining = () => {
@@ -5827,6 +5902,52 @@ export default function App() {
 
           <button
             type="button"
+            data-testid="header-network-test-btn"
+            onClick={() => setShowNetworkTest(true)}
+            aria-label={t('Kiểm tra mạng (Test mạng)', 'Network Test')}
+            title={
+              livePingMs !== null
+                ? t(
+                    `Test mạng · Ping hiện tại: ${livePingMs}ms`,
+                    `Network Test · Current ping: ${livePingMs}ms`
+                  )
+                : t(
+                    'Kiểm tra tốc độ mạng, Ping, Jitter & Packet Loss',
+                    'Check network speed, Ping, Jitter & Packet Loss'
+                  )
+            }
+            className={`hidden md:flex h-9 px-2.5 items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer border shrink-0 ${
+              showNetworkTest
+                ? 'bg-[#111827] text-white border-[#111827]'
+                : liveNetGrade === 'offline'
+                  ? 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+                  : livePingMs === null
+                    ? 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-200'
+                    : liveNetGrade === 'excellent'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                      : liveNetGrade === 'good'
+                        ? 'border-blue-200 bg-blue-50 text-[#2563EB] hover:bg-blue-100'
+                        : liveNetGrade === 'fair'
+                          ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                          : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+            }`}
+          >
+            {liveNetGrade === 'offline' || (!isSocketConnected && livePingMs === null) ? (
+              <WifiOff className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <Wifi className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span className="font-numeric">
+              {liveNetGrade === 'offline'
+                ? t('Mất mạng', 'Offline')
+                : livePingMs !== null
+                  ? `${livePingMs}ms`
+                  : t('Test mạng', 'Net')}
+            </span>
+          </button>
+
+          <button
+            type="button"
             data-testid="header-settings-btn"
             onClick={() => setShowSettings(true)}
             aria-label={t('Mở Cài đặt', 'Open Settings')}
@@ -5938,6 +6059,32 @@ export default function App() {
                 <Users className="h-3.5 w-3.5 text-[#2563EB]" />
                 <span>{roomId}</span>
                 <span className="font-numeric font-bold text-[#2563EB]">({users.length})</span>
+              </button>
+              <button
+                type="button"
+                data-testid="mobile-network-test-btn"
+                onClick={() => {
+                  setShowMobileHeaderMenu(false);
+                  setShowNetworkTest(true);
+                }}
+                className={`h-8 px-2.5 flex items-center gap-1.5 text-xs font-semibold rounded-md border ${
+                  liveNetGrade === 'offline'
+                    ? 'border-red-200 bg-red-50 text-red-700'
+                    : liveNetGrade === 'excellent' && livePingMs !== null
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : liveNetGrade === 'fair' && livePingMs !== null
+                        ? 'border-amber-200 bg-amber-50 text-amber-800'
+                        : 'border-slate-200 bg-slate-50 text-slate-700'
+                }`}
+              >
+                {liveNetGrade === 'offline' ? (
+                  <WifiOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Wifi className="h-3.5 w-3.5" />
+                )}
+                <span className="font-numeric">
+                  {livePingMs !== null ? `${livePingMs}ms` : t('Test mạng', 'Net')}
+                </span>
               </button>
             </div>
 
@@ -6437,6 +6584,8 @@ export default function App() {
         }}
         canEditInfoCenter={canEditInfoCenter}
         onEditInfoCenter={() => setShowInfoCenterEditor(true)}
+        livePingMs={livePingMs}
+        onOpenNetworkTest={() => setShowNetworkTest(true)}
         onClose={() => setShowRoomPanel(false)}
       />
 
@@ -6454,6 +6603,20 @@ export default function App() {
         initialNotice={infoCenterNotice}
         onSave={handleSaveInfoCenter}
         onClose={() => setShowInfoCenterEditor(false)}
+      />
+
+      <NetworkTestModal
+        open={showNetworkTest}
+        roomId={roomId}
+        transport={activeTransport}
+        socketConnected={isSocketConnected}
+        supabaseUrl={isSupabaseConfigured() ? SUPABASE_PROJECT_URL : undefined}
+        emitSocketPing={isSocketConnected ? emitSocketPing : null}
+        onMeasuredPing={(avgMs, grade) => {
+          setLivePingMs(avgMs);
+          setLiveNetGrade(grade);
+        }}
+        onClose={() => setShowNetworkTest(false)}
       />
 
       <DiscordCaptchaModal

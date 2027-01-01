@@ -14,6 +14,7 @@ import {
   MicOff,
   Upload,
   Users,
+  Wifi,
   X,
 } from 'lucide-react';
 import { ANVA_CONFIG, isPublicRoom, PUBLIC_ROOMS_META } from '../config/anvaConfig';
@@ -46,6 +47,8 @@ interface RoomPanelProps {
   selfId: string;
   users: ChibiUser[];
   isConnected: boolean;
+  livePingMs?: number | null;
+  onOpenNetworkTest?: () => void;
   isTeacherSelf: boolean;
   targetedUserId: string | null;
   isRoomPasswordProtected?: boolean;
@@ -68,6 +71,8 @@ export const RoomPanel: React.FC<RoomPanelProps> = ({
   selfId,
   users,
   isConnected,
+  livePingMs = null,
+  onOpenNetworkTest,
   isTeacherSelf,
   targetedUserId,
   isRoomPasswordProtected = false,
@@ -473,11 +478,28 @@ export const RoomPanel: React.FC<RoomPanelProps> = ({
           </form>
         )}
 
-        <div className="flex items-center justify-between text-[11px] text-slate-500">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
           <span>{t('Trạng thái đồng bộ', 'Sync Status')}</span>
-          <span className="font-medium text-slate-700">
-            {isConnected ? t('Đã kết nối trực tiếp', 'Connected Live') : t('Đang kết nối lại...', 'Reconnecting...')}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="font-medium text-slate-700">
+              {isConnected ? t('Đã kết nối', 'Connected') : t('Đang kết nối lại...', 'Reconnecting...')}
+              {livePingMs !== null ? ` · ${livePingMs}ms` : ''}
+            </span>
+            {onOpenNetworkTest && (
+              <button
+                type="button"
+                data-testid="room-panel-network-test-btn"
+                onClick={() => {
+                  onClose();
+                  onOpenNetworkTest();
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-slate-200 hover:border-[#2563EB] text-[10px] font-semibold text-[#2563EB] transition-colors cursor-pointer"
+              >
+                <Wifi className="h-3 w-3" />
+                {t('Test mạng', 'Net Test')}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

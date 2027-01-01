@@ -1960,6 +1960,12 @@ async function startServer() {
       io.to(joinedRoomId).emit('info-center:updated', room.infoCenter);
     });
 
+    socket.on('net:ping', (_payload: unknown, ack?: (res: { ok: boolean; serverTime: number }) => void) => {
+      if (typeof ack === 'function') {
+        ack({ ok: true, serverTime: Date.now() });
+      }
+    });
+
     socket.on(
       'board:authorize-edit',
       (
