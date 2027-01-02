@@ -25,6 +25,7 @@ import {
   type RefluxPlayerProfile,
 } from '../game/drunkenRefluxProfile';
 import { useLanguage } from '../i18n/LanguageContext';
+import { LiquorBottleSvg } from './RefluxBarVisuals';
 
 export interface RefluxCodexModalProps {
   open: boolean;
@@ -59,7 +60,7 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
     <div
       data-testid="reflux-codex-modal"
       data-board-interactive="true"
-      className="fixed inset-0 z-[11700] flex items-center justify-center bg-black/75 p-3 sm:p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-[11700] flex items-center justify-center bg-black/80 p-3 sm:p-6 backdrop-blur-sm"
       onClick={(e) => {
         e.stopPropagation();
         onClose();
@@ -68,21 +69,21 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={t('Hồ Sơ & Luật Pandemonium', 'Pandemonium Profile & Codex')}
-        className="w-full max-w-3xl max-h-[88vh] flex flex-col rounded-3xl border border-amber-400/40 bg-[linear-gradient(160deg,#1F0931,#0B0315)] text-white shadow-[0_24px_80px_rgba(0,0,0,0.8)] overflow-hidden"
+        aria-label={t('Hồ Sơ & Cẩm Nang Pandemonium', 'Pandemonium Profile & Codex')}
+        className="w-full max-w-3xl max-h-[88vh] flex flex-col rounded-3xl border-2 border-amber-500/55 bg-[linear-gradient(165deg,#210d0f,#0f0608)] text-amber-50 shadow-[0_28px_90px_rgba(0,0,0,0.88)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5 bg-black/35">
+        <div className="flex items-center justify-between border-b border-amber-500/25 px-5 py-3.5 bg-[#120708]/85">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/20 border border-amber-400/45 text-amber-300">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-900/45 border border-amber-400/55 text-amber-300">
               <Trophy className="h-4 w-4" />
             </span>
             <div>
-              <h2 className="text-sm sm:text-base font-black text-amber-200">
-                {t('Hồ Sơ Tửu Quán & Cẩm Nang', 'Tavern Profile & Codex')}
+              <h2 className="reflux-font-display text-sm sm:text-base font-black text-amber-200 tracking-wide">
+                {t('Sổ Tửu Quán · Drunken Goddess Codex', 'Pandemonium Codex & Records')}
               </h2>
-              <p className="text-[11px] text-violet-200/75">
+              <p className="text-[11px] text-amber-200/65">
                 {t(
                   `Cấp ${profile.level} · ${profile.unlockedAchievements.length}/${ALL_REFLUX_ACHIEVEMENT_IDS.length} Thành Tựu · ${profile.unlockedEndings.length}/4 Ending`,
                   `LV.${profile.level} · ${profile.unlockedAchievements.length}/${ALL_REFLUX_ACHIEVEMENT_IDS.length} Achievements · ${profile.unlockedEndings.length}/4 Endings`
@@ -94,7 +95,7 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
             type="button"
             data-testid="reflux-codex-close-btn"
             onClick={onClose}
-            className="h-8 w-8 rounded-lg border border-white/15 bg-white/5 hover:bg-white/15 flex items-center justify-center cursor-pointer"
+            className="h-8 w-8 rounded-lg border border-amber-500/30 bg-white/5 hover:bg-white/15 flex items-center justify-center cursor-pointer"
             aria-label={t('Đóng', 'Close')}
           >
             <X className="h-4 w-4" />
@@ -102,14 +103,14 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-1.5 border-b border-white/10 px-4 py-2 bg-black/20 overflow-x-auto">
+        <div className="flex gap-1.5 border-b border-amber-500/20 px-4 py-2 bg-[#16090b]/70 overflow-x-auto">
           <button
             type="button"
             onClick={() => setTab('profile')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer border ${
               tab === 'profile'
-                ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow'
-                : 'text-slate-300 hover:bg-white/10'
+                ? 'border-amber-300/60 bg-gradient-to-r from-[#9F1239] to-[#B45309] text-amber-50 shadow'
+                : 'border-transparent text-amber-100/65 hover:bg-white/10'
             }`}
           >
             <Trophy className="h-3.5 w-3.5" />
@@ -118,26 +119,26 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
           <button
             type="button"
             onClick={() => setTab('cards')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer border ${
               tab === 'cards'
-                ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow'
-                : 'text-slate-300 hover:bg-white/10'
+                ? 'border-amber-300/60 bg-gradient-to-r from-[#9F1239] to-[#B45309] text-amber-50 shadow'
+                : 'border-transparent text-amber-100/65 hover:bg-white/10'
             }`}
           >
             <BookOpen className="h-3.5 w-3.5" />
-            {t('8 Rượu & 10 Lá Bài', '8 Drinks & 10 Cards')}
+            {t('8 Chai Rượu & 10 Lá Bài', '8 Bottles & 10 Cards')}
           </button>
           <button
             type="button"
             onClick={() => setTab('rules')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer border ${
               tab === 'rules'
-                ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow'
-                : 'text-slate-300 hover:bg-white/10'
+                ? 'border-amber-300/60 bg-gradient-to-r from-[#9F1239] to-[#B45309] text-amber-50 shadow'
+                : 'border-transparent text-amber-100/65 hover:bg-white/10'
             }`}
           >
             <ScrollText className="h-3.5 w-3.5" />
-            {t('Luật Quỷ & 7 Tội Lỗi', 'Bar Rules & 7 Sins')}
+            {t("Femme's Deception & 7 Tội", "Femme's Deception & 7 Sins")}
           </button>
         </div>
 
@@ -146,10 +147,10 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
           {tab === 'profile' && (
             <>
               {/* Level & Permanent Solo Unlocks */}
-              <div className="rounded-2xl border border-amber-400/35 bg-black/40 p-4 space-y-3">
+              <div className="rounded-2xl p-4 space-y-3 reflux-scoreboard">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <span className="rounded-xl bg-gradient-to-br from-amber-400 to-rose-500 px-3 py-1 text-sm font-black text-slate-950 shadow">
+                    <span className="rounded-lg border border-amber-200/70 bg-gradient-to-br from-amber-400 to-rose-700 px-3 py-0.5 reflux-font-score text-lg text-stone-950 shadow">
                       LV.{profile.level}
                     </span>
                     <span className="text-xs font-bold text-amber-200">
@@ -159,38 +160,38 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-2 text-[11px] font-bold">
-                    <span className="rounded-full bg-rose-500/20 border border-rose-400/40 px-2.5 py-0.5 text-rose-200">
+                    <span className="rounded-full bg-rose-950/70 border border-rose-500/45 px-2.5 py-0.5 text-rose-200">
                       🍺 {t(`Max Say: ${baseMaxIntox}`, `Max Intox: ${baseMaxIntox}`)}
                     </span>
-                    <span className="rounded-full bg-amber-500/20 border border-amber-400/40 px-2.5 py-0.5 text-amber-200">
+                    <span className="rounded-full bg-amber-950/70 border border-amber-400/45 px-2.5 py-0.5 text-amber-200">
                       🕯️ {baseCandles}
                     </span>
-                    <span className="rounded-full bg-violet-500/20 border border-violet-400/40 px-2.5 py-0.5 text-violet-200">
+                    <span className="rounded-full bg-stone-900 border border-amber-500/35 px-2.5 py-0.5 text-amber-100">
                       🃏 {t(`Tay bài: ${handSize}`, `Hand: ${handSize}`)}
                     </span>
                   </div>
                 </div>
-                <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden">
+                <div className="h-2.5 w-full rounded-full bg-black/65 border border-amber-500/20 overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-amber-400 via-rose-500 to-purple-500 transition-all duration-500"
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 via-rose-600 to-amber-500 transition-all duration-500"
                     style={{ width: `${xpPct}%` }}
                   />
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
                   {[
-                    { label: t('Kỷ lục Solo', 'Best Solo Round'), value: profile.bestSoloRound > 0 ? t(`Màn ${profile.bestSoloRound}`, `Round ${profile.bestSoloRound}`) : '—' },
-                    { label: t('Tổng ly đã uống', 'Total Drinks'), value: String(profile.totalDrinks) },
+                    { label: t('Kỷ lục Solo', 'Best Solo Round'), value: profile.bestSoloRound > 0 ? t(`Tầng ${profile.bestSoloRound}`, `Round ${profile.bestSoloRound}`) : '—' },
+                    { label: t('Tổng ly đã uống', 'Total Shots'), value: String(profile.totalDrinks) },
                     { label: 'Overkills', value: String(profile.totalOverkills) },
                     { label: t('Thắng 2v2 / 3v3', '2v2 / 3v3 Wins'), value: `${profile.wins2v2} / ${profile.wins3v3}` },
-                    { label: t('Thỏ Đen tìm thấy', 'Bunnies Found'), value: `🐇 ${profile.bunniesFound}` },
+                    { label: t('Black Bunny', 'Black Bunnies'), value: `🐇 ${profile.bunniesFound}` },
                     { label: t('Chip Khán Giả', 'Spectator Chips'), value: `🪙 ${profile.spectatorChips}` },
                   ].map((stat) => (
                     <div
                       key={stat.label}
-                      className="rounded-xl border border-white/10 bg-white/5 px-3 py-2"
+                      className="rounded-xl border border-amber-500/20 bg-black/40 px-3 py-2"
                     >
-                      <div className="text-[10px] font-semibold text-violet-200/70">{stat.label}</div>
-                      <div className="text-sm font-black text-white">{stat.value}</div>
+                      <div className="text-[10px] font-semibold text-amber-200/65">{stat.label}</div>
+                      <div className="reflux-font-score text-lg leading-tight text-amber-50">{stat.value}</div>
                     </div>
                   ))}
                 </div>
@@ -198,7 +199,7 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
 
               {/* 4 Endings Gallery */}
               <div className="space-y-2.5">
-                <h3 className="text-xs font-black uppercase tracking-wider text-rose-300">
+                <h3 className="reflux-font-display text-xs font-black uppercase tracking-[0.12em] text-amber-300">
                   {t('Bộ Sưu Tập 4 Ending (Solo)', 'Solo Endings Gallery (4)')}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -210,30 +211,30 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
                         key={id}
                         className={`rounded-2xl border p-3 transition-all ${
                           unlocked
-                            ? 'border-amber-400/50 bg-black/45'
-                            : 'border-white/10 bg-black/25 opacity-60'
+                            ? 'border-amber-400/55 bg-[#1a0b0d]/90'
+                            : 'border-amber-500/15 bg-black/35 opacity-60'
                         }`}
-                        style={unlocked ? { boxShadow: `0 0 18px ${def.accentColor}28` } : undefined}
+                        style={unlocked ? { boxShadow: `0 0 18px ${def.accentColor}26` } : undefined}
                       >
                         <div className="flex items-center gap-2">
                           <span className="text-xl">{unlocked ? def.icon : '🔒'}</span>
                           <span
-                            className="text-xs font-black"
-                            style={{ color: unlocked ? def.accentColor : '#94A3B8' }}
+                            className="reflux-font-display text-xs font-black"
+                            style={{ color: unlocked ? def.accentColor : '#A8A29E' }}
                           >
                             {t(def.titleVi, def.titleEn)}
                           </span>
                         </div>
-                        <p className="mt-1 text-[11px] text-violet-200/80 leading-snug">
+                        <p className="mt-1 text-[11px] text-amber-100/75 leading-snug">
                           {unlocked
                             ? t(def.descVi, def.descEn)
                             : id === 'true'
-                              ? t('Gợi ý: Màn 4+, đủ 2 Chìa Khóa & dùng Pukey Kiss.', 'Hint: Round 4+, both Keys & use Pukey Kiss.')
+                              ? t('Gợi ý: Tầng 4+, đủ Silver & Golden Key và dùng Pukey Kiss.', 'Hint: Round 4+, both Silver & Golden Keys & Pukey Kiss.')
                               : id === 'overkill'
-                                ? t('Gợi ý: Hoàn tất Màn 4+ với ít nhất 2 Overkill.', 'Hint: Clear Round 4+ with 2+ Overkills.')
+                                ? t('Gợi ý: Hoàn tất Tầng 4+ với ít nhất 2 Overkill.', 'Hint: Clear Round 4+ with 2+ Overkills.')
                                 : id === 'normal'
-                                  ? t('Gợi ý: Hoàn tất Màn 4 và chọn kết thúc.', 'Hint: Clear Round 4 and claim the ending.')
-                                  : t('Gợi ý: Say gục khi hết Nến Linh Hồn.', 'Hint: Black out with 0 Soul Candles.')}
+                                  ? t('Gợi ý: Hoàn tất Tầng 4 và rời khỏi quán.', 'Hint: Clear Round 4 and claim the ending.')
+                                  : t('Gợi ý: Gục ngã khi hết Lit Candles.', 'Hint: Black out with 0 Lit Candles.')}
                         </p>
                       </div>
                     );
@@ -243,8 +244,8 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
 
               {/* 10 Achievements */}
               <div className="space-y-2.5">
-                <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
-                  {t('10 Thành Tựu Tửu Quán', '10 Tavern Achievements')}
+                <h3 className="reflux-font-display text-xs font-black uppercase tracking-[0.12em] text-amber-300">
+                  {t('10 Thành Tựu Pandemonium', '10 Pandemonium Achievements')}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {ALL_REFLUX_ACHIEVEMENT_IDS.map((id) => {
@@ -255,8 +256,8 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
                         key={id}
                         className={`flex items-start gap-2.5 rounded-2xl border p-3 ${
                           unlocked
-                            ? 'border-amber-400/55 bg-amber-950/25'
-                            : 'border-white/10 bg-black/25 opacity-55'
+                            ? 'border-amber-400/55 bg-[#29130b]/60'
+                            : 'border-amber-500/15 bg-black/35 opacity-55'
                         }`}
                       >
                         <span className="text-2xl shrink-0">{unlocked ? def.icon : '🔒'}</span>
@@ -264,7 +265,7 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
                           <div className="flex items-center gap-1.5">
                             <span
                               className={`text-xs font-black ${
-                                unlocked ? 'text-amber-200' : 'text-slate-300'
+                                unlocked ? 'text-amber-200' : 'text-stone-300'
                               }`}
                             >
                               {t(def.titleVi, def.titleEn)}
@@ -275,7 +276,7 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
                               </span>
                             )}
                           </div>
-                          <p className="mt-0.5 text-[10.5px] text-violet-200/80 leading-snug">
+                          <p className="mt-0.5 text-[10.5px] text-amber-100/75 leading-snug">
                             {t(def.descVi, def.descEn)}
                           </p>
                         </div>
@@ -290,8 +291,8 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
           {tab === 'cards' && (
             <>
               <div className="space-y-2.5">
-                <h3 className="text-xs font-black uppercase tracking-wider text-sky-300">
-                  {t('Thực Đơn 8 Loại Rượu', '8 Shot Drinks')}
+                <h3 className="reflux-font-display text-xs font-black uppercase tracking-[0.12em] text-amber-300">
+                  {t('Thực Đơn 8 Chai Rượu Địa Ngục', '8 Demonic Bottles Menu')}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {ALL_DRINK_IDS.map((id) => {
@@ -300,12 +301,12 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
                     return (
                       <div
                         key={id}
-                        className="flex items-center justify-between gap-2 rounded-2xl border border-white/12 bg-black/40 p-3"
+                        className="flex items-center justify-between gap-2 rounded-2xl border border-amber-500/25 bg-[#160a0b]/85 p-2.5"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="text-2xl">{d.icon}</span>
+                          <LiquorBottleSvg drinkId={id} abv={d.abv} size="sm" />
                           <div className="min-w-0">
-                            <div className="text-xs font-black text-white truncate">
+                            <div className="text-xs font-black text-amber-50 truncate">
                               {t(d.nameVi, d.nameEn)}
                             </div>
                             <span
@@ -316,7 +317,7 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
                             </span>
                           </div>
                         </div>
-                        <span className="shrink-0 rounded-xl border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-bold text-violet-100">
+                        <span className="shrink-0 rounded-xl border border-amber-500/25 bg-black/40 px-2 py-1 text-[10px] font-bold text-amber-100">
                           {c.icon} {t(c.nameVi, c.nameEn)}
                         </span>
                       </div>
@@ -326,8 +327,8 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
               </div>
 
               <div className="space-y-2.5">
-                <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
-                  {t('10 Lá Bài Gian Lận (Drunken Deception)', '10 Drunken Deception Cards')}
+                <h3 className="reflux-font-display text-xs font-black uppercase tracking-[0.12em] text-amber-300">
+                  {t('10 Lá Bài Drunken Deception', '10 Drunken Deception Cards')}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {ALL_DECEPTION_CARD_IDS.map((id) => {
@@ -335,19 +336,19 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
                     return (
                       <div
                         key={id}
-                        className="rounded-2xl border border-white/12 bg-black/40 p-3 space-y-1"
+                        className="rounded-xl p-3 space-y-1 reflux-tarot-card"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-black text-white inline-flex items-center gap-1.5">
+                          <span className="text-xs font-black text-amber-100 inline-flex items-center gap-1.5">
                             <span className="text-lg">{c.icon}</span>
                             {t(c.nameVi, c.nameEn)}
                           </span>
-                          <span className="rounded-full bg-rose-500/20 border border-rose-400/40 px-2 py-0.5 text-[10px] font-black text-rose-200 inline-flex items-center gap-0.5">
+                          <span className="rounded-full bg-rose-950/75 border border-rose-500/45 px-2 py-0.5 text-[10px] font-black text-rose-200 inline-flex items-center gap-0.5">
                             <Flame className="h-2.5 w-2.5" />
                             {c.requiredIntoxication}
                           </span>
                         </div>
-                        <p className="text-[11px] text-violet-200/80 leading-snug">
+                        <p className="text-[11px] text-amber-100/75 leading-snug">
                           {t(c.descVi, c.descEn)}
                         </p>
                       </div>
@@ -361,8 +362,8 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
           {tab === 'rules' && (
             <>
               <div className="space-y-2.5">
-                <h3 className="text-xs font-black uppercase tracking-wider text-rose-300">
-                  {t('Luật Quỷ (Rule Breakdown)', 'Bar Rules (Chaos Breakdown)')}
+                <h3 className="reflux-font-display text-xs font-black uppercase tracking-[0.12em] text-rose-300">
+                  {t("Luật Quỷ · Femme's Deception", "Rule Breakdown · Femme's Deception")}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {(['straight', ...CHAOS_BAR_RULE_IDS] as const).map((id) => {
@@ -370,12 +371,12 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
                     return (
                       <div
                         key={id}
-                        className="rounded-2xl border border-white/15 bg-black/40 p-3 space-y-1"
+                        className="rounded-2xl border border-amber-500/25 bg-[#160a0b]/85 p-3 space-y-1"
                       >
                         <div className="text-xs font-black" style={{ color: r.accentColor }}>
                           {r.icon} {t(r.nameVi, r.nameEn)}
                         </div>
-                        <p className="text-[11px] text-violet-200/80 leading-snug">
+                        <p className="text-[11px] text-amber-100/75 leading-snug">
                           {t(r.descVi, r.descEn)}
                         </p>
                       </div>
@@ -385,7 +386,7 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
               </div>
 
               <div className="space-y-2.5">
-                <h3 className="text-xs font-black uppercase tracking-wider text-purple-300">
+                <h3 className="reflux-font-display text-xs font-black uppercase tracking-[0.12em] text-amber-300">
                   {t('7 Linh Hồn Thất Đại Tội (Solo)', 'Seven Deadly Sins Souls (Solo)')}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -394,17 +395,17 @@ export const RefluxCodexModal: React.FC<RefluxCodexModalProps> = ({
                     return (
                       <div
                         key={id}
-                        className="rounded-2xl border border-white/15 bg-black/40 p-3 space-y-1"
+                        className="rounded-2xl border border-amber-500/25 bg-[#160a0b]/85 p-3 space-y-1"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-black" style={{ color: s.accentColor }}>
                             {s.icon} {t(s.nameVi, s.nameEn)}
                           </span>
-                          <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                          <span className="rounded-full border border-amber-500/35 bg-amber-950/60 px-2 py-0.5 text-[10px] font-black text-amber-200">
                             {s.cost} xu
                           </span>
                         </div>
-                        <p className="text-[11px] text-violet-200/80 leading-snug">
+                        <p className="text-[11px] text-amber-100/75 leading-snug">
                           {t(s.descVi, s.descEn)}
                         </p>
                       </div>

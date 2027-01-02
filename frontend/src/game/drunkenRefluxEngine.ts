@@ -1086,23 +1086,23 @@ function resolveTurnGlasses(
       : `Cheers! ${active.name} +${activeDelta} · ${target.name} +${targetDelta}`;
 
   if (isDraw) {
-    headlineVi = 'HÒA! Cả hai cùng say ngất — Đấu lại ván này!';
-    headlineEn = 'DRAW! Both blacked out — Replaying this round!';
+    headlineVi = 'DRAW! Cả hai cùng say gục — Không mất Nến, đấu lại ván này!';
+    headlineEn = 'DRAW! Both hit their limit — No Candle lost, replay!';
   } else if (targetOverkill) {
-    headlineVi = `OVERKILL!! ${target.name} trào ngược linh hồn (+${targetDelta} ABV)!`;
+    headlineVi = `OVERKILL!! ${target.name} trào linh hồn (+${targetDelta} ABV)!`;
     headlineEn = `OVERKILL!! ${target.name} spilled their soul (+${targetDelta} ABV)!`;
   } else if (targetKo) {
-    headlineVi = `REFLUX!! ${target.name} gục ngã trên bàn rượu!`;
-    headlineEn = `REFLUX!! ${target.name} collapsed at the bar!`;
+    headlineVi = `PUKEY!! ${target.name} vượt ngưỡng say và gục ngã!`;
+    headlineEn = `PUKEY!! ${target.name} reached the limit and blacked out!`;
   } else if (activeKo) {
-    headlineVi = `REFLUX!! ${active.name} tự chuốc say chính mình!`;
-    headlineEn = `REFLUX!! ${active.name} drank themselves under the table!`;
+    headlineVi = `PUKEY!! ${active.name} tự chuốc say chính mình!`;
+    headlineEn = `PUKEY!! ${active.name} drank themselves under the bar!`;
   } else if (mods.pukeyKiss) {
-    headlineVi = `Nụ Hôn Trào Ngược! Chuyển toàn bộ độ say sang ${target.name}!`;
-    headlineEn = `Pukey Kiss! Shifted all intoxication onto ${target.name}!`;
+    headlineVi = `PUKEY KISS!! Chuyển toàn bộ độ say sang ${target.name}!`;
+    headlineEn = `PUKEY KISS!! Shifted all intoxication onto ${target.name}!`;
   } else if (mods.breakthroughUsed) {
-    headlineVi = `Đập Ly Phá Luật! ${active.name} thoát nạn, ${target.name} +${targetDelta}!`;
-    headlineEn = `Breakthrough! ${active.name} skipped, ${target.name} +${targetDelta}!`;
+    headlineVi = `BREAKTHROUGH!! ${active.name} đập ly thoát nạn, ${target.name} +${targetDelta}!`;
+    headlineEn = `BREAKTHROUGH!! ${active.name} skipped, ${target.name} +${targetDelta}!`;
   }
 
   const logs = appendLog(
@@ -1353,9 +1353,9 @@ function generateSoloShopItems(round: number, rng: () => number): RefluxShopItem
   return [
     {
       id: makeId('shop', rng),
-      titleVi: 'Linh Hồn Gan Sắt (+5 Max)',
-      titleEn: 'Iron Liver Soul (+5 Max)',
-      descVi: 'Tăng vĩnh viễn +5 giới hạn say cho cả trận Solo.',
+      titleVi: 'Cursed Soul · Gan Sắt (+5 Max)',
+      titleEn: 'Cursed Soul (+5 Max Limit)',
+      descVi: 'Tăng vĩnh viễn +5 giới hạn say cho cả hành trình Solo.',
       descEn: 'Permanently gain +5 Max Intoxication for this Solo run.',
       cost: 5,
       kind: 'max_intox',
@@ -1363,19 +1363,19 @@ function generateSoloShopItems(round: number, rng: () => number): RefluxShopItem
     },
     {
       id: makeId('shop', rng),
-      titleVi: 'Ngọn Nến Linh Hồn (+1 Mạng)',
-      titleEn: 'Soul Candle (+1 Life)',
-      descVi: 'Thêm 1 nến hồi sinh khi bạn lỡ say gục.',
-      descEn: 'Gain 1 extra revival candle if you black out.',
+      titleVi: 'Lit Candle · Ngọn Nến Linh Hồn (+1 Mạng)',
+      titleEn: 'Lit Candle (+1 Life)',
+      descVi: 'Thắp thêm 1 nến hồi sinh — tắt nến sẽ tỉnh lại từ nhà vệ sinh.',
+      descEn: 'Light 1 extra revival candle when you black out.',
       cost: 6,
       kind: 'candle',
       purchased: false,
     },
     {
       id: makeId('shop', rng),
-      titleVi: 'Cặp Bài Hiếm Địa Ngục',
-      titleEn: 'Infernal Rare Cards',
-      descVi: `Nhận ngay Nụ Hôn Trào Ngược & Chuông Hỗn Loạn (Màn ${round + 1}).`,
+      titleVi: 'House Special · Cặp Bài Hiếm',
+      titleEn: 'House Special Card Pack',
+      descVi: `Nhận ngay Pukey Kiss & Bell of Confusion (Màn ${round + 1}).`,
       descEn: `Receive Pukey Kiss & Bell of Confusion for Round ${round + 1}.`,
       cost: 5,
       kind: 'rare_cards',

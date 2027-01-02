@@ -77,6 +77,12 @@ import {
 } from '../utils/soundFx';
 import { getTransparentSpriteUrl } from '../utils/spriteCutout';
 import { RefluxCodexModal } from './RefluxCodexModal';
+import {
+  LiquorBottleSvg,
+  PandemoniumBarBackdrop,
+  ShotGlassSvg,
+  SoulCandleCluster,
+} from './RefluxBarVisuals';
 
 interface SocketEmitterLike {
   on: (event: string, listener: (...args: any[]) => void) => unknown;
@@ -987,6 +993,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
     const isActive = matchState?.activeSeatKey === seat.seatKey;
     const isTargeted = matchState?.targetSeatKey === seat.seatKey;
     const pct = Math.min(100, Math.round((seat.intoxication / Math.max(1, seat.maxIntoxication)) * 100));
+    const safeMargin = Math.max(0, seat.maxIntoxication - seat.intoxication - 1);
     const canRetarget =
       isEnemySide &&
       isMyTurn &&
@@ -1001,34 +1008,34 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
         disabled={!canRetarget}
         onClick={() => canRetarget && dispatchAction({ type: 'select_target', targetSeatKey: seat.seatKey })}
         data-testid={`reflux-seat-card-${seat.seatKey}`}
-        className={`relative flex items-center gap-2.5 rounded-2xl border p-2.5 text-left transition-all min-w-[168px] ${
+        className={`relative flex items-center gap-2.5 rounded-2xl p-2.5 text-left transition-all min-w-[178px] reflux-scoreboard ${
           seat.knockedOut
-            ? 'border-slate-700 bg-slate-950/70 opacity-50 grayscale'
+            ? 'opacity-50 grayscale'
             : isActive
-              ? 'border-amber-400 bg-[#2C123F]/95 shadow-[0_0_20px_rgba(251,191,36,0.35)]'
+              ? 'ring-2 ring-amber-400 shadow-[0_0_22px_rgba(245,158,11,0.38)]'
               : isTargeted
-                ? 'border-rose-500 bg-[#2E0B1F]/95 shadow-[0_0_18px_rgba(244,63,94,0.35)]'
+                ? 'ring-2 ring-rose-500 shadow-[0_0_20px_rgba(225,29,72,0.42)]'
                 : seat.team === 'A'
-                  ? 'border-rose-400/35 bg-[#1B0A22]/90'
-                  : 'border-sky-400/35 bg-[#0D132B]/90'
-        } ${canRetarget ? 'cursor-pointer hover:border-rose-300' : 'cursor-default'}`}
+                  ? 'border-amber-500/55'
+                  : 'border-rose-500/45'
+        } ${canRetarget ? 'cursor-pointer hover:ring-2 hover:ring-rose-300' : 'cursor-default'}`}
       >
         {/* Active / Target badges */}
         {isActive && !seat.knockedOut && (
-          <span className="absolute -top-2 left-2 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950 uppercase">
+          <span className="absolute -top-2 left-2 rounded-sm border border-amber-200/70 bg-amber-500 px-1.5 py-0.5 text-[9px] font-black text-stone-950 uppercase tracking-wider">
             {t('Lượt', 'Turn')}
           </span>
         )}
         {isTargeted && !seat.knockedOut && (
-          <span className="absolute -top-2 right-2 inline-flex items-center gap-0.5 rounded-full bg-rose-500 px-1.5 py-0.5 text-[9px] font-black text-white uppercase">
+          <span className="absolute -top-2 right-2 inline-flex items-center gap-0.5 rounded-sm border border-rose-200/70 bg-rose-700 px-1.5 py-0.5 text-[9px] font-black text-amber-50 uppercase tracking-wider">
             <Target className="h-2.5 w-2.5" />
             {t('Mục tiêu', 'Target')}
           </span>
         )}
         {seat.knockedOut && (
-          <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-black/45">
-            <span className="-rotate-12 rounded border-2 border-rose-500 px-2 py-0.5 text-xs font-black tracking-widest text-rose-400">
-              REFLUX KO
+          <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-black/55">
+            <span className="-rotate-12 rounded border-2 border-rose-500 bg-black/75 px-2.5 py-0.5 reflux-font-score text-base tracking-[0.16em] text-rose-400">
+              PUKEY KO
             </span>
           </span>
         )}
@@ -1037,42 +1044,49 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
           src={getSeatAvatarSrc(seat, femmeSprites)}
           alt={seat.name}
           draggable={false}
-          className="h-12 w-12 shrink-0 rounded-xl bg-white/10 object-contain p-0.5"
+          className="h-12 w-12 shrink-0 rounded-xl bg-black/50 border border-amber-500/35 object-contain p-0.5"
         />
 
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-center gap-1">
-            <span className="truncate text-xs font-extrabold text-white">{seat.name || '---'}</span>
-            {seat.isBot && <Bot className="h-3 w-3 shrink-0 text-violet-300" />}
+            <span className="truncate text-xs font-extrabold text-amber-50">{seat.name || '---'}</span>
+            {seat.isBot && <Bot className="h-3 w-3 shrink-0 text-amber-300/80" />}
           </div>
           <div className="flex items-center justify-between text-[10px] font-bold">
             <span className={pct >= 75 ? 'text-rose-300' : 'text-amber-200'}>
-              🍺 {seat.intoxication}/{seat.maxIntoxication}
+              <span className="reflux-font-score text-sm leading-none align-middle">
+                {seat.intoxication}/{seat.maxIntoxication}
+              </span>
+              {!seat.knockedOut && (
+                <span className="ml-1 text-[9px] font-mono-tech text-amber-300/70">
+                  ({safeMargin})
+                </span>
+              )}
             </span>
             <span className="text-amber-300 flex items-center gap-0.5">
               <Coins className="h-2.5 w-2.5" />
               {seat.coins}
             </span>
           </div>
-          {/* Liquid intoxication bar */}
-          <div className="h-2 w-full overflow-hidden rounded-full bg-black/60 border border-white/10">
+          {/* Warm amber-crimson liquor gauge */}
+          <div className="h-2 w-full overflow-hidden rounded-full bg-black/70 border border-amber-500/25">
             <div
               className="h-full rounded-full transition-all duration-500 reflux-liquid-bar"
               style={{
                 width: `${pct}%`,
                 background:
                   pct >= 80
-                    ? 'linear-gradient(90deg, #F43F5E, #A855F7)'
+                    ? 'linear-gradient(90deg, #E11D48, #881337)'
                     : pct >= 50
-                      ? 'linear-gradient(90deg, #F59E0B, #F43F5E)'
-                      : 'linear-gradient(90deg, #38BDF8, #A855F7)',
+                      ? 'linear-gradient(90deg, #F59E0B, #E11D48)'
+                      : 'linear-gradient(90deg, #FDE047, #D97706)',
               }}
             />
           </div>
           {matchState?.mode === 'solo' && !seat.isBoss && (
-            <div className="flex items-center gap-1 text-[10px] text-amber-200">
-              <span>{Array.from({ length: Math.max(0, seat.candles) }).map(() => '🕯️').join('') || '0 🕯️'}</span>
-              <span className="text-violet-300">· LV.{matchState.soloProfileLevel}</span>
+            <div className="flex items-center gap-1.5 pt-0.5">
+              <SoulCandleCluster count={seat.candles} />
+              <span className="text-[10px] font-bold text-amber-300/80">· LV.{matchState.soloProfileLevel}</span>
             </div>
           )}
         </div>
@@ -1087,7 +1101,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Pandemonium Bar · Drunken Goddess Reflux"
-      className={`fixed inset-0 z-[11500] flex flex-col bg-[radial-gradient(ellipse_at_top,#2D0B3B_0%,#13051E_52%,#07020D_100%)] text-white overflow-hidden select-none ${
+      className={`fixed inset-0 z-[11500] flex flex-col bg-[#090406] text-amber-50 overflow-hidden select-none ${
         shakeActive ? 'reflux-shake' : ''
       }`}
       onPointerDown={(e) => {
@@ -1096,6 +1110,9 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
       }}
       onClick={(e) => e.stopPropagation()}
     >
+      {/* Full-bleed Gothic Hell-Bar interior backdrop */}
+      <PandemoniumBarBackdrop />
+
       {/* Tipsy screen vignette when player intoxication >= 65% */}
       {selfSeat &&
         selfSeat.intoxication / Math.max(1, selfSeat.maxIntoxication) >= 0.65 && (
@@ -1104,7 +1121,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
             className="pointer-events-none fixed inset-0 z-[11510] reflux-tipsy-vignette"
             style={{
               background:
-                'radial-gradient(ellipse at center, transparent 52%, rgba(190,18,60,0.42) 84%, rgba(88,28,135,0.68) 100%)',
+                'radial-gradient(ellipse at center, transparent 50%, rgba(159,18,57,0.44) 84%, rgba(69,10,10,0.72) 100%)',
             }}
           />
         )}
@@ -1114,17 +1131,17 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
         <div
           key={toastBanner.id}
           data-testid="reflux-achievement-toast"
-          className={`fixed left-1/2 top-16 z-[11650] flex items-center gap-3 rounded-2xl border px-4 py-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.65)] backdrop-blur-md reflux-toast-slide max-w-[92vw] ${
+          className={`fixed left-1/2 top-16 z-[11650] flex items-center gap-3 rounded-xl border-2 px-4 py-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.75)] backdrop-blur-md reflux-toast-slide max-w-[92vw] ${
             toastBanner.tone === 'achievement'
-              ? 'border-amber-300/80 bg-[linear-gradient(135deg,rgba(69,26,3,0.96),rgba(46,16,101,0.96))] text-amber-100'
+              ? 'border-amber-400/90 bg-[linear-gradient(135deg,rgba(48,20,10,0.97),rgba(24,8,12,0.97))] text-amber-100'
               : toastBanner.tone === 'bet'
-                ? 'border-emerald-300/75 bg-[linear-gradient(135deg,rgba(6,78,59,0.95),rgba(30,27,75,0.95))] text-emerald-100'
-                : 'border-fuchsia-300/80 bg-[linear-gradient(135deg,rgba(88,28,135,0.96),rgba(136,19,55,0.96))] text-fuchsia-100'
+                ? 'border-emerald-400/80 bg-[linear-gradient(135deg,rgba(6,58,44,0.96),rgba(18,14,12,0.96))] text-emerald-100'
+                : 'border-rose-400/85 bg-[linear-gradient(135deg,rgba(76,12,24,0.97),rgba(28,8,12,0.97))] text-rose-100'
           }`}
         >
           <span className="text-2xl shrink-0">{toastBanner.icon}</span>
           <div className="min-w-0">
-            <div className="text-xs font-black leading-tight">
+            <div className="reflux-font-display text-xs font-black leading-tight text-amber-200">
               {t(toastBanner.titleVi, toastBanner.titleEn)}
             </div>
             <div className="text-[10.5px] opacity-90 leading-snug">
@@ -1139,7 +1156,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
         {cheers.map((ch) => (
           <div
             key={ch.id}
-            className="reflux-cheer-float inline-flex items-center gap-1.5 rounded-full border border-amber-300/60 bg-[#1B0829]/90 px-3.5 py-1 text-xs font-bold text-amber-100 shadow-lg"
+            className="reflux-cheer-float inline-flex items-center gap-1.5 rounded-full border border-amber-400/65 bg-[#1b0b0c]/92 px-3.5 py-1 text-xs font-bold text-amber-100 shadow-lg"
           >
             <span className="text-base">{ch.emoji}</span>
             <span className="text-rose-300">{ch.senderName}:</span>
@@ -1149,31 +1166,31 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
       </div>
 
       {/* Top HUD Bar */}
-      <header className="relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-fuchsia-500/25 bg-[#0B0314]/85 px-4 py-2.5 backdrop-blur-md">
+      <header className="relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/35 bg-[#120708]/92 px-4 py-2.5 backdrop-blur-md shadow-[0_6px_22px_rgba(0,0,0,0.6)]">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-rose-600 to-purple-700 text-base shadow">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-400/55 bg-gradient-to-br from-rose-900 to-stone-950 text-base shadow">
             🍷
           </span>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-sm font-black tracking-wide text-amber-200">
-                PANDEMONIUM REFLUX
+              <span className="reflux-font-display text-sm sm:text-base font-black tracking-[0.06em] text-amber-200">
+                DRUNKEN GODDESS REFLUX
               </span>
               {matchState && (
-                <span className="rounded-full bg-rose-600/85 px-2 py-0.5 font-mono-tech text-[10px] font-bold uppercase">
+                <span className="rounded-sm border border-amber-400/50 bg-rose-900/80 px-2 py-0.5 font-mono-tech text-[10px] font-bold uppercase text-amber-100">
                   {matchState.mode.toUpperCase()}
                 </span>
               )}
               {isSpectator && (
-                <span className="rounded-full bg-violet-600/85 px-2 py-0.5 text-[10px] font-bold inline-flex items-center gap-1">
+                <span className="rounded-sm border border-amber-400/45 bg-stone-900/90 px-2 py-0.5 text-[10px] font-bold inline-flex items-center gap-1 text-amber-200">
                   <Eye className="h-3 w-3" />
                   {t('Đang xem', 'Spectating')}
                 </span>
               )}
             </div>
             {matchState && matchState.phase !== 'lobby' && (
-              <p className="text-[11px] text-violet-200/80">
-                {t(`Màn ${matchState.round} · Lượt ${matchState.turnNumber}`, `Round ${matchState.round} · Turn ${matchState.turnNumber}`)}
+              <p className="text-[11px] text-amber-200/70">
+                {t(`Tầng ${matchState.round} · Lượt ${matchState.turnNumber}`, `Round ${matchState.round} · Turn ${matchState.turnNumber}`)}
                 {activeSeat ? ` · ${t('Tới lượt', 'Active')}: ${activeSeat.name}` : ''}
               </p>
             )}
@@ -1188,22 +1205,22 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                 type="button"
                 data-testid="reflux-spectator-count-btn"
                 onClick={() => setShowSpectatorList((v) => !v)}
-                className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-violet-400/35 bg-violet-950/60 hover:bg-violet-900/70 text-xs font-bold text-violet-100 cursor-pointer"
+                className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-[#1e0d0f]/85 hover:bg-[#2c1416] text-xs font-bold text-amber-100 cursor-pointer"
               >
-                <Eye className="h-3.5 w-3.5 text-rose-300" />
+                <Eye className="h-3.5 w-3.5 text-rose-400" />
                 <span>{matchState.spectators.length}</span>
               </button>
               {showSpectatorList && (
-                <div className="absolute right-0 top-10 z-50 w-52 rounded-xl border border-violet-400/40 bg-[#120621] p-2.5 shadow-2xl">
-                  <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-300">
+                <div className="absolute right-0 top-10 z-50 w-52 rounded-xl border border-amber-500/50 bg-[#16090b] p-2.5 shadow-2xl">
+                  <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
                     {t('Khán giả trực tiếp', 'Live Spectators')} ({matchState.spectators.length})
                   </div>
                   {matchState.spectators.length === 0 ? (
-                    <p className="text-[11px] text-slate-400">{t('Chưa có ai xem.', 'No spectators yet.')}</p>
+                    <p className="text-[11px] text-amber-100/55">{t('Chưa có ai xem.', 'No spectators yet.')}</p>
                   ) : (
                     <ul className="space-y-1 max-h-40 overflow-y-auto">
                       {matchState.spectators.map((sp) => (
-                        <li key={sp.id} className="flex items-center gap-1.5 text-xs text-slate-100">
+                        <li key={sp.id} className="flex items-center gap-1.5 text-xs text-amber-50">
                           <img
                             src={getChibiById(sp.avatarId || 'nian').image}
                             alt={sp.name}
@@ -1228,7 +1245,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
               className={`h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
                 spectatorXRayOn
                   ? 'border-amber-400 bg-amber-500/25 text-amber-200'
-                  : 'border-white/20 bg-white/5 text-slate-300'
+                  : 'border-amber-500/25 bg-black/35 text-amber-100/65'
               }`}
             >
               {spectatorXRayOn ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
@@ -1243,10 +1260,10 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
             type="button"
             data-testid="reflux-codex-btn"
             onClick={() => setCodexOpen(true)}
-            className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-950/50 hover:bg-amber-900/60 text-xs font-bold text-amber-200 cursor-pointer"
-            title={t('Hồ sơ, Thành tựu & Luật', 'Profile, Achievements & Rules')}
+            className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-amber-400/55 bg-[#2a140d]/85 hover:bg-[#3a1c11] text-xs font-bold text-amber-200 cursor-pointer"
+            title={t('Hồ sơ, Thành tựu & Cẩm nang', 'Profile, Achievements & Codex')}
           >
-            <Trophy className="h-3.5 w-3.5" />
+            <Trophy className="h-3.5 w-3.5 text-amber-300" />
             <span className="hidden md:inline">
               {t('Hồ Sơ', 'Codex')} · LV.{profile.level}
             </span>
@@ -1255,7 +1272,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
           <button
             type="button"
             onClick={() => setShowSidebar((v) => !v)}
-            className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/5 hover:bg-white/15 text-xs font-bold cursor-pointer"
+            className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-[#1c0c0e]/80 hover:bg-[#2c1517] text-xs font-bold text-amber-100 cursor-pointer"
           >
             <MessageSquare className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{t('Log & Chat', 'Log & Chat')}</span>
@@ -1272,8 +1289,8 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
               }}
               className={`h-8 pl-2.5 pr-2 inline-flex items-center gap-1.5 rounded-l-lg border text-xs font-bold cursor-pointer ${
                 musicOn
-                  ? 'border-fuchsia-400/50 bg-fuchsia-950/60 text-fuchsia-200 hover:bg-fuchsia-900/70'
-                  : 'border-white/20 bg-white/5 text-slate-400 hover:bg-white/15'
+                  ? 'border-amber-400/55 bg-[#2b1014]/90 text-amber-200 hover:bg-[#3d161b]'
+                  : 'border-amber-500/20 bg-black/35 text-amber-100/45 hover:bg-white/10'
               }`}
               title={musicOn ? t('Tắt nhạc quán (M)', 'Mute Bar Music (M)') : t('Bật nhạc quán (M)', 'Unmute Bar Music (M)')}
               aria-label={musicOn ? t('Tắt nhạc quán', 'Mute Bar Music') : t('Bật nhạc quán', 'Unmute Bar Music')}
@@ -1281,9 +1298,9 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
               <Music className="h-3.5 w-3.5" />
               {musicOn && (
                 <span className="inline-flex items-end gap-[2px] h-3" aria-hidden="true">
-                  <span className="w-[2px] h-2 bg-fuchsia-300 rounded-full reflux-eq-bar" />
-                  <span className="w-[2px] h-3 bg-rose-300 rounded-full reflux-eq-bar" style={{ animationDelay: '160ms' }} />
-                  <span className="w-[2px] h-2.5 bg-amber-300 rounded-full reflux-eq-bar" style={{ animationDelay: '320ms' }} />
+                  <span className="w-[2px] h-2 bg-amber-300 rounded-full reflux-eq-bar" />
+                  <span className="w-[2px] h-3 bg-rose-400 rounded-full reflux-eq-bar" style={{ animationDelay: '160ms' }} />
+                  <span className="w-[2px] h-2.5 bg-amber-200 rounded-full reflux-eq-bar" style={{ animationDelay: '320ms' }} />
                 </span>
               )}
               <span className="hidden sm:inline">{musicOn ? t('Nhạc Quán', 'BGM') : t('Tắt nhạc', 'Muted')}</span>
@@ -1291,15 +1308,15 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
             <button
               type="button"
               onClick={() => setShowMusicPopover((v) => !v)}
-              className="h-8 px-1.5 rounded-r-lg border border-l-0 border-fuchsia-400/35 bg-fuchsia-950/45 hover:bg-fuchsia-900/60 text-[10px] font-bold text-fuchsia-200 cursor-pointer"
+              className="h-8 px-1.5 rounded-r-lg border border-l-0 border-amber-400/40 bg-[#210c10]/85 hover:bg-[#341418] text-[10px] font-bold text-amber-200 cursor-pointer"
               aria-label={t('Chỉnh âm lượng nhạc quán', 'Adjust bar music volume')}
             >
               ▾
             </button>
             {showMusicPopover && (
-              <div className="absolute right-0 top-10 z-50 w-52 rounded-xl border border-fuchsia-400/45 bg-[#120621]/95 p-3 shadow-2xl space-y-2.5">
+              <div className="absolute right-0 top-10 z-50 w-52 rounded-xl border border-amber-400/50 bg-[#16090b]/98 p-3 shadow-2xl space-y-2.5">
                 <div className="flex items-center justify-between text-[10.5px] font-bold">
-                  <span className="text-fuchsia-200">{t('Âm lượng nhạc quán', 'Bar BGM Volume')}</span>
+                  <span className="text-amber-200">{t('Âm lượng nhạc quán', 'Bar BGM Volume')}</span>
                   <span className="font-mono-tech text-amber-300">{musicVolume}%</span>
                 </div>
                 <input
@@ -1313,11 +1330,11 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                     setMusicVolume(v);
                     if (v > 0 && !musicOn) setMusicOn(true);
                   }}
-                  className="w-full accent-fuchsia-400 cursor-pointer"
+                  className="w-full accent-amber-400 cursor-pointer"
                 />
-                <div className="flex items-center justify-between text-[10px] text-violet-200/80">
+                <div className="flex items-center justify-between text-[10px] text-amber-100/75">
                   <span>{t('Tâm trạng nhạc:', 'Mood:')}</span>
-                  <span className="rounded-full bg-fuchsia-500/25 border border-fuchsia-400/40 px-2 py-0.5 font-black uppercase text-fuchsia-200">
+                  <span className="rounded-sm bg-rose-900/60 border border-amber-400/45 px-2 py-0.5 font-black uppercase text-amber-200">
                     {musicIntensityLabel === 'lobby'
                       ? 'Lounge'
                       : musicIntensityLabel === 'tension'
@@ -1332,17 +1349,17 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
           <button
             type="button"
             onClick={toggleSound}
-            className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-white/20 bg-white/5 hover:bg-white/15 cursor-pointer"
+            className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-amber-500/30 bg-[#1c0c0e]/80 hover:bg-[#2c1517] cursor-pointer"
             aria-label="Toggle audio"
           >
-            {soundOn ? <Volume2 className="h-4 w-4 text-amber-300" /> : <VolumeX className="h-4 w-4 text-slate-400" />}
+            {soundOn ? <Volume2 className="h-4 w-4 text-amber-300" /> : <VolumeX className="h-4 w-4 text-amber-100/40" />}
           </button>
 
           <button
             type="button"
             data-testid="reflux-leave-btn"
             onClick={handleLeave}
-            className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-950/60 hover:bg-rose-800/70 text-xs font-bold text-rose-100 cursor-pointer"
+            className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-rose-500/55 bg-rose-950/75 hover:bg-rose-800/80 text-xs font-bold text-rose-100 cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>{t('Rời quán', 'Leave')}</span>
@@ -1355,38 +1372,38 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
         <div className="flex-1 flex flex-col justify-between overflow-y-auto p-3 sm:p-5 gap-3">
           {/* Loading / No Live Match States */}
           {!matchState && (
-            <div className="m-auto max-w-md rounded-2xl border border-violet-400/40 bg-[#180729]/95 p-6 text-center space-y-4 shadow-2xl">
+            <div className="m-auto max-w-md rounded-3xl p-6 text-center space-y-4 reflux-scoreboard">
               {waitingForLive ? (
                 <>
-                  <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-rose-500 border-t-transparent" />
-                  <p className="text-sm font-bold text-violet-100">
-                    {t('Đang kết nối bàn rượu trực tiếp...', 'Connecting to live bar match...')}
+                  <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-amber-400 border-t-transparent" />
+                  <p className="text-sm font-bold text-amber-100">
+                    {t('Đang kết nối bàn rượu Pandemonium...', 'Connecting to live Pandemonium table...')}
                   </p>
                 </>
               ) : noLiveMatchFound ? (
                 <>
                   <div className="text-4xl">🍷</div>
-                  <h3 className="text-base font-extrabold text-amber-200">
-                    {t('Hiện chưa có trận đấu nào đang diễn ra', 'No active match right now')}
+                  <h3 className="reflux-font-display text-lg font-black text-amber-200">
+                    {t('Quán đang vắng khách', 'No active match right now')}
                   </h3>
-                  <p className="text-xs text-violet-200/80">
+                  <p className="text-xs text-amber-100/75 leading-relaxed">
                     {t(
-                      'Bạn có thể tự mở một bàn Solo với Femme Soule hoặc lập phòng 2v2 / 3v3 để bạn bè vào chơi và xem trực tiếp!',
-                      'Start a Solo showdown vs Femme Soule or open a 2v2 / 3v3 lobby for friends to play and spectate!'
+                      'Mở bàn Solo đối đầu Femme Soule hoặc lập phòng 2v2 / 3v3 để bạn bè vào chơi và soi ly trực tiếp!',
+                      'Open a Solo showdown vs Femme Soule or host a 2v2 / 3v3 lobby for friends to play and spectate!'
                     )}
                   </p>
                   <div className="flex flex-col sm:flex-row gap-2 justify-center">
                     <button
                       type="button"
                       onClick={() => handleCreateFresh('solo')}
-                      className="h-9 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-purple-600 text-xs font-bold cursor-pointer"
+                      className="h-9 px-4 rounded-xl border border-amber-300/50 bg-gradient-to-r from-[#9F1239] to-[#B45309] text-xs font-black text-amber-50 cursor-pointer"
                     >
                       {t('Chơi Solo ngay', 'Play Solo Now')}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleCreateFresh('2v2')}
-                      className="h-9 px-4 rounded-xl border border-amber-400/60 bg-amber-500/15 text-xs font-bold text-amber-200 cursor-pointer"
+                      className="h-9 px-4 rounded-xl border border-amber-500/50 bg-[#26120f] text-xs font-bold text-amber-200 cursor-pointer"
                     >
                       {t('Mở phòng 2v2 / 3v3', 'Open 2v2 / 3v3 Lobby')}
                     </button>
@@ -1398,22 +1415,28 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
 
           {/* LOBBY VIEW */}
           {matchState && matchState.phase === 'lobby' && (
-            <div className="m-auto w-full max-w-4xl rounded-3xl border border-fuchsia-400/35 bg-[#160626]/92 p-4 sm:p-6 shadow-2xl space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="m-auto w-full max-w-4xl rounded-3xl border-2 border-amber-500/55 bg-[linear-gradient(165deg,rgba(40,14,16,0.96),rgba(18,7,9,0.97))] p-4 sm:p-6 shadow-[0_24px_70px_rgba(0,0,0,0.8)] space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/20 pb-3.5">
                 <div>
-                  <h2 className="text-lg font-black text-amber-200">
-                    {t('Sảnh Tửu Quán Pandemonium', 'Pandemonium Tavern Lobby')}
+                  <p className="font-mono-tech text-[9.5px] font-bold tracking-[0.22em] text-amber-400/80 uppercase">
+                    PANDEMONIUM BAR · VIP CHAMBER
+                  </p>
+                  <h2 className="reflux-font-display text-xl sm:text-2xl font-black text-amber-200 tracking-wide">
+                    DRUNKEN GODDESS REFLUX
                   </h2>
-                  <p className="text-xs text-violet-200/80">
+                  <p className="mt-0.5 text-xs italic text-rose-200/85">
+                    “Surrender your life to me, darling. Let&apos;s spend eternity together.”
+                  </p>
+                  <p className="mt-1 text-[11px] text-amber-100/65">
                     {t(
-                      `Chủ phòng: ${matchState.hostName} · Chỗ trống sẽ tự điền Bot AI khi bắt đầu`,
+                      `Chủ phòng: ${matchState.hostName} · Ghế trống sẽ tự điền Bot AI khi bắt đầu`,
                       `Host: ${matchState.hostName} · Empty seats auto-fill with AI bots on start`
                     )}
                   </p>
                 </div>
 
                 {/* Mode selector */}
-                <div className="inline-flex rounded-xl border border-white/15 bg-black/40 p-1 gap-1">
+                <div className="inline-flex rounded-xl border border-amber-500/35 bg-black/45 p-1 gap-1">
                   {(['solo', '2v2', '3v3'] as const).map((m) => (
                     <button
                       key={m}
@@ -1421,10 +1444,10 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                       disabled={!isHost}
                       data-testid={`reflux-mode-${m}`}
                       onClick={() => dispatchAction({ type: 'set_mode', mode: m })}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase transition-colors ${
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold uppercase transition-colors ${
                         matchState.mode === m
-                          ? 'bg-gradient-to-r from-rose-600 to-purple-600 text-white shadow'
-                          : 'text-slate-300 hover:bg-white/10'
+                          ? 'bg-gradient-to-r from-[#9F1239] to-[#B45309] text-amber-50 shadow border border-amber-300/45'
+                          : 'text-amber-100/65 hover:bg-white/10'
                       } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-75'}`}
                     >
                       {m}
@@ -1443,21 +1466,21 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                       key={team}
                       className={`rounded-2xl border p-3.5 space-y-2.5 ${
                         isRed
-                          ? 'border-rose-500/40 bg-rose-950/25'
-                          : 'border-sky-500/40 bg-sky-950/25'
+                          ? 'border-amber-500/45 bg-[#24100e]/65'
+                          : 'border-rose-500/45 bg-[#260910]/65'
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className={`text-xs font-black uppercase tracking-wider ${isRed ? 'text-rose-300' : 'text-sky-300'}`}>
+                        <span className={`reflux-font-display text-xs font-black uppercase tracking-wider ${isRed ? 'text-amber-300' : 'text-rose-300'}`}>
                           {matchState.mode === 'solo'
                             ? isRed
-                              ? t('Bạn', 'Player')
+                              ? t('Bạn · Challenger', 'You · Challenger')
                               : 'Boss · Femme Soule'
                             : isRed
-                              ? t('Team Đỏ', 'Red Team')
-                              : t('Team Xanh', 'Blue Team')}
+                              ? t('Team Vàng Đỏ (Team A)', 'Crimson Gold (Team A)')
+                              : t('Team Huyết Hồng (Team B)', 'Blood Rose (Team B)')}
                         </span>
-                        <Users className={`h-3.5 w-3.5 ${isRed ? 'text-rose-300' : 'text-sky-300'}`} />
+                        <Users className={`h-3.5 w-3.5 ${isRed ? 'text-amber-300' : 'text-rose-300'}`} />
                       </div>
 
                       <div className="space-y-2">
@@ -1467,7 +1490,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                           return (
                             <div
                               key={seat.seatKey}
-                              className="flex items-center justify-between gap-2 rounded-xl border border-white/12 bg-black/35 px-3 py-2"
+                              className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/20 bg-black/45 px-3 py-2"
                             >
                               <div className="flex items-center gap-2 min-w-0">
                                 {seat.playerId ? (
@@ -1475,21 +1498,21 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                                     <img
                                       src={getSeatAvatarSrc(seat, femmeSprites)}
                                       alt={seat.name}
-                                      className="h-9 w-9 rounded-lg object-contain bg-white/10"
+                                      className="h-9 w-9 rounded-lg object-contain bg-black/40 border border-amber-500/25"
                                     />
                                     <div className="min-w-0">
                                       <div className="flex items-center gap-1">
-                                        <span className="truncate text-xs font-bold text-white">
+                                        <span className="truncate text-xs font-bold text-amber-50">
                                           {seat.name}
                                         </span>
-                                        {seat.isBot && <Bot className="h-3 w-3 text-violet-300 shrink-0" />}
+                                        {seat.isBot && <Bot className="h-3 w-3 text-amber-300 shrink-0" />}
                                         {seat.playerId === matchState.hostId && (
                                           <Crown className="h-3 w-3 text-amber-300 shrink-0" />
                                         )}
                                       </div>
-                                      <span className="text-[10px] text-slate-400">
+                                      <span className="text-[10px] text-amber-200/60">
                                         {seat.isBoss
-                                          ? 'Nữ Quỷ Tửu Quán'
+                                          ? t('Nữ Thần Tửu Quán · Bartender', 'Goddess of Pandemonium')
                                           : seat.isBot
                                             ? 'Bot AI'
                                             : isMine
@@ -1499,7 +1522,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                                     </div>
                                   </>
                                 ) : (
-                                  <span className="text-xs italic text-slate-400">
+                                  <span className="text-xs italic text-amber-100/45">
                                     {t('Ghế trống', 'Open seat')} ({seat.seatKey})
                                   </span>
                                 )}
@@ -1511,7 +1534,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => dispatchAction({ type: 'join_seat', seatKey: seat.seatKey })}
-                                      className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-[11px] font-bold cursor-pointer"
+                                      className="h-7 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-[11px] font-bold cursor-pointer"
                                     >
                                       {t('Ngồi', 'Sit')}
                                     </button>
@@ -1520,7 +1543,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => dispatchAction({ type: 'toggle_bot', seatKey: seat.seatKey })}
-                                      className="h-7 px-2 rounded-lg border border-violet-400/40 bg-violet-950/60 hover:bg-violet-800/70 text-[11px] font-bold text-violet-200 cursor-pointer"
+                                      className="h-7 px-2 rounded-lg border border-amber-500/40 bg-[#2a1510] hover:bg-[#3a1d15] text-[11px] font-bold text-amber-200 cursor-pointer"
                                     >
                                       {seat.isBot ? t('Gỡ Bot', 'Remove AI') : t('+ Bot AI', '+ AI')}
                                     </button>
@@ -1537,11 +1560,11 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
               </div>
 
               {/* Lobby Settings */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/30 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/25 bg-black/40 px-4 py-3">
                 <div className="flex flex-wrap items-center gap-4 text-xs">
                   {matchState.mode !== 'solo' && (
                     <div className="flex items-center gap-2">
-                      <span className="text-slate-300 font-semibold">{t('Giới hạn say:', 'Max Intox:')}</span>
+                      <span className="text-amber-100/80 font-semibold">{t('Giới hạn say:', 'Max Intox:')}</span>
                       {[16, 20, 26].map((val) => (
                         <button
                           key={val}
@@ -1550,8 +1573,8 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                           onClick={() => dispatchAction({ type: 'set_settings', maxIntoxSetting: val })}
                           className={`px-2 py-0.5 rounded font-bold ${
                             matchState.maxIntoxSetting === val
-                              ? 'bg-amber-400 text-slate-950'
-                              : 'bg-white/10 text-slate-200'
+                              ? 'bg-amber-400 text-stone-950'
+                              : 'bg-white/10 text-amber-100/75'
                           } ${isHost ? 'cursor-pointer' : 'opacity-70 cursor-default'}`}
                         >
                           {val}
@@ -1573,7 +1596,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                       }
                       className="accent-rose-500"
                     />
-                    <span className="text-violet-100 font-semibold">
+                    <span className="text-amber-100 font-semibold">
                       {t('Cho khán giả soi ly (X-Ray)', 'Allow Spectator X-Ray')}
                     </span>
                   </label>
@@ -1594,7 +1617,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                         className="accent-amber-500"
                       />
                       <span className="text-amber-200 font-semibold">
-                        {t('Luật Quỷ (Chaos Rules)', 'Chaos Bar Rules')}
+                        {t("Femme's Deception (Chaos)", "Femme's Deception (Chaos)")}
                       </span>
                     </label>
                   )}
@@ -1605,7 +1628,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                     <button
                       type="button"
                       onClick={() => dispatchAction({ type: 'leave_seat' })}
-                      className="h-9 px-3 rounded-xl border border-violet-400/40 bg-violet-950/60 hover:bg-violet-900 text-xs font-bold text-violet-100 cursor-pointer"
+                      className="h-9 px-3 rounded-xl border border-amber-500/40 bg-[#26120f] hover:bg-[#381b15] text-xs font-bold text-amber-100 cursor-pointer"
                     >
                       👁 {t('Chuyển sang Xem', 'Spectate')}
                     </button>
@@ -1616,9 +1639,9 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                       type="button"
                       data-testid="reflux-start-match-btn"
                       onClick={() => dispatchAction({ type: 'start_match' })}
-                      className="h-9 px-5 rounded-xl bg-gradient-to-r from-amber-500 via-rose-600 to-purple-600 hover:brightness-110 text-xs font-black tracking-wide text-white shadow-lg cursor-pointer"
+                      className="h-9 px-6 rounded-xl border border-amber-300/60 bg-gradient-to-r from-[#9F1239] via-[#B45309] to-[#7F1D1D] hover:brightness-110 text-xs font-black tracking-wide text-amber-50 shadow-lg cursor-pointer"
                     >
-                      {t('Bắt đầu trận đấu!', 'Start Match!')}
+                      {t('Mở Tiệc Rượu!', 'Enter Pandemonium!')}
                     </button>
                   )}
                 </div>
@@ -1629,53 +1652,73 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
           {/* ACTIVE ARENA VIEW */}
           {matchState && matchState.phase !== 'lobby' && (
             <>
-              {/* Upper Team / Solo Femme Soule Heroine Showcase */}
+              {/* Upper Stage: Solo 3-Column Hell-Bar OR 2v2/3v3 Team Cards */}
               {matchState.mode === 'solo' && upperSeats[0] ? (
                 (() => {
                   const boss = upperSeats[0];
-                  const pct = Math.min(100, Math.round((boss.intoxication / Math.max(1, boss.maxIntoxication)) * 100));
+                  const player = selfSeat ?? lowerSeats[0] ?? null;
+                  const bossPct = Math.min(100, Math.round((boss.intoxication / Math.max(1, boss.maxIntoxication)) * 100));
+                  const bossMargin = Math.max(0, boss.maxIntoxication - boss.intoxication - 1);
+                  const playerPct = player
+                    ? Math.min(100, Math.round((player.intoxication / Math.max(1, player.maxIntoxication)) * 100))
+                    : 0;
+                  const playerMargin = player
+                    ? Math.max(0, player.maxIntoxication - player.intoxication - 1)
+                    : 0;
+                  const ruleId = matchState.activeBarRule ?? 'straight';
+                  const ruleDef = BAR_RULE_CATALOG[ruleId];
+                  const keys = matchState.keysCollected ?? [];
+                  const souls = matchState.sinSouls ?? [];
+
                   const portrait =
                     matchState.phase === 'resolve' && matchState.lastResolution?.targetKo
                       ? femmeSprites.drunk ?? FEMME_SOULE_REFLUX_SPRITES.drunk
                       : matchState.phase === 'offer'
                         ? femmeSprites.coin ?? FEMME_SOULE_REFLUX_SPRITES.coin
                         : getSeatAvatarSrc(boss, femmeSprites);
+
                   const quote = (() => {
                     if (matchState.phase === 'offer') {
+                      if (matchState.turnNumber <= 1 && matchState.round === 1) {
+                        return t(
+                          'Hãy giao linh hồn cho em đi cưng~ Chọn rượu rồi khóa bàn để bắt đầu ván này!',
+                          "Surrender your life to me, darling. Pick the bottles and lock in!"
+                        );
+                      }
                       return t(
-                        'Bạn chọn rượu đi cưng~ Xáo xong em Femi sẽ chọn ly còn lại uống cùng!',
-                        'Pick the drinks, darling~ After shuffling, I will drink from what you leave!'
+                        'Chọn rượu đi cưng~ Xáo xong em Femi sẽ bốc ly còn lại uống cùng!',
+                        'Pick your drinks, darling~ After shuffling, I drink from what you leave!'
                       );
                     }
                     if (matchState.phase === 'shuffle') {
                       return t(
-                        'Uống cho tới khi trào linh hồn nhé… ly đang xáo đấy!',
-                        'Drink till a soul spills… watch the glasses shuffle!'
+                        'Nhìn kỹ những chiếc ly pha lê nhé… say tràn bờ là trào linh hồn đấy!',
+                        'Keep your eyes on the crystal shots… spill past the limit and lose your soul!'
                       );
                     }
                     if (matchState.phase === 'pick') {
                       return t(
-                        'Bạn chọn ly trước đi~ Ly còn lại cứ để em Femi lo!',
-                        'You choose first, darling~ Leave the rest to me!'
+                        'Bạn chọn 1 ly trước đi~ Ly còn lại cứ để em Femi lo!',
+                        'Pick a shot first, darling~ Leave the rest to Femme!'
                       );
                     }
                     if (matchState.phase === 'resolve') {
                       if (!revealReady) {
-                        return t('Hì hì… để em Femi bốc ly còn lại uống thử nào~', 'Hehe… picking my shot from the rest~');
+                        return t('Hì hì… để em Femi uống thử ly còn lại nào~', 'Hehe… tasting what you left for me~');
                       }
                       if (matchState.lastResolution?.targetOverkill) {
-                        return t('Áaa!! Nặng quá… em Femi trào linh hồn mất rồi!!', 'Aah!! Too strong… I spilled my soul!!');
+                        return t('Áaa!! OVERKILL… linh hồn em trào mất rồi!!', 'Aah!! OVERKILL… my soul is spilling!!');
                       }
                       if (matchState.lastResolution?.targetKo) {
-                        return t('Ư… say mèm rồi… cưng thắng màn này đấy…', 'Ugh… blacked out… you win this round…');
+                        return t('Ư… say mèm rồi… cưng thắng tầng này đấy…', 'Ugh… blacked out… you cleared this round…');
                       }
                       if (matchState.lastResolution?.activeKo) {
-                        return t('Chưa gì đã gục rồi sao cưng~? Cạn tiếp đi!', 'Blacked out already, darling~?');
+                        return t('Chưa gì đã gục rồi sao cưng~? Cạn tiếp đi!', 'Fell already, darling~? Pour another!');
                       }
-                      return t('Chà… cũng phê đấy! Dọn 3 ly tiếp theo đi cưng~', 'Mmm… that hits nice! Deal the next 3 shots~');
+                      return t('Chà… cũng phê đấy! Dọn 3 chai tiếp theo đi cưng~', 'Mmm… burns so sweet! Deal the next 3~');
                     }
                     if (matchState.phase === 'shop') {
-                      return t('Hừm… ghé tiệm linh hồn rồi đấu tiếp màn sau nha~', 'Visit the soul shop, then come back for more~');
+                      return t('Ghé quầy linh hồn, tìm Black Bunny rồi lên tầng tiếp nhé~', 'Browse the bar, spot the Black Bunny, then challenge me again~');
                     }
                     return t('Cạn ly lần nữa nào, cưng~', 'One more round, darling~');
                   })();
@@ -1683,52 +1726,191 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                   return (
                     <div
                       data-testid="reflux-femme-hero-card"
-                      className="mx-auto w-full max-w-2xl rounded-3xl border border-rose-500/45 bg-[linear-gradient(135deg,rgba(52,10,42,0.92),rgba(21,5,32,0.95))] p-3.5 sm:p-4 shadow-[0_14px_38px_rgba(244,63,94,0.22)] flex flex-col sm:flex-row items-center gap-4"
+                      className="mx-auto w-full max-w-5xl grid grid-cols-1 lg:grid-cols-[215px_1fr_248px] gap-3 items-stretch"
                     >
-                      <div className="relative shrink-0">
-                        <img
-                          src={portrait}
-                          alt="Femme Soule"
-                          draggable={false}
-                          className={`h-24 w-24 sm:h-28 sm:w-28 rounded-2xl bg-black/35 object-contain p-1 border border-rose-400/40 shadow-[0_0_24px_rgba(244,63,94,0.35)] ${
-                            boss.knockedOut || pct >= 80 ? 'animate-pulse' : ''
-                          }`}
-                        />
-                        <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-gradient-to-r from-rose-600 to-purple-600 px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-wider shadow">
-                          {t(`Màn ${matchState.round}`, `Round ${matchState.round}`)}
-                        </span>
-                      </div>
-                      <div className="flex-1 min-w-0 w-full space-y-2 text-center sm:text-left">
-                        <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2">
-                          <div>
-                            <h3 className="text-sm sm:text-base font-black text-rose-200">
-                              Femme Soule <span className="text-xs font-semibold text-amber-300">(Em Femi)</span>
-                            </h3>
-                            <p className="text-[10.5px] text-violet-200/75">
-                              {t('Chỉ uống ly còn lại sau khi bạn chọn', 'Only drinks from the glass(es) you leave')}
-                            </p>
+                      {/* LEFT: FEMME'S DECEPTION Rule Plaque */}
+                      <div className="rounded-2xl p-3 reflux-scoreboard flex flex-col justify-between gap-2 text-left">
+                        <div className="space-y-1.5">
+                          <div className="border-b border-amber-500/25 pb-1 flex items-center justify-between">
+                            <span className="font-mono-tech text-[9.5px] font-bold tracking-[0.16em] text-amber-400 uppercase">
+                              FEMME&apos;S DECEPTION
+                            </span>
+                            <span className="font-mono-tech text-[9px] text-amber-200/60">
+                              R{matchState.round}
+                            </span>
                           </div>
-                          <span className="rounded-full bg-black/50 border border-rose-400/40 px-2.5 py-0.5 text-xs font-black text-rose-200">
-                            🍺 {boss.intoxication} / {boss.maxIntoxication}
+                          <div
+                            data-testid="reflux-bar-rule-badge"
+                            title={t(ruleDef.descVi, ruleDef.descEn)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-black w-full"
+                            style={{
+                              borderColor: `${ruleDef.accentColor}77`,
+                              backgroundColor: `${ruleDef.accentColor}1a`,
+                              color: ruleDef.accentColor,
+                            }}
+                          >
+                            <span className="text-sm">{ruleDef.icon}</span>
+                            <span className="truncate">{t(ruleDef.nameVi, ruleDef.nameEn)}</span>
+                          </div>
+                          <p className="text-[10.5px] text-amber-100/75 leading-snug">
+                            {t(ruleDef.descVi, ruleDef.descEn)}
+                          </p>
+                        </div>
+
+                        <div className="border-t border-amber-500/15 pt-2 flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                          <span className="font-mono-tech text-amber-300/80">
+                            {t(`Màn ${matchState.round} · Lượt ${matchState.turnNumber}`, `Round ${matchState.round} · Turn ${matchState.turnNumber}`)}
+                          </span>
+                          <span className="rounded bg-rose-950/75 border border-rose-500/40 px-1.5 py-0.5 font-bold text-rose-200">
+                            {matchState.phase.toUpperCase()}
                           </span>
                         </div>
-                        <div className="h-3 w-full overflow-hidden rounded-full bg-black/60 border border-white/15">
-                          <div
-                            className="h-full rounded-full transition-all duration-500 reflux-liquid-bar"
-                            style={{
-                              width: `${pct}%`,
-                              background:
-                                pct >= 80
-                                  ? 'linear-gradient(90deg, #F43F5E, #A855F7)'
-                                  : pct >= 50
-                                    ? 'linear-gradient(90deg, #F59E0B, #F43F5E)'
-                                    : 'linear-gradient(90deg, #EC4899, #9333EA)',
-                            }}
+                      </div>
+
+                      {/* CENTER: Tall Femme Soule Showcase + Visual-Novel Dialogue Bar */}
+                      <div className="relative rounded-2xl border border-amber-500/40 bg-[radial-gradient(ellipse_at_50%_28%,rgba(190,18,60,0.28),rgba(20,8,11,0.92)_75%)] p-3 flex flex-col items-center justify-between shadow-[0_14px_38px_rgba(0,0,0,0.65)] overflow-hidden">
+                        <div className="relative flex flex-col items-center justify-end pt-1">
+                          <img
+                            src={portrait}
+                            alt="Femme Soule"
+                            draggable={false}
+                            className={`h-28 w-28 sm:h-36 sm:w-36 object-contain drop-shadow-[0_10px_24px_rgba(225,29,72,0.45)] ${
+                              boss.knockedOut || bossPct >= 80 ? 'animate-pulse' : ''
+                            }`}
                           />
                         </div>
-                        <div className="relative rounded-xl border border-rose-300/30 bg-black/40 px-3 py-1.5 text-xs font-semibold text-rose-100 italic">
-                          “{quote}”
+
+                        {/* Visual Novel Dialogue Bar */}
+                        <div className="w-full rounded-xl border border-amber-400/50 bg-[#100608]/92 px-3.5 py-2 shadow-inner mt-1">
+                          <div className="flex items-center justify-between gap-2 mb-0.5">
+                            <span className="reflux-font-display text-[11px] font-black tracking-[0.1em] text-amber-300 uppercase">
+                              FEMME SOULE
+                            </span>
+                            <span className="text-[9.5px] font-semibold text-rose-300/80">
+                              {t('Chỉ uống ly còn lại', 'Drinks remaining glass')}
+                            </span>
+                          </div>
+                          <p className="text-xs sm:text-[12.5px] font-medium italic text-amber-50/95 leading-snug">
+                            “{quote}”
+                          </p>
                         </div>
+                      </div>
+
+                      {/* RIGHT: Antique Brass Wall SCOREBOARD */}
+                      <div className="rounded-2xl p-3 reflux-scoreboard flex flex-col justify-between gap-2.5 text-left">
+                        <div className="border-b border-amber-500/30 pb-1 flex items-center justify-between">
+                          <span className="reflux-font-score text-sm tracking-[0.14em] text-amber-300">
+                            SCOREBOARD
+                          </span>
+                          <span className="text-[10px] font-mono-tech text-amber-200/70">
+                            LV.{matchState.soloProfileLevel}
+                          </span>
+                        </div>
+
+                        {/* Femme Soule Row */}
+                        <div className="space-y-1">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="text-[10.5px] font-extrabold text-rose-300 uppercase tracking-wide">
+                              FEMME
+                            </span>
+                            <div className="flex items-baseline gap-1.5">
+                              <span className="reflux-font-score text-xl leading-none text-rose-200">
+                                {boss.intoxication}/{boss.maxIntoxication}
+                              </span>
+                              <span className="text-[9.5px] font-mono-tech text-amber-300/70">
+                                SAFE {bossMargin}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-black/75 border border-rose-500/30">
+                            <div
+                              className="h-full rounded-full transition-all duration-500 reflux-liquid-bar"
+                              style={{
+                                width: `${bossPct}%`,
+                                background:
+                                  bossPct >= 80
+                                    ? 'linear-gradient(90deg, #E11D48, #881337)'
+                                    : bossPct >= 50
+                                      ? 'linear-gradient(90deg, #F59E0B, #E11D48)'
+                                      : 'linear-gradient(90deg, #FB7185, #BE123C)',
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Player Row */}
+                        {player && (
+                          <div className="space-y-1 border-t border-amber-500/20 pt-2">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="text-[10.5px] font-extrabold text-amber-200 uppercase tracking-wide truncate">
+                                YOU · {player.name}
+                              </span>
+                              <div className="flex items-baseline gap-1.5 shrink-0">
+                                <span className="reflux-font-score text-xl leading-none text-amber-100">
+                                  {player.intoxication}/{player.maxIntoxication}
+                                </span>
+                                <span className="text-[9.5px] font-mono-tech text-emerald-300/80">
+                                  SAFE {playerMargin}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-black/75 border border-amber-500/30">
+                              <div
+                                className="h-full rounded-full transition-all duration-500 reflux-liquid-bar"
+                                style={{
+                                  width: `${playerPct}%`,
+                                  background:
+                                    playerPct >= 80
+                                      ? 'linear-gradient(90deg, #E11D48, #881337)'
+                                      : playerPct >= 50
+                                        ? 'linear-gradient(90deg, #F59E0B, #E11D48)'
+                                        : 'linear-gradient(90deg, #FDE047, #D97706)',
+                                }}
+                              />
+                            </div>
+
+                            <div className="flex items-center justify-between pt-1.5 gap-2">
+                              <SoulCandleCluster count={player.candles} />
+                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-950/60 px-2 py-0.5 text-[10.5px] font-black text-amber-200">
+                                <Coins className="h-3 w-3 text-amber-300" />
+                                {player.coins}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Keys & Sin Souls Badges */}
+                        {(keys.length > 0 || souls.length > 0) && (
+                          <div className="border-t border-amber-500/20 pt-1.5 flex flex-wrap gap-1">
+                            {keys.includes('silver') && (
+                              <span className="rounded border border-slate-300/40 bg-slate-900/80 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-200">
+                                🗝️ Silver
+                              </span>
+                            )}
+                            {keys.includes('golden') && (
+                              <span className="rounded border border-amber-300/60 bg-amber-950/80 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                                🔑 Golden
+                              </span>
+                            )}
+                            {souls.map((soulId) => {
+                              const sDef = SIN_SOUL_CATALOG[soulId];
+                              return (
+                                <span
+                                  key={soulId}
+                                  title={t(`${sDef.nameVi}: ${sDef.descVi}`, `${sDef.nameEn}: ${sDef.descEn}`)}
+                                  className="rounded border px-1.5 py-0.5 text-[9.5px] font-bold"
+                                  style={{
+                                    borderColor: `${sDef.accentColor}66`,
+                                    backgroundColor: `${sDef.accentColor}22`,
+                                    color: sDef.accentColor,
+                                  }}
+                                >
+                                  {sDef.icon}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -1739,56 +1921,27 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                 </div>
               )}
 
-              {/* Center Bar Counter */}
-              <div className="mx-auto w-full max-w-3xl rounded-3xl border border-amber-400/35 bg-[linear-gradient(180deg,rgba(44,14,56,0.88),rgba(20,5,28,0.94))] p-4 sm:p-5 shadow-[0_18px_50px_rgba(0,0,0,0.6)] space-y-4">
-                {/* Active Bar Rule, Keys & Sin Souls HUD Strip */}
-                {(() => {
+              {/* Center Mahogany Bar Counter */}
+              <div className="mx-auto w-full max-w-4xl rounded-3xl reflux-bar-counter p-4 sm:p-5 space-y-4">
+                {/* Active Bar Rule Strip (2v2 / 3v3 only; Solo displays it in the left wall plaque) */}
+                {matchState.mode !== 'solo' && (() => {
                   const ruleId = matchState.activeBarRule ?? 'straight';
                   const ruleDef = BAR_RULE_CATALOG[ruleId];
-                  const keys = matchState.keysCollected ?? [];
-                  const souls = matchState.sinSouls ?? [];
                   return (
                     <div className="flex flex-wrap items-center justify-center gap-1.5 pb-1">
                       <span
                         data-testid="reflux-bar-rule-badge"
                         title={t(ruleDef.descVi, ruleDef.descEn)}
-                        className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-black shadow-sm"
+                        className="inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-[10.5px] font-black shadow-sm"
                         style={{
                           borderColor: `${ruleDef.accentColor}88`,
-                          backgroundColor: `${ruleDef.accentColor}22`,
+                          backgroundColor: `${ruleDef.accentColor}20`,
                           color: ruleDef.accentColor,
                         }}
                       >
                         <span>{ruleDef.icon}</span>
                         <span>{t(ruleDef.nameVi, ruleDef.nameEn)}</span>
                       </span>
-
-                      {matchState.mode === 'solo' && keys.length > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/50 bg-amber-950/60 px-2 py-0.5 text-[10px] font-bold text-amber-200">
-                          {keys.includes('silver') && <span>🗝️ {t('Bạc', 'Silver')}</span>}
-                          {keys.includes('golden') && <span>🔑 {t('Vàng', 'Gold')}</span>}
-                        </span>
-                      )}
-
-                      {matchState.mode === 'solo' &&
-                        souls.map((soulId) => {
-                          const sDef = SIN_SOUL_CATALOG[soulId];
-                          return (
-                            <span
-                              key={soulId}
-                              title={t(`${sDef.nameVi}: ${sDef.descVi}`, `${sDef.nameEn}: ${sDef.descEn}`)}
-                              className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold"
-                              style={{
-                                borderColor: `${sDef.accentColor}66`,
-                                backgroundColor: `${sDef.accentColor}20`,
-                                color: sDef.accentColor,
-                              }}
-                            >
-                              <span>{sDef.icon}</span>
-                              <span className="hidden sm:inline">{soulId}</span>
-                            </span>
-                          );
-                        })}
                     </div>
                   );
                 })()}
@@ -1800,22 +1953,22 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                   matchState.turnModifiers.pukeyKiss) && (
                   <div className="flex flex-wrap items-center justify-center gap-1.5">
                     {matchState.turnModifiers.doubleFist && (
-                      <span className="rounded-full bg-amber-500/25 border border-amber-400 px-2.5 py-0.5 text-[10px] font-bold text-amber-200">
+                      <span className="rounded-full bg-amber-950/75 border border-amber-400/70 px-2.5 py-0.5 text-[10px] font-bold text-amber-200">
                         🍻 Double-Fist (2 ly)
                       </span>
                     )}
                     {matchState.turnModifiers.bellOfConfusion && (
-                      <span className="rounded-full bg-pink-500/25 border border-pink-400 px-2.5 py-0.5 text-[10px] font-bold text-pink-200">
+                      <span className="rounded-full bg-rose-950/75 border border-pink-400/70 px-2.5 py-0.5 text-[10px] font-bold text-pink-200">
                         🔔 Bell of Confusion ({targetSeat?.name} uống 2 ly)
                       </span>
                     )}
                     {matchState.turnModifiers.doping && (
-                      <span className="rounded-full bg-emerald-500/25 border border-emerald-400 px-2.5 py-0.5 text-[10px] font-bold text-emerald-200">
-                        🛡️ Demon&apos;s Liver (-50%)
+                      <span className="rounded-full bg-emerald-950/75 border border-emerald-400/70 px-2.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                        🛡️ Doping (-50%)
                       </span>
                     )}
                     {matchState.turnModifiers.pukeyKiss && (
-                      <span className="rounded-full bg-rose-500/25 border border-rose-400 px-2.5 py-0.5 text-[10px] font-bold text-rose-200">
+                      <span className="rounded-full bg-rose-950/80 border border-rose-400/80 px-2.5 py-0.5 text-[10px] font-bold text-rose-200">
                         💋 Pukey Kiss (Chuyển say!)
                       </span>
                     )}
@@ -1824,11 +1977,28 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
 
                 {/* OFFER PHASE */}
                 {matchState.phase === 'offer' && (
-                  <div className="space-y-4 text-center">
-                    <div className="text-xs font-extrabold uppercase tracking-widest text-amber-300">
-                      {t('3 Ly Rượu Được Dọn Lên', '3 Drinks Offered')}
+                  <div className="space-y-3.5 text-center">
+                    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+                      <span className="reflux-font-display text-xs sm:text-sm font-black uppercase tracking-[0.14em] text-amber-300">
+                        {t('3 Chai Rượu Trên Quầy Bar', '3 Bottles on the Counter')}
+                      </span>
+                      {activeSeat && targetSeat && (
+                        <span className="rounded-full border border-amber-500/35 bg-black/50 px-2.5 py-0.5 font-mono-tech text-[10px] font-bold text-amber-200/90">
+                          {t('An toàn', 'Safe')}:{' '}
+                          <span className="text-emerald-300">
+                            {matchState.mode === 'solo' ? 'YOU' : activeSeat.name} ≤
+                            {Math.max(0, activeSeat.maxIntoxication - activeSeat.intoxication - 1)}
+                          </span>
+                          {' · '}
+                          <span className="text-rose-300">
+                            {matchState.mode === 'solo' ? 'FEMME' : targetSeat.name} ≤
+                            {Math.max(0, targetSeat.maxIntoxication - targetSeat.intoxication - 1)}
+                          </span>
+                        </span>
+                      )}
                     </div>
-                    <div className="grid grid-cols-3 gap-3">
+
+                    <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
                       {matchState.offeredDrinkIds.map((drinkId, idx) => {
                         const isBlind =
                           matchState.activeBarRule === 'blind_offer' &&
@@ -1837,18 +2007,18 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                           return (
                             <div
                               key={`blind-${idx}`}
-                              className="rounded-2xl border border-sky-400/50 bg-sky-950/40 p-3 flex flex-col items-center justify-center gap-1.5"
-                              style={{ boxShadow: '0 0 18px rgba(56,189,248,0.25)' }}
+                              className="rounded-2xl border border-sky-400/50 bg-[#0c141d]/75 px-2.5 py-3 flex flex-col items-center justify-between gap-1.5"
+                              style={{ boxShadow: '0 8px 24px rgba(0,0,0,0.55), 0 0 16px rgba(56,189,248,0.18)' }}
                             >
-                              <span className="text-3xl">🕶️</span>
-                              <span className="text-xs font-bold text-sky-200 leading-tight">
-                                {t('Ly Bịt Mắt', 'Blind Shot')}
+                              <LiquorBottleSvg drinkId={drinkId} blind size="md" />
+                              <span className="text-xs font-black text-sky-200 leading-tight">
+                                {t('Blind Pour · Ẩn', 'Blind Pour')}
                               </span>
-                              <span className="rounded-full bg-sky-500/25 px-2 py-0.5 text-[11px] font-black text-sky-300">
+                              <span className="rounded-full border border-sky-400/40 bg-sky-950/60 px-2 py-0.5 text-[10px] font-black text-sky-300">
                                 ??? ABV
                               </span>
-                              <span className="mt-0.5 text-[9.5px] font-semibold text-sky-200/75">
-                                {t('Luật Quỷ che giấu', 'Hidden by rule')}
+                              <span className="text-[9.5px] font-semibold text-sky-200/70">
+                                {t("Femme's Deception", "Hidden by rule")}
                               </span>
                             </div>
                           );
@@ -1859,28 +2029,33 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                           d.abv +
                           (matchState.activeBarRule === 'double_proof' && d.abv >= 7 ? 3 : 0) +
                           (matchState.activeBarRule === 'blood_moon' ? 2 : 0);
+                        const boosted = displayAbv > d.abv;
                         return (
                           <div
                             key={`${drinkId}-${idx}`}
-                            className="rounded-2xl border border-white/15 bg-black/45 p-3 flex flex-col items-center gap-1.5"
-                            style={{ boxShadow: `0 0 18px ${d.color}33` }}
+                            className="rounded-2xl border border-amber-500/30 bg-[#14080a]/80 px-2.5 py-3 flex flex-col items-center justify-between gap-1.5"
+                            style={{ boxShadow: `0 8px 24px rgba(0,0,0,0.55), 0 0 18px ${d.color}26` }}
                           >
-                            <span className="text-3xl">{d.icon}</span>
-                            <span className="text-xs font-bold text-white leading-tight">
+                            <LiquorBottleSvg drinkId={drinkId} abv={displayAbv} boosted={boosted} size="md" />
+                            <span className="text-xs font-black text-amber-50 leading-tight truncate max-w-full">
                               {t(d.nameVi, d.nameEn)}
                             </span>
                             <span
-                              className="rounded-full px-2 py-0.5 text-[11px] font-black"
-                              style={{ backgroundColor: `${d.color}30`, color: d.color }}
+                              className="rounded-full border px-2 py-0.5 text-[10.5px] font-black"
+                              style={{
+                                backgroundColor: `${d.color}24`,
+                                borderColor: `${d.color}66`,
+                                color: boosted ? '#FDE047' : d.color,
+                              }}
                             >
-                              {displayAbv} ABV{displayAbv > d.abv ? ' ▲' : ''}
+                              {displayAbv} ABV{boosted ? ' ▲' : ''}
                             </span>
                             <span
-                              className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[9.5px] font-bold text-violet-100"
+                              className="inline-flex items-center gap-1 rounded-full border border-amber-500/25 bg-black/45 px-2 py-0.5 text-[9.5px] font-bold text-amber-100/90 max-w-full truncate"
                               title={t(grantedCard.descVi, grantedCard.descEn)}
                             >
                               <span>{grantedCard.icon}</span>
-                              <span>{t(grantedCard.nameVi, grantedCard.nameEn)}</span>
+                              <span className="truncate">{t(grantedCard.nameVi, grantedCard.nameEn)}</span>
                             </span>
                           </div>
                         );
@@ -1894,37 +2069,37 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                           : 1;
                         const freeLeft = Math.max(0, freeLimit - matchState.rerollsUsedThisTurn);
                         return (
-                          <div className="flex flex-wrap items-center justify-center gap-3">
+                          <div className="flex flex-wrap items-center justify-center gap-3 pt-0.5">
                             <button
                               type="button"
                               data-testid="reflux-reroll-btn"
                               onClick={() => dispatchAction({ type: 'reroll' })}
                               disabled={freeLeft === 0 && (selfSeat?.coins ?? 0) < REFLUX_REROLL_COST}
-                              className="h-10 px-4 inline-flex items-center gap-2 rounded-xl border border-violet-300/40 bg-violet-950/70 hover:bg-violet-800/80 disabled:opacity-45 text-xs font-bold cursor-pointer"
+                              className="h-10 px-4 inline-flex items-center gap-2 rounded-xl border border-amber-400/50 bg-[#24110e] hover:bg-[#341813] disabled:opacity-45 text-xs font-extrabold text-amber-100 cursor-pointer transition-colors"
                             >
-                              <RefreshCw className="h-4 w-4" />
+                              <RefreshCw className="h-4 w-4 text-amber-300" />
                               <span>
                                 {freeLeft > 0
-                                  ? t(`Đổi rượu (Miễn phí ×${freeLeft}) [R]`, `Change (Free ×${freeLeft}) [R]`)
-                                  : t(`Đổi rượu (${REFLUX_REROLL_COST} xu) [R]`, `Change (${REFLUX_REROLL_COST} coins) [R]`)}
+                                  ? t(`CHANGE · Đổi (Free ×${freeLeft}) [R]`, `CHANGE (Free ×${freeLeft}) [R]`)
+                                  : t(`CHANGE · Đổi (${REFLUX_REROLL_COST} xu) [R]`, `CHANGE (${REFLUX_REROLL_COST} coins) [R]`)}
                               </span>
                             </button>
                             <button
                               type="button"
                               data-testid="reflux-lock-in-btn"
                               onClick={() => dispatchAction({ type: 'lock_in' })}
-                              className="h-10 px-6 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 hover:brightness-110 text-xs font-black tracking-wide shadow-lg cursor-pointer"
+                              className="h-10 px-6 inline-flex items-center gap-2 rounded-xl border border-amber-300/70 bg-gradient-to-r from-[#9F1239] via-[#B45309] to-[#7F1D1D] hover:brightness-110 text-xs font-black tracking-wide text-amber-50 shadow-[0_8px_22px_rgba(180,83,9,0.35)] cursor-pointer"
                             >
                               <Wine className="h-4 w-4" />
-                              <span>{t('Chốt Bàn & Xáo Ly! (Space)', 'Lock In & Shuffle! (Space)')}</span>
+                              <span>{t('LOCK IN · Chốt & Xáo (Space)', 'LOCK IN & SHUFFLE (Space)')}</span>
                             </button>
                           </div>
                         );
                       })()
                     ) : (
-                      <p className="text-xs font-semibold text-violet-200">
+                      <p className="text-xs font-semibold text-amber-200/80">
                         {t(
-                          `Đang chờ ${activeSeat?.name ?? '...'} chốt bàn rượu...`,
+                          `Đang chờ ${activeSeat?.name ?? '...'} khóa bàn rượu...`,
                           `Waiting for ${activeSeat?.name ?? '...'} to lock in...`
                         )}
                       </p>
@@ -1935,27 +2110,27 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                 {/* SHUFFLE & PICK PHASES */}
                 {(matchState.phase === 'shuffle' || matchState.phase === 'pick') && (
                   <div className="space-y-4 text-center">
-                    <div className="text-xs font-extrabold uppercase tracking-widest text-rose-300">
+                    <div className="reflux-font-display text-xs sm:text-sm font-black uppercase tracking-[0.12em] text-amber-300">
                       {matchState.phase === 'shuffle'
-                        ? t('Đang xáo trộn 3 ly rượu...', 'Shuffling the 3 shot glasses...')
+                        ? t('Đang xáo trộn 3 ly pha lê...', 'Shuffling the 3 crystal shots...')
                         : selectedCard
                           ? t(
                               `Chọn 1 ly để dùng [${DECEPTION_CARD_CATALOG[selectedCard.cardId].nameVi}]`,
-                              `Pick a glass for [${DECEPTION_CARD_CATALOG[selectedCard.cardId].nameEn}]`
+                              `Pick a shot for [${DECEPTION_CARD_CATALOG[selectedCard.cardId].nameEn}]`
                             )
                           : isMyTurn
                             ? matchState.turnModifiers.doubleFist && matchState.turnModifiers.pickedGlassIndices.length === 1
-                              ? t('Hai Tay Hai Ly: Chọn thêm 1 ly nữa!', 'Double-Fist: Pick 1 more glass!')
-                              : t('Chọn 1 ly để uống (hoặc đánh bài bên dưới)!', 'Pick 1 shot glass (or play a card below)!')
+                              ? t('Double-Fist: Chọn thêm 1 ly nữa!', 'Double-Fist: Pick 1 more shot!')
+                              : t('PICK A SHOT · Chọn 1 ly (hoặc đánh bài dưới)!', 'PICK A SHOT (or play a card below)!')
                             : canSuggestGlass
-                              ? t('Nhấn 1 ly để gợi ý cho đồng đội!', 'Click a glass to suggest to your teammate!')
+                              ? t('Nhấn 1 ly để gợi ý cho đồng đội!', 'Click a shot to suggest to your teammate!')
                               : t(
                                   `Đang chờ ${activeSeat?.name ?? '...'} chọn ly...`,
                                   `Waiting for ${activeSeat?.name ?? '...'} to pick...`
                                 )}
                     </div>
 
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
                       {matchState.glasses.map((g) => {
                         const revealed = canSeeGlassContent(g.index);
                         const d = DRINK_CATALOG[g.drinkId];
@@ -1973,62 +2148,65 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                             data-testid={`reflux-glass-${g.index}`}
                             disabled={!clickable}
                             onClick={() => handleGlassClick(g.index)}
-                            className={`relative rounded-2xl border p-4 flex flex-col items-center justify-center gap-1.5 min-h-[126px] transition-all ${
+                            className={`relative rounded-2xl border p-3 sm:p-4 flex flex-col items-center justify-center gap-1.5 min-h-[138px] transition-all ${
                               matchState.phase === 'shuffle' ? 'reflux-glass-shuffle' : ''
                             } ${
                               g.smashed
-                                ? 'border-slate-700 bg-slate-950/80 opacity-45'
+                                ? 'border-stone-700 bg-black/75 opacity-55'
                                 : alreadyPicked
-                                  ? 'border-amber-400 bg-amber-500/20'
+                                  ? 'border-amber-400 bg-amber-950/35 shadow-[0_0_20px_rgba(245,158,11,0.3)]'
                                   : selectedCard && isMyTurn
-                                    ? 'border-amber-300 bg-amber-500/15 hover:scale-105 cursor-pointer shadow-[0_0_20px_rgba(251,191,36,0.35)]'
+                                    ? 'border-amber-300 bg-amber-900/30 hover:scale-105 cursor-pointer shadow-[0_0_24px_rgba(251,191,36,0.4)]'
                                     : revealed
-                                      ? 'border-sky-400/70 bg-sky-950/50'
-                                      : 'border-rose-400/45 bg-black/50 hover:border-amber-300'
+                                      ? 'border-sky-400/65 bg-[#0c1622]/75'
+                                      : 'border-amber-500/35 bg-[#120709]/80 hover:border-amber-300'
                             } ${clickable ? 'cursor-pointer hover:-translate-y-1' : 'cursor-default'}`}
                             style={{ animationDelay: `${g.index * 90}ms` }}
                           >
-                            <span className="absolute top-1.5 left-2 font-mono-tech text-[10px] font-bold text-slate-400">
+                            <span className="absolute top-1.5 left-2.5 font-mono-tech text-[10px] font-bold text-amber-300/75">
                               #{g.index + 1}
                             </span>
                             {g.multiplied && (
-                              <span className="absolute top-1.5 right-2 rounded bg-orange-500 px-1 text-[9px] font-black text-white">
+                              <span className="absolute top-1.5 right-2 rounded bg-orange-600 border border-amber-300/70 px-1.5 text-[9px] font-black text-amber-50">
                                 ×2
                               </span>
                             )}
                             {g.suggestedByNames.length > 0 && (
-                              <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 text-[9px] font-black text-slate-950 shadow">
+                              <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 text-[9px] font-black text-stone-950 shadow">
                                 👆 {g.suggestedByNames.join(', ')}
                               </span>
                             )}
 
+                            <ShotGlassSvg
+                              color={d.color}
+                              abv={g.abv}
+                              revealed={revealed}
+                              smashed={g.smashed}
+                              multiplied={g.multiplied}
+                              picked={alreadyPicked}
+                              label={`p${g.index}`}
+                            />
+
                             {g.smashed ? (
-                              <>
-                                <span className="text-3xl">💥</span>
-                                <span className="text-[11px] font-bold text-slate-400">
-                                  {t('Đã đập vỡ', 'Smashed')}
-                                </span>
-                              </>
+                              <span className="text-[10.5px] font-bold text-stone-400">
+                                {t('Đã đập vỡ', 'Smashed')}
+                              </span>
                             ) : revealed ? (
-                              <>
-                                <span className="text-3xl">{d.icon}</span>
-                                <span className="text-xs font-bold text-white leading-tight">
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] font-black text-amber-50 leading-tight">
                                   {t(d.nameVi, d.nameEn)}
-                                </span>
+                                </div>
                                 <span
-                                  className="rounded-full px-2 py-0.5 text-[11px] font-black"
-                                  style={{ backgroundColor: `${d.color}30`, color: d.color }}
+                                  className="inline-block rounded-full px-2 py-0.5 text-[10px] font-black"
+                                  style={{ backgroundColor: `${d.color}2a`, color: d.color }}
                                 >
                                   {g.abv} ABV
                                 </span>
-                              </>
+                              </div>
                             ) : (
-                              <>
-                                <span className="text-4xl">🥃</span>
-                                <span className="text-xs font-bold text-rose-200">
-                                  {alreadyPicked ? t('Đã chọn', 'Picked') : t('Ly ẩn', 'Hidden')}
-                                </span>
-                              </>
+                              <span className="text-[11px] font-bold text-amber-200/85">
+                                {alreadyPicked ? t('Đã chọn ✓', 'Selected ✓') : t('Ly ẩn', 'Mystery Shot')}
+                              </span>
                             )}
                           </button>
                         );
@@ -2057,11 +2235,19 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                           {matchState.lastResolution.glasses.map((out) => (
                             <div
                               key={out.glassIndex}
-                              className="rounded-2xl border border-rose-400/45 bg-black/50 p-4 flex flex-col items-center gap-1.5 reflux-glass-shuffle"
-                              style={{ animationDelay: `${out.glassIndex * 80}ms` }}
+                              className="rounded-2xl border border-amber-500/40 bg-[#14080a]/85 p-3 flex flex-col items-center gap-1.5 reflux-glass-clink"
+                              style={{ animationDelay: `${out.glassIndex * 90}ms` }}
                             >
-                              <span className="text-3xl">{out.smashed ? '💥' : '🥃'}</span>
-                              <span className="text-xs font-bold text-rose-200">#{out.glassIndex + 1}</span>
+                              <ShotGlassSvg
+                                color="#7C2D12"
+                                abv={out.abv}
+                                revealed={false}
+                                smashed={out.smashed}
+                                label={`c${out.glassIndex}`}
+                              />
+                              <span className="font-mono-tech text-xs font-bold text-amber-300">
+                                #{out.glassIndex + 1}
+                              </span>
                             </div>
                           ))}
                         </div>
@@ -2069,12 +2255,12 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                     ) : (
                       <>
                         <div
-                          className={`text-base sm:text-lg font-black ${
+                          className={`reflux-font-score text-2xl sm:text-3xl tracking-wider leading-tight ${
                             matchState.lastResolution.targetOverkill
                               ? 'text-amber-300'
                               : matchState.lastResolution.targetKo || matchState.lastResolution.activeKo
                                 ? 'text-rose-400'
-                                : 'text-white'
+                                : 'text-amber-50'
                           }`}
                         >
                           {t(matchState.lastResolution.headlineVi, matchState.lastResolution.headlineEn)}
@@ -2082,10 +2268,10 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
 
                         {/* Floating ABV Delta Badges */}
                         <div className="flex flex-wrap items-center justify-center gap-2">
-                          <span className="reflux-delta-pop rounded-full border border-sky-400/50 bg-sky-950/70 px-3 py-0.5 text-[11px] font-black text-sky-200">
+                          <span className="reflux-delta-pop rounded-full border border-amber-400/55 bg-amber-950/75 px-3 py-0.5 text-[11px] font-black text-amber-200">
                             {matchState.lastResolution.activeName}: +{matchState.lastResolution.activeDelta} ABV
                           </span>
-                          <span className="reflux-delta-pop rounded-full border border-rose-400/50 bg-rose-950/70 px-3 py-0.5 text-[11px] font-black text-rose-200">
+                          <span className="reflux-delta-pop rounded-full border border-rose-500/60 bg-rose-950/75 px-3 py-0.5 text-[11px] font-black text-rose-200">
                             {matchState.lastResolution.targetName}: +{matchState.lastResolution.targetDelta} ABV
                           </span>
                           {matchState.lastResolution.dopingTriggered && (
@@ -2099,30 +2285,40 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                             </span>
                           )}
                           {matchState.lastResolution.targetOverkill && (
-                            <span className="reflux-delta-pop rounded-full border border-amber-300/80 bg-amber-950/80 px-2.5 py-0.5 text-[10.5px] font-black text-amber-300">
+                            <span className="reflux-delta-pop rounded-full border border-amber-300/80 bg-amber-950/85 px-2.5 py-0.5 text-[10.5px] font-black text-amber-300">
                               🔥 OVERKILL!
                             </span>
                           )}
                         </div>
 
-                        <div className="grid grid-cols-3 gap-3">
+                        <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
                           {matchState.lastResolution.glasses.map((out) => {
                             const d = DRINK_CATALOG[out.drinkId];
                             return (
                               <div
                                 key={out.glassIndex}
-                                className={`rounded-2xl border p-3 flex flex-col items-center gap-1 ${
+                                className={`rounded-2xl border p-2.5 flex flex-col items-center gap-1 ${
                                   out.drankBySeatKey
-                                    ? 'border-amber-400/70 bg-amber-950/30'
-                                    : 'border-white/10 bg-black/35 opacity-60'
+                                    ? 'border-amber-400/75 bg-[#24110b]/85 shadow-[0_0_18px_rgba(245,158,11,0.18)]'
+                                    : 'border-amber-500/15 bg-black/45 opacity-60'
                                 }`}
                               >
-                                <span className="text-2xl">{out.smashed ? '💥' : d.icon}</span>
-                                <span className="text-[11px] font-bold text-white">{t(d.nameVi, d.nameEn)}</span>
-                                <span className="text-[11px] font-black text-rose-300">
+                                <ShotGlassSvg
+                                  color={d.color}
+                                  abv={out.abv}
+                                  revealed
+                                  smashed={out.smashed}
+                                  multiplied={out.multiplied}
+                                  picked={Boolean(out.drankBySeatKey)}
+                                  label={`r${out.glassIndex}`}
+                                />
+                                <span className="text-[11px] font-black text-amber-50 leading-tight">
+                                  {t(d.nameVi, d.nameEn)}
+                                </span>
+                                <span className="text-[10.5px] font-black text-rose-300">
                                   {out.abv} ABV {out.multiplied ? '(×2)' : ''}
                                 </span>
-                                <span className="text-[10px] font-semibold text-amber-200">
+                                <span className="text-[10px] font-bold text-amber-200">
                                   {out.smashed
                                     ? t('Đập vỡ', 'Smashed')
                                     : out.drankByName
@@ -2139,12 +2335,12 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                             type="button"
                             data-testid="reflux-next-turn-btn"
                             onClick={() => dispatchAction({ type: 'advance' })}
-                            className="h-9 px-5 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 text-xs font-black cursor-pointer"
+                            className="h-9 px-6 inline-flex items-center gap-1.5 rounded-xl border border-amber-300/65 bg-gradient-to-r from-[#9F1239] to-[#B45309] hover:brightness-110 text-xs font-black text-amber-50 cursor-pointer shadow-lg"
                           >
                             <span>
                               {matchState.mode === 'solo'
-                                ? t('Ván tiếp theo (Space)', 'Next Round (Space)')
-                                : t('Tiếp tục', 'Next Turn')}
+                                ? t('CONTINUE · Ván tiếp (Space)', 'CONTINUE (Space)')
+                                : t('CONTINUE · Tiếp tục', 'CONTINUE')}
                             </span>
                             <ChevronRight className="h-4 w-4" />
                           </button>
@@ -2163,8 +2359,8 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                         type="button"
                         data-testid="reflux-hidden-bunny-btn"
                         onClick={() => dispatchAction({ type: 'find_bunny' })}
-                        title={t('Thỏ Đen ẩn mình! Nhấn để nhận +4 xu & ghi chú bí mật', 'Hidden Black Bunny! Click for +4 coins & lore')}
-                        className={`absolute z-10 h-8 w-8 rounded-full bg-slate-950/75 border border-purple-400/50 hover:border-amber-300 hover:scale-110 transition-all text-base flex items-center justify-center shadow cursor-pointer opacity-75 hover:opacity-100 ${
+                        title={t('Black Bunny ẩn mình! Nhấn để nhận +4 xu & ghi chú bí mật', 'Hidden Black Bunny! Click for +4 coins & lore')}
+                        className={`absolute z-10 h-8 w-8 rounded-full bg-[#120709]/90 border border-amber-400/50 hover:border-amber-200 hover:scale-110 transition-all text-base flex items-center justify-center shadow cursor-pointer opacity-75 hover:opacity-100 ${
                           matchState.bunnySpot === 0
                             ? '-top-2 -left-2'
                             : matchState.bunnySpot === 1
@@ -2176,19 +2372,42 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                       </button>
                     )}
 
-                    <div className="inline-flex items-center gap-2 text-amber-300 font-black text-sm">
-                      <ShoppingBag className="h-4 w-4" />
-                      <span>
-                        {t(
-                          `Khám Phá Tửu Quán & Tiệm Linh Hồn · Màn ${matchState.round}`,
-                          `Tavern Exploration & Soul Shop · Round ${matchState.round}`
-                        )}
-                      </span>
+                    <div className="space-y-1">
+                      <div className="inline-flex items-center gap-2 text-amber-300 reflux-font-display font-black text-sm sm:text-base tracking-wide">
+                        <ShoppingBag className="h-4 w-4" />
+                        <span>
+                          {t(
+                            `BAR EXPLORATION · Quầy Linh Hồn · Tầng ${matchState.round}`,
+                            `BAR EXPLORATION & SOUL SHOP · Round ${matchState.round}`
+                          )}
+                        </span>
+                      </div>
+                      {/* Wall Mirror Key Progress */}
+                      <div className="flex flex-wrap items-center justify-center gap-2 text-[10.5px] font-bold">
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 ${
+                            (matchState.keysCollected ?? []).includes('silver')
+                              ? 'border-slate-200/70 bg-slate-700/60 text-slate-100'
+                              : 'border-white/15 bg-black/40 text-stone-500'
+                          }`}
+                        >
+                          🗝️ Silver Key {(matchState.keysCollected ?? []).includes('silver') ? '✓' : '—'}
+                        </span>
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 ${
+                            (matchState.keysCollected ?? []).includes('golden')
+                              ? 'border-amber-300/80 bg-amber-900/65 text-amber-100'
+                              : 'border-white/15 bg-black/40 text-stone-500'
+                          }`}
+                        >
+                          🔑 Golden Key {(matchState.keysCollected ?? []).includes('golden') ? '✓' : '—'}
+                        </span>
+                      </div>
                     </div>
 
                     {matchState.bunnyLoreNote && (
-                      <div className="rounded-xl border border-purple-400/55 bg-purple-950/45 px-3 py-2 text-[11px] font-semibold text-purple-100">
-                        🐇 <span className="text-amber-300 font-black">+4 xu!</span>{' '}
+                      <div className="rounded-xl border border-amber-400/50 bg-[#261113]/85 px-3 py-2 text-[11px] font-semibold text-amber-100">
+                        🐇 <span className="text-amber-300 font-black">Black Bunny +4 xu!</span>{' '}
                         {t(matchState.bunnyLoreNote.noteVi, matchState.bunnyLoreNote.noteEn)}
                       </div>
                     )}
@@ -2198,13 +2417,13 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                       {matchState.shopItems.map((item) => (
                         <div
                           key={item.id}
-                          className="rounded-2xl border border-violet-400/35 bg-black/45 p-3 flex flex-col justify-between gap-2 text-left"
+                          className="rounded-2xl border border-amber-500/30 bg-[#14080a]/85 p-3 flex flex-col justify-between gap-2 text-left"
                         >
                           <div>
                             <div className="text-xs font-extrabold text-amber-200">
                               {t(item.titleVi, item.titleEn)}
                             </div>
-                            <p className="mt-1 text-[11px] text-violet-200/80">
+                            <p className="mt-1 text-[11px] text-amber-100/75">
                               {t(item.descVi, item.descEn)}
                             </p>
                           </div>
@@ -2212,9 +2431,9 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                             type="button"
                             disabled={item.purchased || (selfSeat?.coins ?? 0) < item.cost || !selfSeat}
                             onClick={() => dispatchAction({ type: 'buy_shop', itemId: item.id })}
-                            className="h-8 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-xs font-black text-slate-950 cursor-pointer"
+                            className="h-8 rounded-lg border border-amber-300/55 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-xs font-black text-stone-950 cursor-pointer"
                           >
-                            {item.purchased ? t('Đã mua', 'Purchased') : `${item.cost} xu`}
+                            {item.purchased ? t('Đã mua ✓', 'Purchased ✓') : `${item.cost} xu`}
                           </button>
                         </div>
                       ))}
@@ -2223,8 +2442,8 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                     {/* Seven Deadly Sins Souls Section */}
                     {(matchState.sinSoulOffers ?? []).length > 0 && (
                       <div className="space-y-2 pt-1">
-                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-rose-300">
-                          {t('Thất Đại Tội — Nuốt Linh Hồn', 'Seven Deadly Sins — Swallow a Soul')}
+                        <div className="reflux-font-display text-xs font-black uppercase tracking-[0.12em] text-rose-300">
+                          {t('SWALLOW · Thất Đại Tội', 'SWALLOW · Seven Deadly Sins')}
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           {(matchState.sinSoulOffers ?? []).map((soulId) => {
@@ -2233,8 +2452,8 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                             return (
                               <div
                                 key={soulId}
-                                className="rounded-2xl border p-3 flex flex-col justify-between gap-2 text-left bg-black/50"
-                                style={{ borderColor: `${sDef.accentColor}55` }}
+                                className="rounded-2xl border p-3 flex flex-col justify-between gap-2 text-left bg-[#120608]/90"
+                                style={{ borderColor: `${sDef.accentColor}66` }}
                               >
                                 <div>
                                   <div
@@ -2244,7 +2463,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                                     <span className="text-base">{sDef.icon}</span>
                                     <span>{t(sDef.nameVi, sDef.nameEn)}</span>
                                   </div>
-                                  <p className="mt-1 text-[11px] text-violet-200/80">
+                                  <p className="mt-1 text-[11px] text-amber-100/75">
                                     {t(sDef.descVi, sDef.descEn)}
                                   </p>
                                 </div>
@@ -2257,12 +2476,12 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                                   style={{
                                     borderColor: `${sDef.accentColor}88`,
                                     backgroundColor: owned ? 'rgba(16,185,129,0.22)' : `${sDef.accentColor}26`,
-                                    color: owned ? '#6EE7B7' : '#FFFFFF',
+                                    color: owned ? '#6EE7B7' : '#FEF3C7',
                                   }}
                                 >
                                   {owned
-                                    ? t('Đã nuốt ✓', 'Swallowed ✓')
-                                    : t(`Nuốt linh hồn (${sDef.cost} xu)`, `Swallow Soul (${sDef.cost} coins)`)}
+                                    ? t('Swallowed ✓', 'Swallowed ✓')
+                                    : t(`Swallow · Nuốt (${sDef.cost} xu)`, `Swallow Soul (${sDef.cost} coins)`)}
                                 </button>
                               </div>
                             );
@@ -2283,14 +2502,14 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                                 type="button"
                                 data-testid="reflux-claim-ending-btn"
                                 onClick={() => dispatchAction({ type: 'claim_ending' })}
-                                className="h-10 px-5 rounded-xl bg-gradient-to-r from-amber-500 via-rose-500 to-fuchsia-600 hover:brightness-110 text-xs font-black shadow-lg cursor-pointer"
+                                className="h-10 px-5 rounded-xl border border-amber-300/75 bg-gradient-to-r from-amber-600 via-rose-700 to-amber-500 hover:brightness-110 text-xs font-black text-amber-50 shadow-lg cursor-pointer"
                               >
                                 {eDef.icon}{' '}
                                 {previewEnding === 'true'
-                                  ? t('Mở True Ending!', 'Claim True Ending!')
+                                  ? t('GODDESS REGAINED (True Ending)!', 'Claim GODDESS REGAINED!')
                                   : previewEnding === 'overkill'
-                                    ? t('Mở Overkill Ending!', 'Claim Overkill Ending!')
-                                    : t('Kết thúc & Nhận Ending', 'Finish & Claim Ending')}
+                                    ? t('LUSSURIA (Overkill Ending)!', 'Claim LUSSURIA!')
+                                    : t('RIVEDER LE STELLE (Ending)', 'Claim RIVEDER LE STELLE')}
                               </button>
                             );
                           })()
@@ -2298,11 +2517,11 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                         <button
                           type="button"
                           onClick={() => dispatchAction({ type: 'continue_shop' })}
-                          className="h-10 px-6 rounded-xl bg-gradient-to-r from-rose-600 to-purple-600 hover:brightness-110 text-xs font-black cursor-pointer"
+                          className="h-10 px-6 rounded-xl border border-amber-300/60 bg-gradient-to-r from-[#9F1239] to-[#B45309] hover:brightness-110 text-xs font-black text-amber-50 cursor-pointer"
                         >
                           {matchState.round >= 4
-                            ? t(`Vào Màn ${matchState.round + 1} (Vô tận)`, `Round ${matchState.round + 1} (Endless)`)
-                            : t(`Bước sang Màn ${matchState.round + 1}`, `Enter Round ${matchState.round + 1}`)}
+                            ? t(`CHALLENGE FEMME · Tầng ${matchState.round + 1} (Vô tận)`, `Round ${matchState.round + 1} (Endless)`)
+                            : t(`CHALLENGE FEMME · Tầng ${matchState.round + 1}`, `Challenge Femme · Round ${matchState.round + 1}`)}
                         </button>
                       </div>
                     )}
@@ -2317,53 +2536,56 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                         ? REFLUX_ENDING_CATALOG[matchState.endingId]
                         : null;
                     return (
-                      <div className="space-y-4 text-center py-2">
+                      <div className="space-y-4 text-center py-3 px-2 rounded-2xl border border-amber-500/30 bg-[#100608]/80">
                         <div className="text-4xl">{endingDef ? endingDef.icon : '👑'}</div>
+                        <p className="font-mono-tech text-[10px] tracking-[0.22em] text-amber-400/80 uppercase">
+                          {endingDef ? `ENDING · ${matchState.endingId?.toUpperCase()}` : 'MATCH COMPLETE'}
+                        </p>
                         <h3
-                          className="text-lg font-black"
+                          className="reflux-font-display text-xl sm:text-2xl font-black"
                           style={{ color: endingDef ? endingDef.accentColor : '#FCD34D' }}
                         >
                           {endingDef
                             ? t(endingDef.titleVi, endingDef.titleEn)
                             : matchState.winnerReason ||
                               (matchState.winnerTeam === 'A'
-                                ? t('Team Đỏ Chiến Thắng!', 'Red Team Wins!')
-                                : t('Team Xanh Chiến Thắng!', 'Blue Team Wins!'))}
+                                ? t('Team Vàng Đỏ Chiến Thắng!', 'Crimson Gold Wins!')
+                                : t('Team Huyết Hồng Chiến Thắng!', 'Blood Rose Wins!'))}
                         </h3>
                         {endingDef && (
-                          <p className="mx-auto max-w-md text-xs text-violet-100/90 leading-relaxed">
+                          <p className="mx-auto max-w-md text-xs text-amber-100/85 leading-relaxed italic">
                             {t(endingDef.descVi, endingDef.descEn)}
                           </p>
                         )}
                         {matchState.mode === 'solo' && (
                           <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold">
-                            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-amber-200">
-                              {t(`Màn ${matchState.round}`, `Round ${matchState.round}`)}
+                            <span className="rounded-full border border-amber-500/35 bg-black/45 px-2.5 py-0.5 text-amber-200">
+                              {t(`Tầng ${matchState.round}`, `Round ${matchState.round}`)}
                             </span>
-                            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-violet-200">
+                            <span className="rounded-full border border-amber-500/35 bg-black/45 px-2.5 py-0.5 text-amber-100">
                               🗝️ {(matchState.keysCollected ?? []).length}/2
                             </span>
-                            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-rose-200">
+                            <span className="rounded-full border border-rose-500/35 bg-black/45 px-2.5 py-0.5 text-rose-200">
                               👁️ {(matchState.sinSouls ?? []).length} {t('linh hồn', 'souls')}
                             </span>
-                            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-emerald-200">
+                            <span className="rounded-full border border-emerald-500/35 bg-black/45 px-2.5 py-0.5 text-emerald-200">
                               +{selfSeat?.xpEarned ?? 0} XP
                             </span>
                           </div>
                         )}
                         {isHost && (
-                          <div className="flex flex-wrap justify-center gap-2">
+                          <div className="flex flex-wrap justify-center gap-2 pt-1">
                             <button
                               type="button"
                               onClick={() => dispatchAction({ type: 'rematch' })}
-                              className="h-9 px-5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 text-xs font-black cursor-pointer"
+                              className="h-9 px-5 rounded-xl border border-amber-300/60 bg-gradient-to-r from-[#9F1239] to-[#B45309] text-xs font-black text-amber-50 cursor-pointer"
                             >
                               {t('Tái đấu!', 'Rematch!')}
                             </button>
                             <button
                               type="button"
                               onClick={() => dispatchAction({ type: 'return_lobby' })}
-                              className="h-9 px-4 rounded-xl border border-white/25 bg-white/10 text-xs font-bold cursor-pointer"
+                              className="h-9 px-4 rounded-xl border border-amber-500/35 bg-black/45 text-xs font-bold text-amber-100 cursor-pointer"
                             >
                               {t('Về sảnh', 'Back to Lobby')}
                             </button>
@@ -2375,29 +2597,36 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                 )}
               </div>
 
-              {/* Lower Team Cards */}
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                {lowerSeats.map((s) => renderSeatCard(s, false))}
-              </div>
+              {/* Lower Team Cards (2v2 / 3v3 only; Solo displays player stats in the right wall SCOREBOARD) */}
+              {matchState.mode !== 'solo' && (
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {lowerSeats.map((s) => renderSeatCard(s, false))}
+                </div>
+              )}
 
-              {/* Bottom Dock: Cards for Players OR Prediction Betting + Cheer Bar for Spectators */}
+              {/* Bottom Dock: Ornate Tarot Drunken Deception Cards OR Brass Spectator Betting + Cheer Bar */}
               {selfSeat ? (
-                <div className="rounded-2xl border border-fuchsia-400/30 bg-[#0F041B]/92 p-3">
-                  <div className="mb-2 flex items-center justify-between text-[11px]">
-                    <span className="font-bold text-amber-200 inline-flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5" />
-                      {t('Bài Gian Lận (Drunken Deception)', 'Drunken Deception Hand')} ({selfSeat.hand.length})
+                <div className="mx-auto w-full max-w-5xl rounded-2xl border border-amber-500/35 bg-[#120709]/92 p-3 shadow-[0_12px_34px_rgba(0,0,0,0.65)]">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="reflux-font-display font-black text-amber-200 inline-flex items-center gap-1.5 tracking-wide">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                      {t('DRUNKEN DECEPTION · Bài Gian Lận', 'DRUNKEN DECEPTION')} ({selfSeat.hand.length})
+                      {matchState.phase === 'offer' && (
+                        <span className="ml-1 rounded-sm border border-amber-400/40 bg-amber-950/65 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold text-amber-200 uppercase">
+                          {t('XEM BÀI · VIEW HAND', 'VIEW HAND')}
+                        </span>
+                      )}
                     </span>
-                    <span className="text-violet-300">
-                      {t(`Độ say hiện tại: ${selfSeat.intoxication}`, `Current Intox: ${selfSeat.intoxication}`)}
+                    <span className="font-mono-tech text-[10.5px] text-amber-200/80">
+                      {t(`Độ say hiện tại: ${selfSeat.intoxication}/${selfSeat.maxIntoxication}`, `Intox: ${selfSeat.intoxication}/${selfSeat.maxIntoxication}`)}
                     </span>
                   </div>
                   {selfSeat.hand.length === 0 ? (
-                    <p className="text-center text-xs text-slate-400 py-2">
-                      {t('Uống rượu để rút thêm lá bài mới!', 'Drink shots to draw new deception cards!')}
+                    <p className="text-center text-xs text-amber-100/50 py-2 italic">
+                      {t('Uống rượu để rút thêm lá bài Drunken Deception!', 'Drink shots to draw new Drunken Deception cards!')}
                     </p>
                   ) : (
-                    <div className="flex gap-2 overflow-x-auto pb-1">
+                    <div className="flex gap-2.5 overflow-x-auto pb-1">
                       {selfSeat.hand.map((inst) => {
                         const def = DECEPTION_CARD_CATALOG[inst.cardId];
                         const req = getEffectiveCardRequirement(matchState, selfSeat, inst.cardId);
@@ -2413,23 +2642,23 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                             disabled={!canPlay}
                             onClick={() => handleCardClick(inst.instanceId)}
                             data-testid={`reflux-card-${def.id}`}
-                            className={`w-[148px] shrink-0 rounded-xl border p-2.5 text-left transition-all ${
+                            className={`w-[154px] shrink-0 rounded-xl p-2.5 text-left transition-all reflux-tarot-card ${
                               isSelected
-                                ? 'border-amber-300 bg-amber-500/25 -translate-y-1 shadow-lg'
+                                ? 'ring-2 ring-amber-300 -translate-y-1.5 shadow-[0_12px_28px_rgba(245,158,11,0.38)]'
                                 : canPlay
-                                  ? 'border-white/25 bg-[#1F0B34] hover:border-amber-300 hover:-translate-y-0.5 cursor-pointer'
-                                  : 'border-white/10 bg-black/40 opacity-50 cursor-not-allowed'
+                                  ? 'hover:-translate-y-1 cursor-pointer'
+                                  : 'opacity-50 cursor-not-allowed grayscale-[35%]'
                             }`}
                           >
-                            <div className="flex items-center justify-between">
+                            <div className="flex items-center justify-between border-b border-amber-500/20 pb-1">
                               <span className="text-lg">{def.icon}</span>
                               <span
                                 className={`rounded-full px-1.5 py-0.5 text-[9px] font-black ${
                                   discounted
-                                    ? 'bg-amber-500/30 text-amber-200 border border-amber-400/50'
+                                    ? 'bg-amber-500/30 text-amber-200 border border-amber-400/55'
                                     : unlocked
-                                      ? 'bg-emerald-500/25 text-emerald-300'
-                                      : 'bg-rose-500/25 text-rose-300'
+                                      ? 'bg-emerald-950/75 border border-emerald-400/45 text-emerald-300'
+                                      : 'bg-rose-950/75 border border-rose-500/40 text-rose-300'
                                 }`}
                               >
                                 <Flame className="inline h-2.5 w-2.5 mr-0.5" />
@@ -2437,10 +2666,10 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                                 {discounted ? '↓' : ''}
                               </span>
                             </div>
-                            <div className="mt-1 text-[11px] font-extrabold text-white leading-tight">
+                            <div className="mt-1.5 reflux-font-display text-[11px] font-black text-amber-100 leading-tight">
                               {t(def.nameVi, def.nameEn)}
                             </div>
-                            <p className="mt-0.5 text-[9.5px] leading-snug text-violet-200/80 line-clamp-2">
+                            <p className="mt-0.5 text-[9.5px] leading-snug text-amber-100/70 line-clamp-2">
                               {t(def.descVi, def.descEn)}
                             </p>
                           </button>
@@ -2467,47 +2696,47 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                   };
 
                   return (
-                    <div className="rounded-2xl border border-violet-400/35 bg-[#120624]/92 px-4 py-3 space-y-2.5">
+                    <div className="mx-auto w-full max-w-5xl rounded-2xl border border-amber-500/40 bg-[#14080a]/94 px-4 py-3 space-y-2.5 shadow-[0_12px_34px_rgba(0,0,0,0.65)]">
                       {/* Crowd Odds Bar + Prediction Controls */}
                       <div className="flex flex-wrap items-center justify-between gap-2.5 text-[11px]">
                         <div className="flex items-center gap-2 min-w-[180px] flex-1">
-                          <span className="font-black text-rose-300 shrink-0">
-                            {matchState.mode === 'solo' ? t('Người chơi', 'Player') : t('Team Đỏ', 'Red')}{' '}
+                          <span className="font-black text-amber-300 shrink-0">
+                            {matchState.mode === 'solo' ? t('Người chơi', 'Player') : t('Vàng Đỏ', 'Gold')}{' '}
                             {pctA}%
                           </span>
-                          <div className="h-2 flex-1 rounded-full bg-sky-500/40 overflow-hidden">
+                          <div className="h-2.5 flex-1 rounded-full bg-rose-900/60 border border-amber-500/25 overflow-hidden">
                             <div
-                              className="h-full bg-rose-500 transition-all duration-300"
+                              className="h-full bg-gradient-to-r from-amber-500 to-amber-300 transition-all duration-300"
                               style={{ width: `${pctA}%` }}
                             />
                           </div>
-                          <span className="font-black text-sky-300 shrink-0">
+                          <span className="font-black text-rose-300 shrink-0">
                             {pctB}%{' '}
-                            {matchState.mode === 'solo' ? 'Em Femi' : t('Team Xanh', 'Blue')}
+                            {matchState.mode === 'solo' ? 'Femme' : t('Huyết Hồng', 'Rose')}
                           </span>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-full bg-amber-500/20 border border-amber-400/40 px-2.5 py-0.5 font-black text-amber-200">
+                          <span className="rounded-full bg-amber-950/75 border border-amber-400/50 px-2.5 py-0.5 font-black text-amber-200">
                             🪙 {profile.spectatorChips}
                           </span>
                           {myBet ? (
-                            <span className="rounded-full bg-emerald-500/20 border border-emerald-400/50 px-2.5 py-0.5 font-bold text-emerald-200">
+                            <span className="rounded-full bg-emerald-950/75 border border-emerald-400/50 px-2.5 py-0.5 font-bold text-emerald-200">
                               ✓ {t('Đã cược', 'Bet')} {myBet.amount} →{' '}
                               {myBet.team === 'A'
                                 ? matchState.mode === 'solo'
                                   ? t('Người chơi', 'Player')
-                                  : t('Team Đỏ', 'Red')
+                                  : t('Vàng Đỏ', 'Gold')
                                 : matchState.mode === 'solo'
-                                  ? 'Em Femi'
-                                  : t('Team Xanh', 'Blue')}
+                                  ? 'Femme'
+                                  : t('Huyết Hồng', 'Rose')}
                             </span>
                           ) : matchState.phase !== 'gameover' ? (
                             profile.spectatorChips < 10 ? (
                               <button
                                 type="button"
                                 onClick={() => commitProfileUpdate({ spectatorChipsDelta: 50 })}
-                                className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-[10.5px] font-black text-white cursor-pointer"
+                                className="h-7 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-[10.5px] font-black text-white cursor-pointer"
                               >
                                 +50 {t('chip cứu trợ', 'relief chips')}
                               </button>
@@ -2518,10 +2747,10 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                                     key={amt}
                                     type="button"
                                     onClick={() => setBetAmount(amt)}
-                                    className={`h-7 px-2 rounded-lg text-[10px] font-black cursor-pointer ${
+                                    className={`h-7 px-2 rounded-lg text-[10px] font-black cursor-pointer border ${
                                       betAmount === amt
-                                        ? 'bg-amber-400 text-slate-950'
-                                        : 'bg-white/10 text-slate-200'
+                                        ? 'border-amber-200 bg-amber-400 text-stone-950'
+                                        : 'border-amber-500/20 bg-white/5 text-amber-100/80'
                                     }`}
                                   >
                                     {amt}
@@ -2532,18 +2761,18 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                                   data-testid="reflux-bet-team-a"
                                   disabled={profile.spectatorChips < betAmount}
                                   onClick={() => handlePlaceBet('A')}
-                                  className="h-7 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-[10.5px] font-black cursor-pointer"
+                                  className="h-7 px-2.5 rounded-lg border border-amber-300/60 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-[10.5px] font-black text-stone-950 cursor-pointer"
                                 >
-                                  {t('Cược Đỏ', 'Bet Red')}
+                                  {matchState.mode === 'solo' ? t('Cược Bạn', 'Bet You') : t('Cược Vàng', 'Bet Gold')}
                                 </button>
                                 <button
                                   type="button"
                                   data-testid="reflux-bet-team-b"
                                   disabled={profile.spectatorChips < betAmount}
                                   onClick={() => handlePlaceBet('B')}
-                                  className="h-7 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-[10.5px] font-black cursor-pointer"
+                                  className="h-7 px-2.5 rounded-lg border border-rose-400/60 bg-rose-700 hover:bg-rose-600 disabled:opacity-40 text-[10.5px] font-black text-amber-50 cursor-pointer"
                                 >
-                                  {t('Cược Xanh', 'Bet Blue')}
+                                  {matchState.mode === 'solo' ? t('Cược Femme', 'Bet Femme') : t('Cược Hồng', 'Bet Rose')}
                                 </button>
                               </>
                             )
@@ -2552,8 +2781,8 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                       </div>
 
                       {/* Cheers row */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
-                        <div className="flex items-center gap-2 text-xs font-bold text-violet-200">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-amber-500/15">
+                        <div className="flex items-center gap-2 text-xs font-bold text-amber-200/85">
                           <Shield className="h-4 w-4 text-rose-400" />
                           <span>{t('Cổ vũ trực tiếp:', 'Cheer live:')}</span>
                         </div>
@@ -2563,7 +2792,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                               key={p.emoji}
                               type="button"
                               onClick={() => sendCheer(p.emoji, t(p.labelVi, p.labelEn))}
-                              className="h-8 px-2.5 rounded-full border border-rose-400/40 bg-rose-950/50 hover:bg-rose-700/60 text-xs font-bold cursor-pointer"
+                              className="h-8 px-2.5 rounded-full border border-amber-500/40 bg-[#241010]/80 hover:bg-[#381616] text-xs font-bold text-amber-100 cursor-pointer"
                             >
                               {p.emoji} {t(p.labelVi, p.labelEn)}
                             </button>
@@ -2580,14 +2809,16 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
 
         {/* Optional Collapsible Log & Spectator Chat Sidebar */}
         {showSidebar && matchState && (
-          <aside className="w-72 shrink-0 border-l border-fuchsia-500/25 bg-[#0A0212]/95 flex flex-col">
-            <div className="flex items-center justify-between border-b border-white/10 p-2">
+          <aside className="w-72 shrink-0 border-l border-amber-500/30 bg-[#100608]/96 flex flex-col">
+            <div className="flex items-center justify-between border-b border-amber-500/20 p-2">
               <div className="flex gap-1">
                 <button
                   type="button"
                   onClick={() => setSidebarTab('log')}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                    sidebarTab === 'log' ? 'bg-rose-600 text-white' : 'text-slate-300 hover:bg-white/10'
+                    sidebarTab === 'log'
+                      ? 'bg-gradient-to-r from-[#9F1239] to-[#B45309] text-amber-50'
+                      : 'text-amber-100/65 hover:bg-white/10'
                   }`}
                 >
                   {t('Diễn biến', 'Log')}
@@ -2596,7 +2827,9 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                   type="button"
                   onClick={() => setSidebarTab('chat')}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                    sidebarTab === 'chat' ? 'bg-violet-600 text-white' : 'text-slate-300 hover:bg-white/10'
+                    sidebarTab === 'chat'
+                      ? 'bg-gradient-to-r from-[#9F1239] to-[#B45309] text-amber-50'
+                      : 'text-amber-100/65 hover:bg-white/10'
                   }`}
                 >
                   Chat ({chatEntries.length})
@@ -2605,7 +2838,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
               <button
                 type="button"
                 onClick={() => setShowSidebar(false)}
-                className="h-6 w-6 rounded hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                className="h-6 w-6 rounded hover:bg-white/10 flex items-center justify-center cursor-pointer text-amber-200"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -2618,10 +2851,10 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                     key={entry.id}
                     className={`rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug ${
                       entry.tone === 'ko'
-                        ? 'border-rose-500/50 bg-rose-950/50 text-rose-200 font-bold'
+                        ? 'border-rose-500/55 bg-rose-950/55 text-rose-200 font-bold'
                         : entry.tone === 'card'
-                          ? 'border-amber-400/40 bg-amber-950/35 text-amber-100'
-                          : 'border-white/10 bg-white/5 text-slate-200'
+                          ? 'border-amber-400/45 bg-amber-950/40 text-amber-100'
+                          : 'border-amber-500/15 bg-white/5 text-amber-50/85'
                     }`}
                   >
                     {t(entry.textVi, entry.textEn)}
@@ -2632,31 +2865,31 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
               <>
                 <div className="flex-1 overflow-y-auto p-3 space-y-2">
                   {chatEntries.length === 0 ? (
-                    <p className="text-[11px] text-slate-400 text-center py-4">
+                    <p className="text-[11px] text-amber-100/45 text-center py-4">
                       {t('Chưa có tin nhắn. Cổ vũ bạn bè đi nào!', 'No messages yet. Cheer your friends on!')}
                     </p>
                   ) : (
                     chatEntries.map((m) => (
-                      <div key={m.id} className="rounded-lg bg-white/5 px-2.5 py-1.5 text-[11px]">
-                        <span className={m.isSpectator ? 'font-bold text-violet-300' : 'font-bold text-amber-300'}>
+                      <div key={m.id} className="rounded-lg border border-amber-500/10 bg-white/5 px-2.5 py-1.5 text-[11px]">
+                        <span className={m.isSpectator ? 'font-bold text-rose-300' : 'font-bold text-amber-300'}>
                           {m.isSpectator ? '👁 ' : ''}
                           {m.senderName}:{' '}
                         </span>
-                        <span className="text-slate-100">{m.text}</span>
+                        <span className="text-amber-50">{m.text}</span>
                       </div>
                     ))
                   )}
                 </div>
-                <form onSubmit={sendChat} className="border-t border-white/10 p-2 flex gap-1.5">
+                <form onSubmit={sendChat} className="border-t border-amber-500/20 p-2 flex gap-1.5">
                   <input
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
                     placeholder={t('Nhắn tin...', 'Chat...')}
-                    className="flex-1 min-w-0 rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-rose-400"
+                    className="flex-1 min-w-0 rounded-lg border border-amber-500/25 bg-black/50 px-2.5 py-1.5 text-xs text-amber-50 focus:outline-none focus:border-amber-400"
                   />
                   <button
                     type="submit"
-                    className="h-8 w-8 shrink-0 rounded-lg bg-rose-600 hover:bg-rose-500 flex items-center justify-center cursor-pointer"
+                    className="h-8 w-8 shrink-0 rounded-lg bg-rose-800 hover:bg-rose-700 border border-amber-400/40 flex items-center justify-center cursor-pointer"
                   >
                     <Send className="h-3.5 w-3.5" />
                   </button>
