@@ -14,6 +14,7 @@ import { LofiChillPlayer, playCuteSound, type EmoteSoundKind } from '../utils/so
 
 interface StudyChillWidgetProps {
   open: boolean;
+  suppressAudio?: boolean;
   isFollowTrainActive: boolean;
   onlineCount: number;
   onToggleFollowTrain: () => void;
@@ -41,6 +42,7 @@ function formatTimer(totalSeconds: number): string {
 
 export const StudyChillWidget: React.FC<StudyChillWidgetProps> = ({
   open,
+  suppressAudio = false,
   isFollowTrainActive,
   onlineCount,
   onToggleFollowTrain,
@@ -79,6 +81,13 @@ export const StudyChillWidget: React.FC<StudyChillWidgetProps> = ({
       lofiRef.current?.stop();
     };
   }, []);
+
+  useEffect(() => {
+    if (suppressAudio && lofiOn) {
+      lofiRef.current?.stop();
+      setLofiOn(false);
+    }
+  }, [suppressAudio, lofiOn]);
 
   const toggleLofi = () => {
     if (!lofiRef.current) {

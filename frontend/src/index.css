@@ -3215,11 +3215,170 @@ html[data-reduced-motion="true"] .animate-anime-daydream {
   animation: reflux-cheer-float 3.1s ease-out forwards;
 }
 
+@keyframes reflux-tipsy-vignette {
+  0%, 100% { opacity: 0.42; }
+  50% { opacity: 0.72; }
+}
+
+.reflux-tipsy-vignette {
+  animation: reflux-tipsy-vignette 2.8s ease-in-out infinite;
+}
+
+@keyframes reflux-delta-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.75);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.reflux-delta-pop {
+  animation: reflux-delta-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes reflux-toast-slide {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.reflux-toast-slide {
+  animation: reflux-toast-slide 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes reflux-eq-bar {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+.reflux-eq-bar {
+  transform-origin: bottom center;
+  animation: reflux-eq-bar 0.7s ease-in-out infinite;
+}
+
+/* Authentic Drunken Goddess Reflux · Pandemonium Hell-Bar surfaces & typography */
+.reflux-font-display {
+  font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+}
+
+.reflux-font-score {
+  font-family: 'Bebas Neue', 'Oswald', ui-sans-serif, sans-serif;
+  letter-spacing: 0.05em;
+}
+
+.reflux-bar-counter {
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 210, 140, 0.025) 0px,
+      rgba(255, 210, 140, 0.025) 2px,
+      transparent 2px,
+      transparent 11px
+    ),
+    linear-gradient(180deg, #3c1c16 0%, #26100d 18%, #180908 78%, #100506 100%);
+  border-top: 2px solid rgba(245, 190, 95, 0.62);
+  border-left: 1px solid rgba(180, 120, 56, 0.35);
+  border-right: 1px solid rgba(180, 120, 56, 0.35);
+  border-bottom: 1px solid rgba(120, 65, 32, 0.5);
+  box-shadow:
+    inset 0 2px 0 rgba(254, 240, 199, 0.22),
+    inset 0 18px 34px rgba(0, 0, 0, 0.42),
+    0 22px 58px rgba(0, 0, 0, 0.78);
+}
+
+.reflux-scoreboard {
+  background:
+    radial-gradient(ellipse at top, rgba(255, 224, 150, 0.06), transparent 62%),
+    linear-gradient(180deg, #161011 0%, #0d0809 100%);
+  border: 2px solid rgba(217, 158, 72, 0.62);
+  box-shadow:
+    inset 0 0 0 1px rgba(254, 240, 199, 0.14),
+    inset 0 10px 24px rgba(0, 0, 0, 0.55),
+    0 12px 28px rgba(0, 0, 0, 0.65);
+}
+
+.reflux-tarot-card {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(220, 38, 38, 0.22), transparent 65%),
+    linear-gradient(180deg, #240c14 0%, #14060b 65%, #0c0306 100%);
+  border: 1.5px solid rgba(217, 166, 86, 0.55);
+  box-shadow:
+    inset 0 0 0 1px rgba(254, 243, 199, 0.1),
+    0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+.reflux-tarot-card:hover:not(:disabled) {
+  border-color: rgba(251, 191, 36, 0.92);
+  box-shadow:
+    inset 0 0 0 1px rgba(254, 243, 199, 0.28),
+    0 10px 26px rgba(217, 119, 6, 0.28),
+    0 0 16px rgba(244, 63, 94, 0.22);
+}
+
+@keyframes reflux-candle-flicker {
+  0%, 100% {
+    transform: scale(1) rotate(-1deg);
+    opacity: 0.95;
+  }
+  25% {
+    transform: scale(1.06, 0.94) rotate(2deg);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.95, 1.07) rotate(-1.5deg);
+    opacity: 0.88;
+  }
+  75% {
+    transform: scale(1.04, 0.98) rotate(1deg);
+    opacity: 0.98;
+  }
+}
+
+.reflux-candle-flicker {
+  transform-origin: bottom center;
+  animation: reflux-candle-flicker 1.5s ease-in-out infinite;
+}
+
+@keyframes reflux-glass-clink {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  30% {
+    transform: translateY(-7px) rotate(-8deg);
+  }
+  60% {
+    transform: translateY(-2px) rotate(8deg);
+  }
+}
+
+.reflux-glass-clink {
+  animation: reflux-glass-clink 0.58s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .reflux-glass-shuffle,
   .reflux-shake,
-  .reflux-cheer-float {
+  .reflux-cheer-float,
+  .reflux-tipsy-vignette,
+  .reflux-delta-pop,
+  .reflux-toast-slide,
+  .reflux-eq-bar,
+  .reflux-candle-flicker,
+  .reflux-glass-clink {
     animation: none !important;
   }
 }
+
 

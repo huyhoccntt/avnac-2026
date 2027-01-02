@@ -425,6 +425,9 @@ export default function App() {
   const [showMusicPopover, setShowMusicPopover] = useState(false);
   const hasActiveRoomTrackRef = useRef(false);
   hasActiveRoomTrackRef.current = Boolean(roomMusicState?.currentTrack);
+  const [isRefluxArenaOpen, setIsRefluxArenaOpen] = useState(false);
+  const isRefluxArenaOpenRef = useRef(isRefluxArenaOpen);
+  isRefluxArenaOpenRef.current = isRefluxArenaOpen;
 
   const [activeDefaultTrack, setActiveDefaultTrack] = useState<DefaultWorldTrack>(() =>
     pickRandomDefaultWorldTrack()
@@ -450,7 +453,7 @@ export default function App() {
     if (!audio) return;
     audio.src = nextTrack.src;
     audio.currentTime = 0;
-    if (shouldPlay && !isBgmMutedRef.current && bgmVolumeRef.current > 0 && !hasActiveRoomTrackRef.current) {
+    if (shouldPlay && !isBgmMutedRef.current && bgmVolumeRef.current > 0 && !hasActiveRoomTrackRef.current && !isRefluxArenaOpenRef.current) {
       audio.volume = clampBgmVolume(bgmVolumeRef.current);
       audio.muted = false;
       void audio.play().catch(() => {
@@ -480,7 +483,7 @@ export default function App() {
   }, [advanceDefaultBgmTrack]);
 
   const startOpeningBgm = useCallback(() => {
-    if (isBgmMutedRef.current || bgmVolumeRef.current <= 0 || hasActiveRoomTrackRef.current) {
+    if (isBgmMutedRef.current || bgmVolumeRef.current <= 0 || hasActiveRoomTrackRef.current || isRefluxArenaOpenRef.current) {
       return;
     }
     const audio = ensureBgmAudio();
@@ -493,7 +496,7 @@ export default function App() {
       const startTs = performance.now();
       const durationMs = 900;
       const step = (now: number) => {
-        if (isBgmMutedRef.current || hasActiveRoomTrackRef.current || audio.paused) {
+        if (isBgmMutedRef.current || hasActiveRoomTrackRef.current || isRefluxArenaOpenRef.current || audio.paused) {
           bgmFadeRafRef.current = null;
           return;
         }
@@ -522,7 +525,7 @@ export default function App() {
     if (playPromise && typeof playPromise.then === 'function') {
       playPromise
         .then(() => {
-          if (isBgmMutedRef.current || hasActiveRoomTrackRef.current) {
+          if (isBgmMutedRef.current || hasActiveRoomTrackRef.current || isRefluxArenaOpenRef.current) {
             audio.pause();
             return;
           }
@@ -558,7 +561,7 @@ export default function App() {
         setBgmVolume(restored);
         saveUserBgmVolume(accountUserIdRef.current, restored);
       }
-      if (!hasActiveRoomTrackRef.current) {
+      if (!hasActiveRoomTrackRef.current && !isRefluxArenaOpenRef.current) {
         startOpeningBgm();
       }
     }
@@ -595,14 +598,14 @@ export default function App() {
       }
 
       const audio = bgmAudioRef.current;
-      if (audio && !hasActiveRoomTrackRef.current) {
+      if (audio && !hasActiveRoomTrackRef.current && !isRefluxArenaOpenRef.current) {
         stopBgmFade();
         audio.muted = false;
         audio.volume = nextVol;
         if (audio.paused) {
           startOpeningBgm();
         }
-      } else if (!hasActiveRoomTrackRef.current) {
+      } else if (!hasActiveRoomTrackRef.current && !isRefluxArenaOpenRef.current) {
         startOpeningBgm();
       }
     },
@@ -611,27 +614,30 @@ export default function App() {
 
   // Switch cleanly between default Anva World BGM loop and NOTRI Room Music tracks
   useEffect(() => {
-    const hasRoomTrack = Boolean(roomMusicState?.currentTrack);
-    if (hasRoomTrack) {
+    const suppressWorldBgm = Boolean(roomMusicState?.currentTrack) || isRefluxArenaOpen;
+    if (suppressWorldBgm) {
       stopBgmFade();
       const audio = bgmAudioRef.current;
-      if (audio && !audio.paused) {
-        audio.pause();
+      if (audio) {
+        audio.muted = true;
+        if (!audio.paused) {
+          audio.pause();
+        }
       }
       setIsBgmPlaying(false);
     } else if (!isBgmMuted && bgmVolume > 0) {
       startOpeningBgm();
     }
-  }, [bgmVolume, isBgmMuted, roomMusicState?.currentTrack?.id, startOpeningBgm, stopBgmFade]);
+  }, [bgmVolume, isBgmMuted, isRefluxArenaOpen, roomMusicState?.currentTrack?.id, startOpeningBgm, stopBgmFade]);
 
   // Try starting opening music immediately on mount; if blocked by autoplay policy, unlock on first user interaction
   useEffect(() => {
-    if (!isBgmMutedRef.current && bgmVolumeRef.current > 0 && !hasActiveRoomTrackRef.current) {
+    if (!isBgmMutedRef.current && bgmVolumeRef.current > 0 && !hasActiveRoomTrackRef.current && !isRefluxArenaOpenRef.current) {
       startOpeningBgm();
     }
 
     const handleFirstInteraction = (e: Event) => {
-      if (isBgmMutedRef.current || bgmVolumeRef.current <= 0 || hasActiveRoomTrackRef.current) return;
+      if (isBgmMutedRef.current || bgmVolumeRef.current <= 0 || hasActiveRoomTrackRef.current || isRefluxArenaOpenRef.current) return;
       const targetEl = e.target instanceof Element ? e.target : null;
       if (
         targetEl?.closest(
@@ -1184,7 +1190,6 @@ export default function App() {
   const [showNetworkTest, setShowNetworkTest] = useState(false);
   const [livePingMs, setLivePingMs] = useState<number | null>(null);
   const [liveNetGrade, setLiveNetGrade] = useState<NetworkQualityGrade>('good');
-  const [isRefluxArenaOpen, setIsRefluxArenaOpen] = useState(false);
   const [refluxEntryIntent, setRefluxEntryIntent] = useState<RefluxEntryIntent>('lobby');
   const [roomRefluxSummary, setRoomRefluxSummary] = useState<RefluxLiveSummary | null>(null);
   const cachedRefluxStateRef = useRef<RefluxMatchState | null>(null);
@@ -7575,7 +7580,7 @@ export default function App() {
         <RoomMusicPlayer
           currentTrack={roomMusicState?.currentTrack ?? null}
           startedAt={roomMusicState?.startedAt ?? null}
-          muted={isBgmMuted}
+          muted={isBgmMuted || isRefluxArenaOpen}
           volume={bgmVolume}
           onTrackEnded={(trackId, activeSongId) => {
             socketRef.current?.emit('music:track-ended', { trackId, activeSongId });
@@ -8101,6 +8106,7 @@ export default function App() {
 
       <StudyChillWidget
         open={showStudyChill}
+        suppressAudio={isRefluxArenaOpen}
         isFollowTrainActive={isFollowTrainActive}
         onlineCount={users.length}
         onToggleFollowTrain={() => {

@@ -6,18 +6,26 @@ import {
   applyClientAction,
   buildLiveSummary,
   buyShopItem,
+  buySinSoul,
+  claimSoloEnding,
   computeNextBotAction,
   continueFromShop,
   createRefluxLobby,
+  findBlackBunny,
   finishShuffle,
+  getEffectiveCardRequirement,
+  getFreeRerollLimit,
   joinSeat,
   leaveSeatToSpectate,
   lockInOfferedDrinks,
   pickShotGlass,
+  placeSpectatorBet,
   playDeceptionCard,
   removeSpectator,
   rerollOfferedDrinks,
+  resolveSoloEnding,
   selectTargetSeat,
+  setLobbySettings,
   startMatch,
   suggestGlassForTeammate,
   toggleBotInSeat,
@@ -28,10 +36,18 @@ import {
   DRINK_CATALOG,
   REFLUX_MAX_GLASS_ABV,
   REFLUX_REROLL_COST,
+  SIN_SOUL_CATALOG,
   type DeceptionCardId,
   type RefluxMatchState,
   type ShotGlassState,
 } from './drunkenRefluxTypes.ts';
+import {
+  ALL_REFLUX_ACHIEVEMENT_IDS,
+  applyProfileXp,
+  createDefaultRefluxProfile,
+  evaluateProfileProgress,
+  xpForNextLevel,
+} from './drunkenRefluxProfile.ts';
 import { translateClientEmit } from '../utils/realtimeProtocol.ts';
 
 function seqRng(values: number[]): () => number {
@@ -394,3 +410,352 @@ test('Spectator join/leave, host handoff, buildLiveSummary, and realtimeProtocol
   assert.equal(chat?.broadcastEvent, 'reflux:chat');
   assert.equal(chat?.localEchoEvent, 'reflux:chat');
 });
+
+test('Solo rework: player controls every turn offer/pick while Em Femi only drinks remaining glass(es)', () => {
+  const rng = seqRng([0.25, 0.75, 0.4, 0.9]);
+  let s = createRefluxLobby({
+    matchId: 'solo_player_only',
+    roomId: 'ANVA-PUBLIC',
+    host: { id: 'p1', name: 'Huy', avatarId: 'nian' },
+    mode: 'solo',
+    soloLevel: 1,
+    now: 2000,
+  });
+  s = startMatch(s, rng, 2001);
+  // Make sure Femme Soule starts with empty hand so we can assert no cards are granted to her
+  s = {
+    ...s,
+    seats: s.seats.map((seat) => (seat.isBoss ? { ...seat, hand: [] } : seat)),
+  };
+
+  assert.equal(s.activeSeatKey, 'A-0');
+  assert.equal(s.targetSeatKey, 'B-0');
+  assert.equal(computeNextBotAction(s, rng), null);
+
+  // Turn 1: non-KO pick
+  s = finishShuffle(lockInOfferedDrinks(s, 'p1', rng, 2002), 2003);
+  s = withGlasses(s, [2, 4, 2]);
+  s = pickShotGlass(s, 'p1', 0, rng, 2004);
+  assert.equal(s.phase, 'resolve');
+  assert.match(s.lastResolution?.headlineVi ?? '', /Em Femi chọn ly #/);
+  assert.equal(s.seats.find((seat) => seat.isBoss)?.hand.length, 0);
+  assert.equal(
+    s.lastResolution?.cardsGranted.some((c) => c.seatKey === 'B-0'),
+    false
+  );
+
+  // Advance -> STILL player's turn (A-0), never Femme Soule's turn
+  s = advanceAfterResolve(s, rng, 2005);
+  assert.equal(s.phase, 'offer');
+  assert.equal(s.activeSeatKey, 'A-0');
+  assert.equal(s.targetSeatKey, 'B-0');
+  assert.equal(computeNextBotAction(s, rng), null);
+
+  // Turn 2: non-KO pick with Bell of Confusion -> Femme drinks 2 remaining glasses
+  s = finishShuffle(lockInOfferedDrinks(s, 'p1', rng, 2006), 2007);
+  s = withGlasses(s, [0, 3, 2]);
+  s = {
+    ...s,
+    seats: s.seats.map((seat) =>
+      seat.seatKey === 'A-0'
+        ? {
+            ...seat,
+            intoxication: Math.max(seat.intoxication, 6),
+            hand: [...seat.hand, { instanceId: 'bell_solo', cardId: 'bell_of_confusion' }],
+          }
+        : seat
+    ),
+  };
+  s = playDeceptionCard(s, 'p1', 'bell_solo', undefined, rng, 2008);
+  s = pickShotGlass(s, 'p1', 0, rng, 2009);
+  assert.equal(s.lastResolution?.targetRawAbv, 5);
+  assert.equal(s.seats.find((seat) => seat.isBoss)?.hand.length, 0);
+
+  // Advance again -> STILL A-0
+  s = advanceAfterResolve(s, rng, 2010);
+  assert.equal(s.activeSeatKey, 'A-0');
+  assert.equal(s.targetSeatKey, 'B-0');
+});
+
+test('Bar Rules (hangover, double_proof, blind_offer, soul_tax, blood_moon) and team chaos rotation', () => {
+  const rng = seqRng([0.2, 0.5, 0.8, 0.1, 0.6]);
+
+  // 1. hangover: reroll adds +2 ABV per reroll onto a glass on lock_in
+  let hang = startMatch(
+    createRefluxLobby({
+      matchId: 'br_hang',
+      roomId: 'R1',
+      host: { id: 'p1', name: 'Huy', avatarId: 'nian' },
+      mode: 'solo',
+    }),
+    rng
+  );
+  hang = { ...hang, activeBarRule: 'hangover', offeredDrinkIds: ['demon_beer', 'demon_beer', 'demon_beer'] };
+  hang = rerollOfferedDrinks(hang, 'p1', rng);
+  hang = { ...hang, offeredDrinkIds: ['demon_beer', 'demon_beer', 'demon_beer'] };
+  hang = lockInOfferedDrinks(hang, 'p1', rng);
+  const sumHangAbv = hang.glasses.reduce((acc, g) => acc + g.abv, 0);
+  assert.equal(sumHangAbv, 4 * 3 + 2);
+
+  // 2. double_proof: 7+ base ABV gains +3 ABV and awards +1 bonus coin on drink
+  let dp = startMatch(
+    createRefluxLobby({
+      matchId: 'br_dp',
+      roomId: 'R1',
+      host: { id: 'p1', name: 'Huy', avatarId: 'nian' },
+      mode: 'solo',
+    }),
+    rng
+  );
+  dp = { ...dp, activeBarRule: 'double_proof', offeredDrinkIds: ['blood_tequila', 'demon_beer', 'peach_fizz'] };
+  dp = finishShuffle(lockInOfferedDrinks(dp, 'p1', rng));
+  const boostedGlass = dp.glasses.find((g) => g.drinkId === 'blood_tequila')!;
+  assert.equal(boostedGlass.abv, 10);
+  const coinsBeforeDp = dp.seats[0].coins;
+  dp = pickShotGlass(dp, 'p1', boostedGlass.index, rng);
+  // 10 ABV grants >=9 coin bonus (+2) + double_proof bonus (+1) = +3 coins
+  assert.equal(dp.seats[0].coins, coinsBeforeDp + 3);
+
+  // 3. blind_offer: blindOfferIndex in {0, 1, 2} on roll & reroll
+  let bo = startMatch(
+    createRefluxLobby({
+      matchId: 'br_bo',
+      roomId: 'R1',
+      host: { id: 'p1', name: 'Huy', avatarId: 'nian' },
+      mode: 'solo',
+    }),
+    rng
+  );
+  bo = { ...bo, activeBarRule: 'blind_offer' };
+  bo = rerollOfferedDrinks(bo, 'p1', seqRng([0.9]));
+  assert.ok(bo.blindOfferIndex === 0 || bo.blindOfferIndex === 1 || bo.blindOfferIndex === 2);
+
+  // 4. soul_tax: 0-ABV Water grants bonus Check card + coin; Solo overkill bonus is +8
+  let st = makePickPhase('solo', rng);
+  st = { ...st, activeBarRule: 'soul_tax' };
+  st = {
+    ...st,
+    seats: st.seats.map((seat) => (seat.seatKey === 'A-0' ? { ...seat, hand: [], coins: 4 } : seat)),
+  };
+  st = withGlasses(st, [0, 30, 30]);
+  st = pickShotGlass(st, 'p1', 0, rng);
+  assert.ok(st.seats[0].hand.some((c) => c.cardId === 'check'));
+  assert.equal(st.seats[0].coins, 9); // 4 start + 1 base + 1 soul_tax + 3 overkill
+  st = advanceAfterResolve(st, rng);
+  assert.equal(st.phase, 'shop');
+  assert.equal(st.seats[0].coins, 9 + 6 + 8); // +6 win + 8 soul_tax overkill
+
+  // 5. blood_moon: all glasses +2 ABV, card requirement -1
+  let bm = startMatch(
+    createRefluxLobby({
+      matchId: 'br_bm',
+      roomId: 'R1',
+      host: { id: 'p1', name: 'Huy', avatarId: 'nian' },
+      mode: 'solo',
+    }),
+    rng
+  );
+  bm = { ...bm, activeBarRule: 'blood_moon', offeredDrinkIds: ['hell_water', 'demon_beer', 'blood_tequila'] };
+  assert.equal(getEffectiveCardRequirement(bm, bm.seats[0], 'pukey_kiss'), 7);
+  bm = lockInOfferedDrinks(bm, 'p1', rng);
+  assert.equal(bm.glasses.reduce((acc, g) => acc + g.abv, 0), 2 + 6 + 9);
+
+  // 6. 2v2 chaosRulesEnabled toggle & rotation on turnNumber % 3 === 0
+  let team = createRefluxLobby({
+    matchId: 'br_team',
+    roomId: 'R1',
+    host: { id: 'p1', name: 'Huy', avatarId: 'nian' },
+    mode: '2v2',
+  });
+  team = setLobbySettings(team, { chaosRulesEnabled: true });
+  assert.equal(team.chaosRulesEnabled, true);
+  team = startMatch(team, rng);
+  assert.notEqual(team.activeBarRule, 'straight');
+  const prevRule = team.activeBarRule;
+  team = {
+    ...team,
+    turnNumber: 3,
+    phase: 'resolve',
+    lastResolution: {
+      headlineVi: 'ok',
+      headlineEn: 'ok',
+      activeSeatKey: 'A-0',
+      activeName: 'Huy',
+      activeDelta: 2,
+      activeRawAbv: 2,
+      activeKo: false,
+      activeOverkill: false,
+      targetSeatKey: 'B-0',
+      targetName: 'Bot',
+      targetDelta: 2,
+      targetRawAbv: 2,
+      targetKo: false,
+      targetOverkill: false,
+      isDraw: false,
+      pukeyKissTriggered: false,
+      dopingTriggered: false,
+      breakthroughTriggered: false,
+      glasses: [],
+      cardsGranted: [],
+    },
+  };
+  team = advanceAfterResolve(team, seqRng([0.5, 0.2]));
+  assert.notEqual(team.activeBarRule, prevRule);
+});
+
+test('Seven Deadly Sins Souls, Hidden Black Bunny, Keys, and all 4 Solo Endings', () => {
+  const rng = seqRng([0.1, 0.5, 0.8, 0.3]);
+  let s = makePickPhase('solo', rng);
+  // Enter shop at Round 1 with lots of coins
+  s = {
+    ...s,
+    phase: 'shop',
+    sinSoulOffers: ['pride', 'lust'],
+    bunnyFoundThisRound: false,
+    seats: s.seats.map((seat) => (seat.seatKey === 'A-0' ? { ...seat, coins: 30, hand: [] } : seat)),
+  };
+
+  // Buy pride (+4 maxIntox) and lust (grants pukey_kiss & -2 req)
+  const maxBefore = s.seats[0].maxIntoxication;
+  s = buySinSoul(s, 'p1', 'pride', rng);
+  assert.equal(s.seats[0].maxIntoxication, maxBefore + 4);
+  assert.ok(s.sinSouls.includes('pride'));
+
+  s = buySinSoul(s, 'p1', 'lust', rng);
+  assert.ok(s.sinSouls.includes('lust'));
+  assert.ok(s.seats[0].hand.some((c) => c.cardId === 'pukey_kiss'));
+  assert.equal(getEffectiveCardRequirement(s, s.seats[0], 'pukey_kiss'), 6);
+  assert.equal(Object.keys(SIN_SOUL_CATALOG).length, 7);
+
+  // Hidden Black Bunny: +4 coins once per round
+  const coinsBeforeBunny = s.seats[0].coins;
+  s = findBlackBunny(s, 'p1', rng);
+  assert.equal(s.seats[0].coins, coinsBeforeBunny + 4);
+  assert.ok(s.bunnyLoreNote !== null);
+  const secondBunny = findBlackBunny(s, 'p1', rng);
+  assert.equal(secondBunny.seats[0].coins, coinsBeforeBunny + 4);
+
+  // Test remaining passives: envy, greed, wrath, sloth, gluttony
+  let passive = makePickPhase('solo', rng);
+  passive = {
+    ...passive,
+    sinSouls: ['envy', 'greed', 'wrath', 'sloth', 'gluttony'],
+    seats: passive.seats.map((seat) =>
+      seat.seatKey === 'A-0' ? { ...seat, coins: 4, intoxication: 0, maxIntoxication: 30 } : seat
+    ),
+  };
+  assert.equal(getFreeRerollLimit(passive, passive.seats[0]), 2);
+  passive = { ...passive, phase: 'offer', rerollsUsedThisTurn: 1 };
+  const afterSecondFree = rerollOfferedDrinks(passive, 'p1', rng);
+  assert.equal(afterSecondFree.seats[0].coins, 4); // still free!
+
+  passive = finishShuffle(lockInOfferedDrinks(passive, 'p1', rng));
+  passive = withGlasses(passive, [6, 4, 0]);
+  passive = pickShotGlass(passive, 'p1', 0, rng); // sloth: 6 -> 5; greed: +2 coins; wrath: target +2
+  assert.equal(passive.lastResolution?.activeDelta, 5);
+  assert.equal(passive.lastResolution?.targetDelta, passive.lastResolution!.targetRawAbv + 2);
+  assert.equal(passive.seats[0].coins, 4 + 1 + 2);
+
+  // Gluttony heals -2 intox on next turn
+  const intoxBeforeNext = passive.seats[0].intoxication;
+  passive = advanceAfterResolve(passive, rng);
+  assert.equal(passive.seats[0].intoxication, Math.max(0, intoxBeforeNext - 2));
+
+  // Keys: Round 2 clear grants Silver Key, Round 3 clear grants Golden Key
+  let keyRun = makePickPhase('solo', rng);
+  keyRun = { ...keyRun, round: 2 };
+  keyRun = withGlasses(keyRun, [0, 30, 30]);
+  keyRun = pickShotGlass(keyRun, 'p1', 0, rng);
+  keyRun = advanceAfterResolve(keyRun, rng);
+  assert.ok(keyRun.keysCollected.includes('silver'));
+  assert.equal(keyRun.keysCollected.includes('golden'), false);
+
+  keyRun = { ...keyRun, round: 3, phase: 'pick' };
+  keyRun = withGlasses(keyRun, [0, 40, 40]);
+  keyRun = pickShotGlass(keyRun, 'p1', 0, rng);
+  keyRun = advanceAfterResolve(keyRun, rng);
+  assert.ok(keyRun.keysCollected.includes('silver'));
+  assert.ok(keyRun.keysCollected.includes('golden'));
+
+  // Endings: normal, overkill, true, bad
+  const shopR4 = { ...keyRun, round: 4, phase: 'shop' as const };
+  assert.equal(resolveSoloEnding({ ...shopR4, pukeyKissUsedCount: 0, seats: shopR4.seats.map((st) => ({ ...st, overkills: 0 })) }), 'normal');
+  assert.equal(resolveSoloEnding({ ...shopR4, pukeyKissUsedCount: 0, seats: shopR4.seats.map((st) => ({ ...st, overkills: 2 })) }), 'overkill');
+  assert.equal(resolveSoloEnding({ ...shopR4, pukeyKissUsedCount: 1 }), 'true');
+
+  const claimed = claimSoloEnding({ ...shopR4, pukeyKissUsedCount: 1 }, 'p1', rng);
+  assert.equal(claimed.phase, 'gameover');
+  assert.equal(claimed.endingId, 'true');
+  assert.equal(claimed.winnerTeam, 'A');
+});
+
+test('Spectator live prediction betting rules', () => {
+  const rng = seqRng([0.3, 0.7]);
+  let s = createRefluxLobby({
+    matchId: 'bet_match',
+    roomId: 'R1',
+    host: { id: 'p1', name: 'Huy', avatarId: 'nian' },
+    mode: '2v2',
+  });
+  s = startMatch(s, rng);
+
+  // Active seated player cannot bet
+  const seatedTry = placeSpectatorBet(s, { id: 'p1', name: 'Huy', avatarId: 'nian' }, 'A', 25, rng);
+  assert.equal(Object.keys(seatedTry.spectatorBets).length, 0);
+
+  // Spectator places bet -> auto-added to spectators list
+  s = placeSpectatorBet(s, { id: 'spec1', name: 'Khán Giả 1', avatarId: 'sora' }, 'A', 25, rng);
+  assert.equal(s.spectatorBets.spec1?.amount, 25);
+  assert.equal(s.spectatorBets.spec1?.team, 'A');
+  assert.ok(s.spectators.some((sp) => sp.id === 'spec1'));
+
+  // Duplicate bet in same match is ignored
+  const dup = placeSpectatorBet(s, { id: 'spec1', name: 'Khán Giả 1', avatarId: 'sora' }, 'B', 50, rng);
+  assert.equal(dup.spectatorBets.spec1?.team, 'A');
+  assert.equal(dup.spectatorBets.spec1?.amount, 25);
+});
+
+test('Persistent Tavern Profile XP carryover and all 10 Achievements', () => {
+  assert.equal(xpForNextLevel(1), 35);
+  const start = createDefaultRefluxProfile(1);
+  // Multi-level carryover: LV1 needs 35, LV2 needs 50 -> 90 XP => LV3 with 5 XP remaining
+  const xpRes = applyProfileXp(start, 90);
+  assert.equal(xpRes.leveledUp, true);
+  assert.equal(xpRes.profile.level, 3);
+  assert.equal(xpRes.profile.xp, 5);
+
+  // Unlock all 10 achievements with zero duplicates
+  const unlocked = evaluateProfileProgress(start, {
+    xpDelta: 50,
+    drinksDelta: 5,
+    cardsPlayedDelta: 10,
+    overkillsDelta: 3,
+    soloRoundCleared: 4,
+    wonMode: '2v2',
+    wonPukeyKiss: true,
+    hitAbv99: true,
+    revivedWithCandle: true,
+    foundBunny: true,
+    sinSoulsCount: 3,
+    unlockedEnding: 'true',
+  });
+  assert.equal(unlocked.newlyUnlocked.length, 10);
+  assert.equal(unlocked.profile.unlockedAchievements.length, ALL_REFLUX_ACHIEVEMENT_IDS.length);
+  assert.ok(unlocked.profile.unlockedEndings.includes('true'));
+
+  // Re-evaluating same update yields 0 newly unlocked duplicates
+  const repeat = evaluateProfileProgress(unlocked.profile, {
+    soloRoundCleared: 4,
+    wonMode: '2v2',
+    wonPukeyKiss: true,
+    hitAbv99: true,
+    revivedWithCandle: true,
+    foundBunny: true,
+    sinSoulsCount: 3,
+    unlockedEnding: 'true',
+  });
+  assert.equal(repeat.newlyUnlocked.length, 0);
+  assert.equal(repeat.profile.unlockedAchievements.length, 10);
+});
+
+
