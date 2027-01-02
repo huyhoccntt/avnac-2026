@@ -3215,11 +3215,69 @@ html[data-reduced-motion="true"] .animate-anime-daydream {
   animation: reflux-cheer-float 3.1s ease-out forwards;
 }
 
+@keyframes reflux-tipsy-vignette {
+  0%, 100% { opacity: 0.42; }
+  50% { opacity: 0.72; }
+}
+
+.reflux-tipsy-vignette {
+  animation: reflux-tipsy-vignette 2.8s ease-in-out infinite;
+}
+
+@keyframes reflux-delta-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.75);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.reflux-delta-pop {
+  animation: reflux-delta-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes reflux-toast-slide {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.reflux-toast-slide {
+  animation: reflux-toast-slide 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes reflux-eq-bar {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+.reflux-eq-bar {
+  transform-origin: bottom center;
+  animation: reflux-eq-bar 0.7s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .reflux-glass-shuffle,
   .reflux-shake,
-  .reflux-cheer-float {
+  .reflux-cheer-float,
+  .reflux-tipsy-vignette,
+  .reflux-delta-pop,
+  .reflux-toast-slide,
+  .reflux-eq-bar {
     animation: none !important;
   }
 }
+
 

@@ -1,18 +1,27 @@
 import {
   ALL_DECEPTION_CARD_IDS,
+  ALL_SIN_SOUL_IDS,
+  BAR_RULE_CATALOG,
+  BLACK_BUNNY_LORE_NOTES,
+  CHAOS_BAR_RULE_IDS,
   DECEPTION_CARD_CATALOG,
   DRINK_CATALOG,
   REFLUX_BOT_ROSTER,
+  REFLUX_ENDING_CATALOG,
   REFLUX_MAX_GLASS_ABV,
   REFLUX_MAX_HAND_SIZE,
   REFLUX_OVERKILL_MARGIN,
   REFLUX_REROLL_COST,
   REFLUX_SOLO_HIGH_HAND_SIZE,
+  SIN_SOUL_CATALOG,
   type DeceptionCardId,
   type DeceptionCardInstance,
   type DrinkId,
+  type RefluxBarRuleId,
   type RefluxClientAction,
+  type RefluxEndingId,
   type RefluxGlassOutcome,
+  type RefluxKeyId,
   type RefluxLiveSummary,
   type RefluxLogEntry,
   type RefluxMatchState,
@@ -23,6 +32,7 @@ import {
   type RefluxTurnModifiers,
   type RefluxUserIdentity,
   type ShotGlassState,
+  type SinSoulId,
 } from './drunkenRefluxTypes.ts';
 
 let uidCounter = 1;
@@ -72,6 +82,79 @@ export function computeSoloPlayerBaseCandles(soloLevel: number): number {
   if (soloLevel >= 10) return 3;
   if (soloLevel >= 6) return 2;
   return 1;
+}
+
+export function getEffectiveCardRequirement(
+  state: Pick<RefluxMatchState, 'mode' | 'activeBarRule' | 'sinSouls'>,
+  seat: Pick<RefluxSeat, 'team' | 'isBoss'>,
+  cardId: DeceptionCardId
+): number {
+  let req = DECEPTION_CARD_CATALOG[cardId].requiredIntoxication;
+  if (state.activeBarRule === 'blood_moon') {
+    req -= 1;
+  }
+  if (
+    state.mode === 'solo' &&
+    seat.team === 'A' &&
+    !seat.isBoss &&
+    cardId === 'pukey_kiss' &&
+    state.sinSouls.includes('lust')
+  ) {
+    req -= 2;
+  }
+  return Math.max(0, req);
+}
+
+export function getFreeRerollLimit(
+  state: Pick<RefluxMatchState, 'mode' | 'sinSouls'>,
+  seat: Pick<RefluxSeat, 'team' | 'isBoss'>
+): number {
+  if (
+    state.mode === 'solo' &&
+    seat.team === 'A' &&
+    !seat.isBoss &&
+    state.sinSouls.includes('envy')
+  ) {
+    return 2;
+  }
+  return 1;
+}
+
+export function pickBarRuleForRound(
+  mode: RefluxMode,
+  round: number,
+  chaosEnabled: boolean,
+  currentRule: RefluxBarRuleId,
+  rng: () => number
+): RefluxBarRuleId {
+  if (!chaosEnabled) return 'straight';
+  if (mode === 'solo') {
+    if (round <= 1) return 'straight';
+    if (round === 4) return 'blood_moon';
+    const basePool: RefluxBarRuleId[] =
+      round <= 3
+        ? ['hangover', 'double_proof', 'blind_offer', 'soul_tax']
+        : CHAOS_BAR_RULE_IDS;
+    const filtered = basePool.filter((r) => r !== currentRule);
+    const pool = filtered.length > 0 ? filtered : basePool;
+    return pool[Math.floor(rng() * pool.length) % pool.length] ?? 'hangover';
+  }
+  const filtered = CHAOS_BAR_RULE_IDS.filter((r) => r !== currentRule);
+  const pool = filtered.length > 0 ? filtered : CHAOS_BAR_RULE_IDS;
+  return pool[Math.floor(rng() * pool.length) % pool.length] ?? 'hangover';
+}
+
+function computeBlindOfferIndex(
+  rule: RefluxBarRuleId,
+  rng: () => number
+): 0 | 1 | 2 | null {
+  if (rule !== 'blind_offer') return null;
+  return (Math.floor(rng() * 3) % 3) as 0 | 1 | 2;
+}
+
+function rollSinSoulOffers(owned: SinSoulId[], rng: () => number): SinSoulId[] {
+  const unowned = ALL_SIN_SOUL_IDS.filter((id) => !owned.includes(id));
+  return shuffleInPlace(unowned, rng).slice(0, 2);
 }
 
 function pickNextBotIdentity(existingSeats: RefluxSeat[], rng: () => number): { avatarId: string; name: string } {
@@ -215,6 +298,22 @@ export function createRefluxLobby(params: {
     turnNumber: 1,
     maxIntoxSetting,
     allowSpectatorXRay: true,
+    activeBarRule: 'straight',
+    chaosRulesEnabled: params.mode === 'solo',
+    blindOfferIndex: null,
+    sinSouls: [],
+    sinSoulOffers: [],
+    keysCollected: [],
+    bunnyFoundThisRound: false,
+    bunnySpot: 0,
+    bunnyLoreNote: null,
+    bunniesFoundCount: 0,
+    pukeyKissUsedCount: 0,
+    endingId: null,
+    spectatorBets: {},
+    revivesUsedThisMatch: 0,
+    maxGlassAbvHit: 0,
+    cardsPlayedCount: 0,
     seats,
     activeSeatKey: 'A-0',
     targetSeatKey: 'B-0',
@@ -257,6 +356,7 @@ export function setLobbyMode(
   return {
     ...state,
     mode,
+    chaosRulesEnabled: mode === 'solo' ? true : state.chaosRulesEnabled,
     seats: nextSeats,
     activeSeatKey: 'A-0',
     targetSeatKey: 'B-0',
@@ -266,7 +366,11 @@ export function setLobbyMode(
 
 export function setLobbySettings(
   state: RefluxMatchState,
-  patch: { maxIntoxSetting?: number; allowSpectatorXRay?: boolean },
+  patch: {
+    maxIntoxSetting?: number;
+    allowSpectatorXRay?: boolean;
+    chaosRulesEnabled?: boolean;
+  },
   now = Date.now()
 ): RefluxMatchState {
   const nextMax =
@@ -277,6 +381,10 @@ export function setLobbySettings(
     typeof patch.allowSpectatorXRay === 'boolean'
       ? patch.allowSpectatorXRay
       : state.allowSpectatorXRay;
+  const nextChaos =
+    typeof patch.chaosRulesEnabled === 'boolean'
+      ? patch.chaosRulesEnabled
+      : state.chaosRulesEnabled;
   const nextSeats =
     state.phase === 'lobby' && state.mode !== 'solo'
       ? state.seats.map((s) => ({ ...s, maxIntoxication: nextMax }))
@@ -286,6 +394,7 @@ export function setLobbySettings(
     ...state,
     maxIntoxSetting: nextMax,
     allowSpectatorXRay: nextXRay,
+    chaosRulesEnabled: nextChaos,
     seats: nextSeats,
     updatedAt: now,
   };
@@ -594,12 +703,43 @@ export function startMatch(
   const activeSeat = filledSeats.find((s) => s.seatKey === 'A-0') ?? filledSeats[0];
   const targetSeat = pickDefaultTargetSeat(filledSeats, activeSeat);
   const offeredDrinkIds = rollThreeDrinks(1, rng);
+  const initialRule = pickBarRuleForRound(
+    state.mode,
+    1,
+    state.chaosRulesEnabled,
+    'straight',
+    rng
+  );
+  const blindOfferIndex = computeBlindOfferIndex(initialRule, rng);
+  const ruleLogVi =
+    initialRule !== 'straight'
+      ? ` Luật Quỷ: ${BAR_RULE_CATALOG[initialRule].icon} ${BAR_RULE_CATALOG[initialRule].nameVi}!`
+      : '';
+  const ruleLogEn =
+    initialRule !== 'straight'
+      ? ` Bar Rule: ${BAR_RULE_CATALOG[initialRule].icon} ${BAR_RULE_CATALOG[initialRule].nameEn}!`
+      : '';
 
   return {
     ...state,
     phase: 'offer',
     round: 1,
     turnNumber: 1,
+    activeBarRule: initialRule,
+    blindOfferIndex,
+    sinSouls: [],
+    sinSoulOffers: [],
+    keysCollected: [],
+    bunnyFoundThisRound: false,
+    bunnySpot: 0,
+    bunnyLoreNote: null,
+    bunniesFoundCount: 0,
+    pukeyKissUsedCount: 0,
+    endingId: null,
+    spectatorBets: {},
+    revivesUsedThisMatch: 0,
+    maxGlassAbvHit: 0,
+    cardsPlayedCount: 0,
     seats: filledSeats,
     activeSeatKey: activeSeat.seatKey,
     targetSeatKey: targetSeat?.seatKey ?? 'B-0',
@@ -613,8 +753,8 @@ export function startMatch(
     winnerReason: null,
     logs: appendLog(
       [],
-      `Trận đấu ${state.mode.toUpperCase()} bắt đầu! Lượt đầu của ${activeSeat.name}.`,
-      `${state.mode.toUpperCase()} match started! ${activeSeat.name} goes first.`,
+      `Trận đấu ${state.mode.toUpperCase()} bắt đầu! Lượt đầu của ${activeSeat.name}.${ruleLogVi}`,
+      `${state.mode.toUpperCase()} match started! ${activeSeat.name} goes first.${ruleLogEn}`,
       'system',
       rng,
       now
@@ -633,7 +773,7 @@ export function rerollOfferedDrinks(
   const activeSeat = state.seats.find((s) => s.seatKey === state.activeSeatKey);
   if (!canActorControlSeat(state, activeSeat, actorId) || !activeSeat) return state;
 
-  const isFree = state.rerollsUsedThisTurn === 0;
+  const isFree = state.rerollsUsedThisTurn < getFreeRerollLimit(state, activeSeat);
   if (!isFree && activeSeat.coins < REFLUX_REROLL_COST) return state;
 
   const nextDrinks = rollThreeDrinks(state.round, rng);
@@ -647,6 +787,7 @@ export function rerollOfferedDrinks(
     ...state,
     seats: nextSeats,
     offeredDrinkIds: nextDrinks,
+    blindOfferIndex: computeBlindOfferIndex(state.activeBarRule, rng),
     rerollsUsedThisTurn: state.rerollsUsedThisTurn + 1,
     logs: appendLog(
       state.logs,
@@ -686,10 +827,17 @@ export function lockInOfferedDrinks(
   const shuffledDrinks = shuffleInPlace(state.offeredDrinkIds, rng);
   const glasses: ShotGlassState[] = ([0, 1, 2] as const).map((idx) => {
     const drinkId = shuffledDrinks[idx] ?? 'crimson_wine';
+    let abv = DRINK_CATALOG[drinkId].abv;
+    if (state.activeBarRule === 'double_proof' && abv >= 7) {
+      abv = Math.min(REFLUX_MAX_GLASS_ABV, abv + 3);
+    }
+    if (state.activeBarRule === 'blood_moon') {
+      abv = Math.min(REFLUX_MAX_GLASS_ABV, abv + 2);
+    }
     return {
       index: idx,
       drinkId,
-      abv: DRINK_CATALOG[drinkId].abv,
+      abv,
       smashed: false,
       multiplied: false,
       revealedToTeams: [],
@@ -698,15 +846,26 @@ export function lockInOfferedDrinks(
     };
   });
 
+  let hangoverNoteVi = '';
+  let hangoverNoteEn = '';
+  if (state.activeBarRule === 'hangover' && state.rerollsUsedThisTurn > 0) {
+    const bonusIdx = Math.floor(rng() * 3) % 3;
+    const bonus = state.rerollsUsedThisTurn * 2;
+    glasses[bonusIdx].abv = Math.min(REFLUX_MAX_GLASS_ABV, glasses[bonusIdx].abv + bonus);
+    hangoverNoteVi = ` [Ám Ảnh Đổi Rượu: +${bonus} ABV vào 1 ly!]`;
+    hangoverNoteEn = ` [Hangover: +${bonus} ABV added to a hidden glass!]`;
+  }
+
   return {
     ...state,
     phase: 'shuffle',
     glasses,
+    blindOfferIndex: null,
     turnModifiers: createEmptyTurnModifiers(),
     logs: appendLog(
       state.logs,
-      `${activeSeat.name} chốt bàn! 3 ly rượu đang bị xáo trộn...`,
-      `${activeSeat.name} locked in! The 3 shot glasses are shuffling...`,
+      `${activeSeat.name} chốt bàn! 3 ly rượu đang bị xáo trộn...${hangoverNoteVi}`,
+      `${activeSeat.name} locked in! The 3 shot glasses are shuffling...${hangoverNoteEn}`,
       'info',
       rng,
       now
@@ -814,10 +973,13 @@ function resolveTurnGlasses(
 
   let activeRawAbv = 0;
   let targetRawAbv = 0;
+  let maxGlassAbvHit = state.maxGlassAbvHit;
 
   for (const g of nextGlasses) {
+    maxGlassAbvHit = Math.max(maxGlassAbvHit, g.abv);
     const pickedByActive = activePickedIndices.includes(g.index);
     const pickedByTarget = targetPickedIndices.includes(g.index);
+    const baseAbv = DRINK_CATALOG[g.drinkId].abv;
 
     if (pickedByActive) {
       g.pickedByPlayerId = active.playerId;
@@ -825,6 +987,15 @@ function resolveTurnGlasses(
       active.drinksTaken += 1;
       active.xpEarned += g.abv;
       active.coins += g.abv >= 9 ? 2 : 1;
+      if (state.activeBarRule === 'double_proof' && baseAbv >= 7) {
+        active.coins += 1;
+      }
+      if (state.activeBarRule === 'soul_tax' && g.abv === 0) {
+        active.coins += 1;
+        if (addCardToSeatHand(active, 'check', handLimit, rng)) {
+          cardsGranted.push({ seatKey: active.seatKey, cardId: 'check' });
+        }
+      }
       const cardId = DRINK_CATALOG[g.drinkId].grantsCard;
       if (addCardToSeatHand(active, cardId, handLimit, rng)) {
         cardsGranted.push({ seatKey: active.seatKey, cardId });
@@ -869,12 +1040,20 @@ function resolveTurnGlasses(
     }
   }
 
-  // Apply Doping (Demon's Liver) & Pukey Kiss
+  const isSoloPlayerActive = state.mode === 'solo' && active.team === 'A' && !active.isBoss;
+
+  // Apply Doping (Demon's Liver), Sloth Soul, Pukey Kiss, and Wrath Soul
   let activeDelta = mods.doping ? Math.floor(activeRawAbv / 2) : activeRawAbv;
+  if (isSoloPlayerActive && state.sinSouls.includes('sloth') && activeDelta >= 5) {
+    activeDelta = Math.max(0, activeDelta - 1);
+  }
   let targetDelta = targetRawAbv;
   if (mods.pukeyKiss && activeDelta > 0) {
     targetDelta += activeDelta;
     activeDelta = 0;
+  }
+  if (isSoloPlayerActive && state.sinSouls.includes('wrath') && targetDelta > 0) {
+    targetDelta += 2;
   }
 
   active.intoxication += activeDelta;
@@ -886,9 +1065,13 @@ function resolveTurnGlasses(
   const targetOverkill = target.intoxication >= target.maxIntoxication + REFLUX_OVERKILL_MARGIN;
   const isDraw = activeKo && targetKo;
 
+  if (isSoloPlayerActive && state.sinSouls.includes('greed') && !activeKo) {
+    active.coins += 2;
+  }
+
   if (targetOverkill && !isDraw) {
     active.overkills += 1;
-    active.coins += 3;
+    active.coins += 3 + (isSoloPlayerActive && state.sinSouls.includes('pride') ? 2 : 0);
   }
 
   const pIdx = activePickedIndices.map((idx) => `#${idx + 1}`).join(', ');
@@ -934,6 +1117,7 @@ function resolveTurnGlasses(
   return {
     ...state,
     phase: 'resolve',
+    maxGlassAbvHit,
     seats: nextSeats,
     glasses: nextGlasses,
     lastResolution: {
@@ -981,7 +1165,8 @@ export function playDeceptionCard(
   if (cardIdx < 0) return state;
   const cardInst = activeSeat.hand[cardIdx];
   const cardDef = DECEPTION_CARD_CATALOG[cardInst.cardId];
-  if (activeSeat.intoxication < cardDef.requiredIntoxication) return state;
+  const effectiveReq = getEffectiveCardRequirement(state, activeSeat, cardInst.cardId);
+  if (activeSeat.intoxication < effectiveReq) return state;
 
   if (cardDef.needsGlassTarget) {
     if (targetGlassIndex === undefined) return state;
@@ -1004,6 +1189,8 @@ export function playDeceptionCard(
   let logVi = `${nextActive.name} dùng lá ${cardDef.nameVi}!`;
   let logEn = `${nextActive.name} played ${cardDef.nameEn}!`;
   let resolveImmediately = false;
+  let maxGlassAbvHit = state.maxGlassAbvHit;
+  let pukeyKissUsedCount = state.pukeyKissUsedCount;
 
   switch (cardDef.id) {
     case 'check': {
@@ -1035,6 +1222,7 @@ export function playDeceptionCard(
       const g = nextGlasses.find((item) => item.index === targetGlassIndex)!;
       g.abv = Math.min(REFLUX_MAX_GLASS_ABV, Math.max(2, g.abv * 2));
       g.multiplied = true;
+      maxGlassAbvHit = Math.max(maxGlassAbvHit, g.abv);
       logVi = `${nextActive.name} ban Phước Lành Quỷ lên ly #${g.index + 1} (${g.abv} ABV)!`;
       logEn = `${nextActive.name} cast Demon's Blessing on glass #${g.index + 1} (${g.abv} ABV)!`;
       break;
@@ -1087,6 +1275,7 @@ export function playDeceptionCard(
     }
     case 'pukey_kiss': {
       nextMods.pukeyKiss = true;
+      pukeyKissUsedCount += 1;
       logVi = `${nextActive.name} tung Nụ Hôn Trào Ngược — chuyển độ say sang đối thủ!`;
       logEn = `${nextActive.name} cast Pukey Kiss — shifting all intoxication to opponent!`;
       break;
@@ -1095,6 +1284,9 @@ export function playDeceptionCard(
 
   const nextState: RefluxMatchState = {
     ...state,
+    maxGlassAbvHit,
+    pukeyKissUsedCount,
+    cardsPlayedCount: state.cardsPlayedCount + 1,
     seats: nextSeats,
     glasses: nextGlasses,
     turnModifiers: nextMods,
@@ -1246,21 +1438,44 @@ export function advanceAfterResolve(
     const playerKo = player.intoxication >= player.maxIntoxication;
 
     if (bossKo) {
-      const overkillBonus = boss.intoxication >= boss.maxIntoxication + REFLUX_OVERKILL_MARGIN ? 4 : 0;
+      const overkillBonus =
+        boss.intoxication >= boss.maxIntoxication + REFLUX_OVERKILL_MARGIN
+          ? state.activeBarRule === 'soul_tax'
+            ? 8
+            : 4
+          : 0;
       player.coins += 6 + overkillBonus;
       const newSoloLvl = state.soloProfileLevel + 1;
+      const nextKeys: RefluxKeyId[] = [...state.keysCollected];
+      if (state.round >= 2 && !nextKeys.includes('silver')) nextKeys.push('silver');
+      if (state.round >= 3 && !nextKeys.includes('golden')) nextKeys.push('golden');
+      const keyMsgVi =
+        nextKeys.length > state.keysCollected.length
+          ? ` Nhận ${nextKeys.includes('golden') && !state.keysCollected.includes('golden') ? '🔑 Chìa Vàng' : '🗝️ Chìa Bạc'}!`
+          : '';
+      const keyMsgEn =
+        nextKeys.length > state.keysCollected.length
+          ? ` Obtained ${nextKeys.includes('golden') && !state.keysCollected.includes('golden') ? '🔑 Golden Key' : '🗝️ Silver Key'}!`
+          : '';
+
       return {
         ...state,
         phase: 'shop',
         seats: nextSeats,
         shopItems: generateSoloShopItems(state.round, rng),
+        sinSoulOffers: rollSinSoulOffers(state.sinSouls, rng),
+        keysCollected: nextKeys,
+        bunnyFoundThisRound: false,
+        bunnySpot: (Math.floor(rng() * 3) % 3) as 0 | 1 | 2,
+        bunnyLoreNote: null,
+        blindOfferIndex: null,
         glasses: [],
         turnModifiers: createEmptyTurnModifiers(),
         soloProfileLevel: newSoloLvl,
         logs: appendLog(
           state.logs,
-          `Hạ gục Femme Soule màn ${state.round}! +${6 + overkillBonus} xu. Chọn Linh Hồn nâng cấp!`,
-          `Defeated Femme Soule Round ${state.round}! +${6 + overkillBonus} coins. Visit the Soul Shop!`,
+          `Hạ gục Femme Soule màn ${state.round}! +${6 + overkillBonus} xu.${keyMsgVi} Chọn Linh Hồn nâng cấp!`,
+          `Defeated Femme Soule Round ${state.round}! +${6 + overkillBonus} coins.${keyMsgEn} Visit the Soul Shop!`,
           'ko',
           rng,
           now
@@ -1281,10 +1496,12 @@ export function advanceAfterResolve(
           activeSeatKey: player.seatKey,
           targetSeatKey: boss.seatKey,
           offeredDrinkIds: rollThreeDrinks(state.round, rng),
+          blindOfferIndex: computeBlindOfferIndex(state.activeBarRule, rng),
           glasses: [],
           rerollsUsedThisTurn: 0,
           turnModifiers: createEmptyTurnModifiers(),
           lastResolution: null,
+          revivesUsedThisMatch: state.revivesUsedThisMatch + 1,
           logs: appendLog(
             state.logs,
             `Ngọn nến linh hồn cháy sáng! Bạn hồi sinh (còn ${player.candles} nến).`,
@@ -1300,6 +1517,7 @@ export function advanceAfterResolve(
         ...state,
         phase: 'gameover',
         seats: nextSeats,
+        endingId: 'bad',
         winnerTeam: 'B',
         winnerReason: `Femme Soule thắng ở màn ${state.round}!`,
         updatedAt: now,
@@ -1308,6 +1526,19 @@ export function advanceAfterResolve(
 
     // In Solo mode, ONLY the player controls offer / lock-in / card play / first shot pick.
     // Femme Soule never gets a separate active turn — she only picks from remaining glass(es) to drink.
+    let gluttonyLogs = state.logs;
+    if (state.sinSouls.includes('gluttony') && player.intoxication > 0) {
+      player.intoxication = Math.max(0, player.intoxication - 2);
+      gluttonyLogs = appendLog(
+        gluttonyLogs,
+        `🍖 Phàm Ăn (Gluttony): tự giải -2 độ say (còn ${player.intoxication}).`,
+        `🍖 Gluttony Soul: sobered up -2 intoxication (now ${player.intoxication}).`,
+        'info',
+        rng,
+        now
+      );
+    }
+
     const nextActive = player;
     const nextTarget = boss;
     return {
@@ -1317,11 +1548,13 @@ export function advanceAfterResolve(
       activeSeatKey: nextActive.seatKey,
       targetSeatKey: nextTarget.seatKey,
       offeredDrinkIds: rollThreeDrinks(state.round, rng),
+      blindOfferIndex: computeBlindOfferIndex(state.activeBarRule, rng),
       glasses: [],
       rerollsUsedThisTurn: 0,
       turnModifiers: createEmptyTurnModifiers(),
       lastResolution: null,
       turnNumber: state.turnNumber + 1,
+      logs: gluttonyLogs,
       updatedAt: now,
     };
   }
@@ -1357,6 +1590,7 @@ export function advanceAfterResolve(
       activeSeatKey: nextActive.seatKey,
       targetSeatKey: nextTarget.seatKey,
       offeredDrinkIds: rollThreeDrinks(state.round, rng),
+      blindOfferIndex: computeBlindOfferIndex(state.activeBarRule, rng),
       glasses: [],
       rerollsUsedThisTurn: 0,
       turnModifiers: createEmptyTurnModifiers(),
@@ -1398,10 +1632,26 @@ export function advanceAfterResolve(
 
   const nextActive = nextTurnOrderSeat(nextSeats, state.activeSeatKey) ?? aliveA[0];
   const nextTarget = pickDefaultTargetSeat(nextSeats, nextActive) ?? aliveB[0];
+  let nextBarRule = state.activeBarRule;
+  let nextLogs = state.logs;
+  if (state.chaosRulesEnabled && state.turnNumber % 3 === 0) {
+    nextBarRule = pickBarRuleForRound(state.mode, state.round, true, state.activeBarRule, rng);
+    const ruleDef = BAR_RULE_CATALOG[nextBarRule];
+    nextLogs = appendLog(
+      nextLogs,
+      `Đổi Luật Quỷ: ${ruleDef.icon} ${ruleDef.nameVi}!`,
+      `Bar Rule Rotated: ${ruleDef.icon} ${ruleDef.nameEn}!`,
+      'system',
+      rng,
+      now
+    );
+  }
 
   return {
     ...state,
     phase: 'offer',
+    activeBarRule: nextBarRule,
+    blindOfferIndex: computeBlindOfferIndex(nextBarRule, rng),
     seats: nextSeats,
     activeSeatKey: nextActive.seatKey,
     targetSeatKey: nextTarget.seatKey,
@@ -1411,6 +1661,7 @@ export function advanceAfterResolve(
     turnModifiers: createEmptyTurnModifiers(),
     lastResolution: null,
     turnNumber: state.turnNumber + 1,
+    logs: nextLogs,
     updatedAt: now,
   };
 }
@@ -1468,6 +1719,174 @@ export function buyShopItem(
   };
 }
 
+export function buySinSoul(
+  state: RefluxMatchState,
+  actorId: string,
+  soulId: SinSoulId,
+  rng: () => number = Math.random,
+  now = Date.now()
+): RefluxMatchState {
+  if (state.phase !== 'shop' || state.mode !== 'solo') return state;
+  if (!state.sinSoulOffers.includes(soulId) || state.sinSouls.includes(soulId)) return state;
+  const playerIdx = state.seats.findIndex((s) => s.team === 'A');
+  if (playerIdx < 0) return state;
+
+  const player = state.seats[playerIdx];
+  if (!canActorControlSeat(state, player, actorId)) return state;
+  const def = SIN_SOUL_CATALOG[soulId];
+  if (!def || player.coins < def.cost) return state;
+
+  const nextSeats = state.seats.map((s) => ({ ...s, hand: [...s.hand] }));
+  const nextPlayer = nextSeats[playerIdx];
+  nextPlayer.coins -= def.cost;
+
+  const handLimit = getHandSizeLimit(state);
+  if (soulId === 'pride') {
+    nextPlayer.maxIntoxication += 4;
+  } else if (soulId === 'lust') {
+    addCardToSeatHand(nextPlayer, 'pukey_kiss', handLimit, rng);
+  }
+
+  return {
+    ...state,
+    seats: nextSeats,
+    sinSouls: [...state.sinSouls, soulId],
+    logs: appendLog(
+      state.logs,
+      `${def.icon} Đã nuốt linh hồn ${def.nameVi}!`,
+      `${def.icon} Swallowed ${def.nameEn}!`,
+      'card',
+      rng,
+      now
+    ),
+    updatedAt: now,
+  };
+}
+
+export function findBlackBunny(
+  state: RefluxMatchState,
+  actorId: string,
+  rng: () => number = Math.random,
+  now = Date.now()
+): RefluxMatchState {
+  if (state.phase !== 'shop' || state.mode !== 'solo' || state.bunnyFoundThisRound) return state;
+  const playerIdx = state.seats.findIndex((s) => s.team === 'A');
+  if (playerIdx < 0) return state;
+
+  const player = state.seats[playerIdx];
+  if (!canActorControlSeat(state, player, actorId)) return state;
+
+  const nextSeats = state.seats.map((s) => ({ ...s, hand: [...s.hand] }));
+  nextSeats[playerIdx].coins += 4;
+  const loreNote = BLACK_BUNNY_LORE_NOTES[state.bunniesFoundCount % BLACK_BUNNY_LORE_NOTES.length];
+
+  return {
+    ...state,
+    seats: nextSeats,
+    bunnyFoundThisRound: true,
+    bunniesFoundCount: state.bunniesFoundCount + 1,
+    bunnyLoreNote: loreNote,
+    logs: appendLog(
+      state.logs,
+      `🐇 Tìm thấy Thỏ Đen! +4 xu! (${loreNote.noteVi})`,
+      `🐇 Found the Black Bunny! +4 coins! (${loreNote.noteEn})`,
+      'system',
+      rng,
+      now
+    ),
+    updatedAt: now,
+  };
+}
+
+export function resolveSoloEnding(
+  state: Pick<RefluxMatchState, 'round' | 'keysCollected' | 'pukeyKissUsedCount' | 'seats'>
+): RefluxEndingId {
+  const player = state.seats.find((s) => s.team === 'A');
+  if (
+    state.round >= 4 &&
+    state.keysCollected.includes('silver') &&
+    state.keysCollected.includes('golden') &&
+    state.pukeyKissUsedCount >= 1
+  ) {
+    return 'true';
+  }
+  if ((player?.overkills ?? 0) >= 2) {
+    return 'overkill';
+  }
+  return 'normal';
+}
+
+export function claimSoloEnding(
+  state: RefluxMatchState,
+  actorId: string,
+  rng: () => number = Math.random,
+  now = Date.now()
+): RefluxMatchState {
+  if (state.phase !== 'shop' || state.mode !== 'solo' || state.round < 4) return state;
+  const player = state.seats.find((s) => s.team === 'A');
+  if (!canActorControlSeat(state, player, actorId)) return state;
+
+  const endingId = resolveSoloEnding(state);
+  const endingDef = REFLUX_ENDING_CATALOG[endingId];
+  return {
+    ...state,
+    phase: 'gameover',
+    winnerTeam: 'A',
+    endingId,
+    winnerReason: endingDef.titleVi,
+    logs: appendLog(
+      state.logs,
+      `${endingDef.icon} Mở khóa ${endingDef.titleVi}!`,
+      `${endingDef.icon} Unlocked ${endingDef.titleEn}!`,
+      'ko',
+      rng,
+      now
+    ),
+    updatedAt: now,
+  };
+}
+
+export function placeSpectatorBet(
+  state: RefluxMatchState,
+  sender: RefluxUserIdentity,
+  team: RefluxTeam,
+  amount: number,
+  rng: () => number = Math.random,
+  now = Date.now()
+): RefluxMatchState {
+  if (state.phase === 'gameover') return state;
+  if (state.seats.some((s) => s.playerId === sender.id && !s.isBot)) return state;
+  if (state.spectatorBets[sender.id]) return state;
+
+  const safeAmount = Math.max(5, Math.min(200, Math.floor(amount)));
+  const withSpec = addSpectator(state, sender, now);
+  const teamLabelVi = team === 'A' ? 'Team Đỏ' : 'Team Xanh';
+  const teamLabelEn = team === 'A' ? 'Red Team' : 'Blue Team';
+
+  return {
+    ...withSpec,
+    spectatorBets: {
+      ...withSpec.spectatorBets,
+      [sender.id]: {
+        spectatorId: sender.id,
+        spectatorName: sender.name,
+        team,
+        amount: safeAmount,
+        placedAt: now,
+      },
+    },
+    logs: appendLog(
+      withSpec.logs,
+      `🎲 ${sender.name} đặt ${safeAmount} chip dự đoán ${teamLabelVi} thắng!`,
+      `🎲 ${sender.name} wagered ${safeAmount} chips on ${teamLabelEn}!`,
+      'info',
+      rng,
+      now
+    ),
+    updatedAt: now,
+  };
+}
+
 export function continueFromShop(
   state: RefluxMatchState,
   rng: () => number = Math.random,
@@ -1493,12 +1912,26 @@ export function continueFromShop(
 
   const player = nextSeats.find((s) => s.team === 'A') ?? nextSeats[0];
   const boss = nextSeats.find((s) => s.team === 'B') ?? nextSeats[1];
+  const nextRule = pickBarRuleForRound(
+    'solo',
+    nextRound,
+    state.chaosRulesEnabled,
+    state.activeBarRule,
+    rng
+  );
+  const ruleDef = BAR_RULE_CATALOG[nextRule];
+  const ruleNoteVi = nextRule !== 'straight' ? ` Luật Quỷ: ${ruleDef.icon} ${ruleDef.nameVi}!` : '';
+  const ruleNoteEn = nextRule !== 'straight' ? ` Bar Rule: ${ruleDef.icon} ${ruleDef.nameEn}!` : '';
 
   return {
     ...state,
     phase: 'offer',
     round: nextRound,
     turnNumber: state.turnNumber + 1,
+    activeBarRule: nextRule,
+    blindOfferIndex: computeBlindOfferIndex(nextRule, rng),
+    sinSoulOffers: [],
+    bunnyLoreNote: null,
     seats: nextSeats,
     activeSeatKey: player.seatKey,
     targetSeatKey: boss.seatKey,
@@ -1510,8 +1943,8 @@ export function continueFromShop(
     shopItems: [],
     logs: appendLog(
       state.logs,
-      `Bước vào màn ${nextRound}! Femme Soule tăng giới hạn lên ${boss.maxIntoxication}.`,
-      `Entering Round ${nextRound}! Femme Soule's limit rises to ${boss.maxIntoxication}.`,
+      `Bước vào màn ${nextRound}! Femme Soule tăng giới hạn lên ${boss.maxIntoxication}.${ruleNoteVi}`,
+      `Entering Round ${nextRound}! Femme Soule's limit rises to ${boss.maxIntoxication}.${ruleNoteEn}`,
       'system',
       rng,
       now
@@ -1545,6 +1978,21 @@ export function returnToLobby(state: RefluxMatchState, now = Date.now()): Reflux
     phase: 'lobby',
     round: 1,
     turnNumber: 1,
+    activeBarRule: 'straight',
+    blindOfferIndex: null,
+    sinSouls: [],
+    sinSoulOffers: [],
+    keysCollected: [],
+    bunnyFoundThisRound: false,
+    bunnySpot: 0,
+    bunnyLoreNote: null,
+    bunniesFoundCount: 0,
+    pukeyKissUsedCount: 0,
+    endingId: null,
+    spectatorBets: {},
+    revivesUsedThisMatch: 0,
+    maxGlassAbvHit: 0,
+    cardsPlayedCount: 0,
     seats: nextSeats,
     glasses: [],
     offeredDrinkIds: [],
@@ -1603,7 +2051,7 @@ export function computeNextBotAction(
     const targetHpLeft = targetSeat ? targetSeat.maxIntoxication - targetSeat.intoxication : 99;
 
     const playable = activeSeat.hand.filter(
-      (c) => activeSeat.intoxication >= DECEPTION_CARD_CATALOG[c.cardId].requiredIntoxication
+      (c) => activeSeat.intoxication >= getEffectiveCardRequirement(state, activeSeat, c.cardId)
     );
 
     // 2. Smart card plays
@@ -1714,6 +2162,7 @@ export function applyClientAction(
             {
               maxIntoxSetting: action.maxIntoxSetting,
               allowSpectatorXRay: action.allowSpectatorXRay,
+              chaosRulesEnabled: action.chaosRulesEnabled,
             },
             now
           )
@@ -1736,8 +2185,16 @@ export function applyClientAction(
       return state.phase === 'resolve' ? advanceAfterResolve(state, rng, now) : state;
     case 'buy_shop':
       return buyShopItem(state, sender.id, action.itemId, rng, now);
+    case 'buy_sin_soul':
+      return buySinSoul(state, sender.id, action.soulId, rng, now);
+    case 'find_bunny':
+      return findBlackBunny(state, sender.id, rng, now);
+    case 'claim_ending':
+      return claimSoloEnding(state, sender.id, rng, now);
     case 'continue_shop':
       return state.phase === 'shop' ? continueFromShop(state, rng, now) : state;
+    case 'place_bet':
+      return placeSpectatorBet(state, sender, action.team, action.amount, rng, now);
     case 'rematch':
       return isHost ? startMatch(returnToLobby(state, now), rng, now) : state;
     case 'return_lobby':

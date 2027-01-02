@@ -406,6 +406,268 @@ export interface RefluxLogEntry {
   at: number;
 }
 
+export type RefluxBarRuleId =
+  | 'straight'
+  | 'hangover'
+  | 'double_proof'
+  | 'blind_offer'
+  | 'soul_tax'
+  | 'blood_moon';
+
+export interface RefluxBarRuleDef {
+  id: RefluxBarRuleId;
+  nameVi: string;
+  nameEn: string;
+  descVi: string;
+  descEn: string;
+  icon: string;
+  accentColor: string;
+}
+
+export const BAR_RULE_CATALOG: Record<RefluxBarRuleId, RefluxBarRuleDef> = {
+  straight: {
+    id: 'straight',
+    nameVi: 'Luật Chuẩn Tửu Quán',
+    nameEn: 'House Straight',
+    descVi: 'Không có biến thể. Đấu sòng phẳng bằng kỹ năng chọn ly và bài gian lận.',
+    descEn: 'Standard rules. Pure shot selection and deception card play.',
+    icon: '🍷',
+    accentColor: '#A78BFA',
+  },
+  hangover: {
+    id: 'hangover',
+    nameVi: 'Ám Ảnh Đổi Rượu',
+    nameEn: 'Hangover',
+    descVi: 'Mỗi lần đổi rượu cộng thêm +2 ABV ngẫu nhiên vào 1 ly khi chốt bàn.',
+    descEn: 'Each reroll adds +2 bonus ABV onto a random glass on lock-in.',
+    icon: '🤕',
+    accentColor: '#F59E0B',
+  },
+  double_proof: {
+    id: 'double_proof',
+    nameVi: 'Nồng Độ Kép',
+    nameEn: 'Double Proof',
+    descVi: 'Rượu từ 7 ABV trở lên tăng thêm +3 ABV nhưng thưởng +1 xu khi uống.',
+    descEn: 'Drinks with 7+ base ABV gain +3 ABV and award +1 bonus coin.',
+    icon: '🔥',
+    accentColor: '#F97316',
+  },
+  blind_offer: {
+    id: 'blind_offer',
+    nameVi: 'Ly Bịt Mắt',
+    nameEn: 'Blind Offer',
+    descVi: '1 trong 3 ly được dọn lên bị che giấu cho tới lúc mở kết quả hoặc soi ly.',
+    descEn: '1 of the 3 offered drinks stays masked until resolved or peeked.',
+    icon: '🕶️',
+    accentColor: '#38BDF8',
+  },
+  soul_tax: {
+    id: 'soul_tax',
+    nameVi: 'Thuế Linh Hồn',
+    nameEn: 'Soul Tax',
+    descVi: 'Overkill thưởng +8 xu (thay vì +4), và uống Nước Suối (0 ABV) tặng 1 lá Soi Ly + 1 xu.',
+    descEn: 'Overkill grants +8 bonus coins, and drinking 0-ABV Water grants Check + 1 coin.',
+    icon: '⚖️',
+    accentColor: '#EAB308',
+  },
+  blood_moon: {
+    id: 'blood_moon',
+    nameVi: 'Trăng Máu Địa Ngục',
+    nameEn: 'Blood Moon',
+    descVi: 'Tất cả ly rượu tăng +2 ABV; toàn bộ Bài Gian Lận giảm -1 độ say yêu cầu.',
+    descEn: 'All glasses start +2 ABV; all Deception Cards require -1 less intoxication.',
+    icon: '🩸',
+    accentColor: '#F43F5E',
+  },
+};
+
+export const CHAOS_BAR_RULE_IDS: RefluxBarRuleId[] = [
+  'hangover',
+  'double_proof',
+  'blind_offer',
+  'soul_tax',
+  'blood_moon',
+];
+
+export type SinSoulId =
+  | 'greed'
+  | 'wrath'
+  | 'pride'
+  | 'sloth'
+  | 'envy'
+  | 'lust'
+  | 'gluttony';
+
+export interface SinSoulDef {
+  id: SinSoulId;
+  nameVi: string;
+  nameEn: string;
+  descVi: string;
+  descEn: string;
+  icon: string;
+  cost: number;
+  accentColor: string;
+}
+
+export const SIN_SOUL_CATALOG: Record<SinSoulId, SinSoulDef> = {
+  greed: {
+    id: 'greed',
+    nameVi: 'Tham Lam (Greed)',
+    nameEn: 'Greed Soul',
+    descVi: '+2 xu thưởng sau mỗi lượt bạn sống sót.',
+    descEn: 'Earn +2 bonus coins after every turn you survive.',
+    icon: '💰',
+    cost: 4,
+    accentColor: '#FBBF24',
+  },
+  wrath: {
+    id: 'wrath',
+    nameVi: 'Phẫn Nộ (Wrath)',
+    nameEn: 'Wrath Soul',
+    descVi: '+2 ABV cộng thêm cho đối thủ mỗi khi đối thủ uống rượu (>0 ABV).',
+    descEn: '+2 extra ABV dealt to opponent whenever they drink (>0 ABV).',
+    icon: '💢',
+    cost: 5,
+    accentColor: '#EF4444',
+  },
+  pride: {
+    id: 'pride',
+    nameVi: 'Kiêu Ngạo (Pride)',
+    nameEn: 'Pride Soul',
+    descVi: 'Tăng ngay +4 Max Say và thưởng thêm +2 xu khi Overkill.',
+    descEn: 'Gain +4 Max Intoxication immediately and +2 extra coins on Overkill.',
+    icon: '👑',
+    cost: 4,
+    accentColor: '#A855F7',
+  },
+  sloth: {
+    id: 'sloth',
+    nameVi: 'Lười Biếng (Sloth)',
+    nameEn: 'Sloth Soul',
+    descVi: 'Giảm -1 ABV nhận vào khi bạn uống ly từ 5 ABV trở lên.',
+    descEn: 'Reduce intoxication taken by 1 whenever you drink a 5+ ABV shot.',
+    icon: '💤',
+    cost: 4,
+    accentColor: '#38BDF8',
+  },
+  envy: {
+    id: 'envy',
+    nameVi: 'Đố Kỵ (Envy)',
+    nameEn: 'Envy Soul',
+    descVi: 'Thêm 1 lần đổi rượu miễn phí mỗi lượt (tổng 2 lần miễn phí).',
+    descEn: 'Gain +1 free drink reroll every turn (2 free rerolls total).',
+    icon: '👁️',
+    cost: 4,
+    accentColor: '#10B981',
+  },
+  lust: {
+    id: 'lust',
+    nameVi: 'Dục Vọng (Lust)',
+    nameEn: 'Lust Soul',
+    descVi: 'Giảm -2 độ say yêu cầu của Nụ Hôn Trào Ngược & tặng ngay 1 lá.',
+    descEn: 'Pukey Kiss requires -2 less intoxication and grants 1 copy now.',
+    icon: '💋',
+    cost: 5,
+    accentColor: '#EC4899',
+  },
+  gluttony: {
+    id: 'gluttony',
+    nameVi: 'Phàm Ăn (Gluttony)',
+    nameEn: 'Gluttony Soul',
+    descVi: 'Mỗi khi sang lượt mới trong ván, tự giải -2 độ say.',
+    descEn: 'Sober up by -2 intoxication at the start of every new turn.',
+    icon: '🍖',
+    cost: 5,
+    accentColor: '#F97316',
+  },
+};
+
+export const ALL_SIN_SOUL_IDS: SinSoulId[] = Object.keys(SIN_SOUL_CATALOG) as SinSoulId[];
+
+export type RefluxKeyId = 'silver' | 'golden';
+export type RefluxEndingId = 'bad' | 'normal' | 'overkill' | 'true';
+
+export interface RefluxEndingDef {
+  id: RefluxEndingId;
+  titleVi: string;
+  titleEn: string;
+  descVi: string;
+  descEn: string;
+  icon: string;
+  accentColor: string;
+}
+
+export const REFLUX_ENDING_CATALOG: Record<RefluxEndingId, RefluxEndingDef> = {
+  bad: {
+    id: 'bad',
+    titleVi: 'Kết Cục Say Mèm (Bad Ending)',
+    titleEn: 'Blackout (Bad Ending)',
+    descVi: 'Bạn đã gục ngã dưới quầy rượu của Femme Soule. Nhưng lượng cồn đã hóa thành kinh nghiệm cho lần quay lại!',
+    descEn: 'You collapsed at Femme Soule’s counter. Your earned intoxication stays as permanent XP!',
+    icon: '💀',
+    accentColor: '#94A3B8',
+  },
+  normal: {
+    id: 'normal',
+    titleVi: 'Bậc Thầy Quán Rượu (Normal Ending)',
+    titleEn: 'Tavern Survivor (Normal Ending)',
+    descVi: 'Bạn vượt qua 4 màn rượu khốc liệt và giữ vững ý thức trước nữ quỷ Tửu Quán Pandemonium.',
+    descEn: 'You survived 4 brutal rounds and stood tall before the Demoness of Pandemonium.',
+    icon: '🥂',
+    accentColor: '#38BDF8',
+  },
+  overkill: {
+    id: 'overkill',
+    titleVi: 'Cơn Thịnh Nộ Trào Ngược (Overkill Ending)',
+    titleEn: 'Soul Spill (Overkill Ending)',
+    descVi: 'Bạn ép Femme Soule trào linh hồn nhiều lần khiến cả quán Pandemonium chấn động!',
+    descEn: 'Multiple brutal Overkills left Femme Soule spilling her soul across the tavern!',
+    icon: '🔥',
+    accentColor: '#F59E0B',
+  },
+  true: {
+    id: 'true',
+    titleVi: 'Nụ Hôn Chân Lý (True Ending)',
+    titleEn: 'True Reflux Kiss (True Ending)',
+    descVi: 'Nắm giữ đủ Chìa Bạc, Chìa Vàng và tung Nụ Hôn Trào Ngược ở Màn 4+, bạn đã giải phóng bí mật thật sự của Em Femi!',
+    descEn: 'Armed with both Silver & Golden Keys and Pukey Kiss past Round 4, you unlocked Femme Soule’s true secret!',
+    icon: '💋',
+    accentColor: '#F43F5E',
+  },
+};
+
+export interface RefluxSpectatorBet {
+  spectatorId: string;
+  spectatorName: string;
+  team: RefluxTeam;
+  amount: number;
+  placedAt: number;
+}
+
+export interface RefluxBunnyLore {
+  noteVi: string;
+  noteEn: string;
+}
+
+export const BLACK_BUNNY_LORE_NOTES: RefluxBunnyLore[] = [
+  {
+    noteVi: 'Ghi chú Thỏ Đen: Vượt Màn 2 nhận Chìa Bạc, vượt Màn 3 nhận Chìa Vàng. Cánh cửa thật nằm sau Màn 4!',
+    noteEn: 'Black Bunny Note: Clear Round 2 for the Silver Key, Round 3 for the Golden Key. The true door awaits after Round 4!',
+  },
+  {
+    noteVi: 'Ghi chú Thỏ Đen: Dùng Nụ Hôn Trào Ngược ít nhất 1 lần cùng đủ 2 Chìa Khóa sẽ mở khóa True Ending!',
+    noteEn: 'Black Bunny Note: Use Pukey Kiss at least once with both keys collected to unlock the True Ending!',
+  },
+  {
+    noteVi: 'Ghi chú Thỏ Đen: Nuốt 3 Linh Hồn Thất Đại Tội trở lên giúp bạn sở hữu combo bất khả chiến bại trước Em Femi.',
+    noteEn: 'Black Bunny Note: Swallowing 3+ Seven Deadly Sins Souls builds unstoppable synergies against Femme Soule.',
+  },
+  {
+    noteVi: 'Ghi chú Thỏ Đen: Mỗi lần em Femi nhíu mày ở Luật Trăng Máu, toàn bộ Bài Gian Lận được giảm 1 độ say yêu cầu.',
+    noteEn: 'Black Bunny Note: Under the Blood Moon rule, every Deception Card costs 1 less intoxication to play.',
+  },
+];
+
 export interface RefluxMatchState {
   matchId: string;
   roomId: string;
@@ -417,6 +679,22 @@ export interface RefluxMatchState {
   turnNumber: number;
   maxIntoxSetting: number;
   allowSpectatorXRay: boolean;
+  activeBarRule: RefluxBarRuleId;
+  chaosRulesEnabled: boolean;
+  blindOfferIndex: 0 | 1 | 2 | null;
+  sinSouls: SinSoulId[];
+  sinSoulOffers: SinSoulId[];
+  keysCollected: RefluxKeyId[];
+  bunnyFoundThisRound: boolean;
+  bunnySpot: 0 | 1 | 2;
+  bunnyLoreNote: RefluxBunnyLore | null;
+  bunniesFoundCount: number;
+  pukeyKissUsedCount: number;
+  endingId: RefluxEndingId | null;
+  spectatorBets: Record<string, RefluxSpectatorBet>;
+  revivesUsedThisMatch: number;
+  maxGlassAbvHit: number;
+  cardsPlayedCount: number;
   seats: RefluxSeat[];
   activeSeatKey: string;
   targetSeatKey: string;
@@ -459,7 +737,12 @@ export type RefluxClientAction =
   | { type: 'leave_seat' }
   | { type: 'set_mode'; mode: RefluxMode }
   | { type: 'toggle_bot'; seatKey: string }
-  | { type: 'set_settings'; maxIntoxSetting?: number; allowSpectatorXRay?: boolean }
+  | {
+      type: 'set_settings';
+      maxIntoxSetting?: number;
+      allowSpectatorXRay?: boolean;
+      chaosRulesEnabled?: boolean;
+    }
   | { type: 'start_match' }
   | { type: 'reroll' }
   | { type: 'lock_in' }
@@ -469,7 +752,11 @@ export type RefluxClientAction =
   | { type: 'pick_glass'; glassIndex: 0 | 1 | 2 }
   | { type: 'advance' }
   | { type: 'buy_shop'; itemId: string }
+  | { type: 'buy_sin_soul'; soulId: SinSoulId }
+  | { type: 'find_bunny' }
+  | { type: 'claim_ending' }
   | { type: 'continue_shop' }
+  | { type: 'place_bet'; team: RefluxTeam; amount: number }
   | { type: 'rematch' }
   | { type: 'return_lobby' }
   | { type: 'spectate_join' }

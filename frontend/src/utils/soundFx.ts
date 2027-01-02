@@ -227,7 +227,15 @@ export class LofiChillPlayer {
   }
 }
 
-export type RefluxSoundKind = 'clink' | 'shuffle' | 'card' | 'reflux' | 'overkill' | 'coin';
+export type RefluxSoundKind =
+  | 'clink'
+  | 'shuffle'
+  | 'card'
+  | 'reflux'
+  | 'overkill'
+  | 'coin'
+  | 'achievement'
+  | 'sin';
 
 /**
  * Synthesized tavern audio effects for Pandemonium Reflux (zero external audio files).
@@ -288,6 +296,17 @@ export function playRefluxSound(kind: RefluxSoundKind): void {
     case 'coin':
       tone(987.77, 987.77, 0, 0.09, 'sine', 0.07);
       tone(1318.51, 1318.51, 0.08, 0.22, 'sine', 0.075);
+      break;
+    case 'achievement':
+      tone(1046.5, 1046.5, 0, 0.14, 'triangle', 0.065);
+      tone(1318.5, 1318.5, 0.08, 0.16, 'triangle', 0.065);
+      tone(1567.98, 1567.98, 0.16, 0.18, 'sine', 0.07);
+      tone(2093.0, 2093.0, 0.26, 0.34, 'sine', 0.075);
+      break;
+    case 'sin':
+      tone(146.83, 110.0, 0, 0.45, 'sawtooth', 0.055);
+      tone(220.0, 207.65, 0.04, 0.42, 'triangle', 0.05);
+      tone(277.18, 293.66, 0.08, 0.38, 'sine', 0.045);
       break;
   }
 }
@@ -375,6 +394,14 @@ export class PandemoniumMusicPlayer {
   public setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(1, volume));
     this.syncMasterGain();
+  }
+
+  public getVolume(): number {
+    return this.volume;
+  }
+
+  public getIntensity(): PandemoniumMusicIntensity {
+    return this.intensity;
   }
 
   private syncMasterGain(): void {

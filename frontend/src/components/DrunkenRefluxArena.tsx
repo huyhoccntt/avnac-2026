@@ -16,8 +16,8 @@ import {
   Shield,
   ShoppingBag,
   Sparkles,
-  Swords,
   Target,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
@@ -31,15 +31,21 @@ import {
   computeNextBotAction,
   createRefluxLobby,
   finishShuffle,
+  getEffectiveCardRequirement,
+  getFreeRerollLimit,
   removeSpectator,
+  resolveSoloEnding,
   startMatch,
   transferHostIfNeeded,
 } from '../game/drunkenRefluxEngine';
 import {
+  BAR_RULE_CATALOG,
   DECEPTION_CARD_CATALOG,
   DRINK_CATALOG,
   FEMME_SOULE_REFLUX_SPRITES,
+  REFLUX_ENDING_CATALOG,
   REFLUX_REROLL_COST,
+  SIN_SOUL_CATALOG,
   type RefluxChatEntry,
   type RefluxCheerBurst,
   type RefluxClientAction,
@@ -48,11 +54,29 @@ import {
   type RefluxMatchState,
   type RefluxMode,
   type RefluxSeat,
+  type RefluxTeam,
   type RefluxUserIdentity,
 } from '../game/drunkenRefluxTypes';
+import {
+  evaluateProfileProgress,
+  loadRefluxBgmVolume,
+  loadRefluxProfile,
+  REFLUX_ACHIEVEMENT_CATALOG,
+  saveRefluxBgmVolume,
+  saveRefluxProfile,
+  type RefluxAchievementId,
+  type RefluxPlayerProfile,
+} from '../game/drunkenRefluxProfile';
 import { useLanguage } from '../i18n/LanguageContext';
-import { isSoundEnabled, PandemoniumMusicPlayer, playRefluxSound, setSoundEnabled } from '../utils/soundFx';
+import {
+  isSoundEnabled,
+  PandemoniumMusicPlayer,
+  playRefluxSound,
+  setSoundEnabled,
+  type PandemoniumMusicIntensity,
+} from '../utils/soundFx';
 import { getTransparentSpriteUrl } from '../utils/spriteCutout';
+import { RefluxCodexModal } from './RefluxCodexModal';
 
 interface SocketEmitterLike {
   on: (event: string, listener: (...args: any[]) => void) => unknown;
@@ -80,26 +104,7 @@ const CHEER_PRESETS: Array<{ emoji: string; labelVi: string; labelEn: string }> 
   { emoji: '👑', labelVi: 'Quá đỉnh!', labelEn: 'Clutch!' },
 ];
 
-const SOLO_LEVEL_STORAGE_KEY = 'ancav_reflux_solo_level_v1';
-
-function loadSoloLevel(): number {
-  if (typeof window === 'undefined') return 1;
-  try {
-    const val = Number(window.localStorage.getItem(SOLO_LEVEL_STORAGE_KEY) || '1');
-    return Number.isFinite(val) && val >= 1 ? Math.floor(val) : 1;
-  } catch {
-    return 1;
-  }
-}
-
-function saveSoloLevel(level: number): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(SOLO_LEVEL_STORAGE_KEY, String(Math.max(1, Math.floor(level))));
-  } catch {
-    // ignore
-  }
-}
+const BET_AMOUNTS = [10, 25, 50] as const;
 
 function getSeatAvatarSrc(seat: RefluxSeat, femmeSprites: Record<string, string>): string {
   if (seat.isBoss) {
@@ -128,6 +133,22 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
   const matchStateRef = useRef<RefluxMatchState | null>(null);
   matchStateRef.current = matchState;
 
+  const [profile, setProfile] = useState<RefluxPlayerProfile>(() => loadRefluxProfile());
+  const profileRef = useRef<RefluxPlayerProfile>(profile);
+  profileRef.current = profile;
+
+  const [codexOpen, setCodexOpen] = useState(false);
+  const [toastBanner, setToastBanner] = useState<{
+    id: string;
+    icon: string;
+    titleVi: string;
+    titleEn: string;
+    descVi: string;
+    descEn: string;
+    tone: 'achievement' | 'bet' | 'level';
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
   const [waitingForLive, setWaitingForLive] = useState(false);
   const [noLiveMatchFound, setNoLiveMatchFound] = useState(false);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
@@ -140,6 +161,10 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
   const [cheers, setCheers] = useState<RefluxCheerBurst[]>([]);
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
   const [musicOn, setMusicOn] = useState<boolean>(true);
+  const [musicVolume, setMusicVolume] = useState<number>(() => loadRefluxBgmVolume());
+  const [musicIntensityLabel, setMusicIntensityLabel] = useState<PandemoniumMusicIntensity>('lobby');
+  const [showMusicPopover, setShowMusicPopover] = useState(false);
+  const [betAmount, setBetAmount] = useState<number>(25);
   const [revealReady, setRevealReady] = useState<boolean>(false);
   const musicRef = useRef<PandemoniumMusicPlayer | null>(null);
   const [shakeActive, setShakeActive] = useState(false);
@@ -152,7 +177,83 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
   });
 
   const lastPhaseRef = useRef<string | null>(null);
-  const prevSoloLevelRef = useRef<number>(loadSoloLevel());
+  // Incremental tracking refs to persist profile progress cleanly without double-counting
+  const trackedMatchIdRef = useRef<string | null>(null);
+  const prevProfilePhaseRef = useRef<string | null>(null);
+  const prevXpRef = useRef<number>(0);
+  const prevDrinksRef = useRef<number>(0);
+  const prevOverkillsRef = useRef<number>(0);
+  const prevCardsPlayedRef = useRef<number>(0);
+  const prevRevivesRef = useRef<number>(0);
+  const prevBunniesRef = useRef<number>(0);
+  const prevPukeyCountRef = useRef<number>(0);
+  const prevRoundClearedRef = useRef<number>(0);
+  const settledMatchIdsRef = useRef<Set<string>>(new Set());
+  const settledBetMatchIdsRef = useRef<Set<string>>(new Set());
+
+  const showToast = useCallback(
+    (payload: {
+      icon: string;
+      titleVi: string;
+      titleEn: string;
+      descVi: string;
+      descEn: string;
+      tone: 'achievement' | 'bet' | 'level';
+    }) => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setToastBanner({ id: `${Date.now()}`, ...payload });
+      toastTimerRef.current = window.setTimeout(() => {
+        setToastBanner(null);
+        toastTimerRef.current = null;
+      }, 4000);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const commitProfileUpdate = useCallback(
+    (update: Parameters<typeof evaluateProfileProgress>[1]) => {
+      const result = evaluateProfileProgress(profileRef.current, update);
+      profileRef.current = result.profile;
+      setProfile(result.profile);
+      saveRefluxProfile(result.profile);
+
+      if (result.newlyUnlocked.length > 0) {
+        const firstId: RefluxAchievementId = result.newlyUnlocked[0];
+        const def = REFLUX_ACHIEVEMENT_CATALOG[firstId];
+        playRefluxSound('achievement');
+        showToast({
+          icon: def.icon,
+          titleVi: `Thành tựu mới: ${def.titleVi}`,
+          titleEn: `Unlocked: ${def.titleEn}`,
+          descVi: def.descVi,
+          descEn: def.descEn,
+          tone: 'achievement',
+        });
+      } else if (result.leveledUp) {
+        playRefluxSound('achievement');
+        showToast({
+          icon: '⬆️',
+          titleVi: `Lên Cấp Tửu Quán LV.${result.profile.level}!`,
+          titleEn: `Tavern Level Up! LV.${result.profile.level}`,
+          descVi: 'Tăng giới hạn say & phần thưởng khởi đầu Solo!',
+          descEn: 'Boosted starting Max Intoxication & Solo perks!',
+          tone: 'level',
+        });
+      }
+      return result;
+    },
+    [showToast]
+  );
 
   // Preload transparent Femme Soule expressions
   useEffect(() => {
@@ -181,10 +282,6 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
       onSummaryChange(ended ? null : summary);
       socket?.emit('reflux:state', next);
       socket?.emit('reflux:presence', summary);
-      if (next.mode === 'solo' && next.soloProfileLevel > prevSoloLevelRef.current) {
-        prevSoloLevelRef.current = next.soloProfileLevel;
-        saveSoloLevel(next.soloProfileLevel);
-      }
     },
     [onSummaryChange, socket]
   );
@@ -208,7 +305,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
         roomId,
         host: selfUser,
         mode: 'solo',
-        soloLevel: loadSoloLevel(),
+        soloLevel: profileRef.current.level,
       });
       const started = startMatch(lobby);
       broadcastState(started);
@@ -261,7 +358,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
             roomId,
             host: selfUser,
             mode: '2v2',
-            soloLevel: loadSoloLevel(),
+            soloLevel: profileRef.current.level,
           });
           broadcastState(created);
         }
@@ -274,7 +371,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
       roomId,
       host: selfUser,
       mode: '2v2',
-      soloLevel: loadSoloLevel(),
+      soloLevel: profileRef.current.level,
     });
     broadcastState(created);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -370,6 +467,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
       return;
     }
     const player = new PandemoniumMusicPlayer();
+    player.setVolume(musicVolume / 100);
     player.setMuted(!musicOn);
     player.start();
     musicRef.current = player;
@@ -385,18 +483,167 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
   }, [musicOn]);
 
   useEffect(() => {
+    saveRefluxBgmVolume(musicVolume);
+    musicRef.current?.setVolume(musicVolume / 100);
+  }, [musicVolume]);
+
+  useEffect(() => {
     if (!open || !matchState) return;
     const anyHighIntox = matchState.seats.some(
       (s) => !s.knockedOut && s.intoxication / Math.max(1, s.maxIntoxication) >= 0.7
     );
-    if (matchState.phase === 'lobby' || matchState.phase === 'shop') {
-      musicRef.current?.setIntensity('lobby');
-    } else if (anyHighIntox) {
-      musicRef.current?.setIntensity('tension');
-    } else {
-      musicRef.current?.setIntensity('normal');
-    }
+    const nextIntensity: PandemoniumMusicIntensity =
+      matchState.phase === 'lobby' || matchState.phase === 'shop'
+        ? 'lobby'
+        : anyHighIntox
+          ? 'tension'
+          : 'normal';
+    musicRef.current?.setIntensity(nextIntensity);
+    setMusicIntensityLabel(nextIntensity);
   }, [open, matchState]);
+
+  // Persistent tavern profile, XP, achievements & spectator bet settlement
+  useEffect(() => {
+    if (!open || !matchState) return;
+
+    const mySeat = matchState.seats.find((s) => s.playerId === selfUser.id && !s.isBot) ?? null;
+
+    if (
+      trackedMatchIdRef.current !== matchState.matchId ||
+      matchState.phase === 'lobby' ||
+      (prevProfilePhaseRef.current === 'gameover' && matchState.phase !== 'gameover')
+    ) {
+      trackedMatchIdRef.current = matchState.matchId;
+      settledMatchIdsRef.current.delete(matchState.matchId);
+      settledBetMatchIdsRef.current.delete(matchState.matchId);
+      prevXpRef.current = mySeat?.xpEarned ?? 0;
+      prevDrinksRef.current = mySeat?.drinksTaken ?? 0;
+      prevOverkillsRef.current = mySeat?.overkills ?? 0;
+      prevCardsPlayedRef.current = matchState.cardsPlayedCount ?? 0;
+      prevRevivesRef.current = matchState.revivesUsedThisMatch ?? 0;
+      prevBunniesRef.current = matchState.bunniesFoundCount ?? 0;
+      prevPukeyCountRef.current = matchState.pukeyKissUsedCount ?? 0;
+      prevRoundClearedRef.current = 0;
+    }
+
+    if (mySeat) {
+      const xpDelta = Math.max(0, (mySeat.xpEarned ?? 0) - prevXpRef.current);
+      const drinksDelta = Math.max(0, (mySeat.drinksTaken ?? 0) - prevDrinksRef.current);
+      const overkillsDelta = Math.max(0, (mySeat.overkills ?? 0) - prevOverkillsRef.current);
+      const cardsDelta =
+        matchState.mode === 'solo'
+          ? Math.max(0, (matchState.cardsPlayedCount ?? 0) - prevCardsPlayedRef.current)
+          : 0;
+      const revived = (matchState.revivesUsedThisMatch ?? 0) > prevRevivesRef.current;
+      const foundBunny =
+        matchState.mode === 'solo' &&
+        (matchState.bunniesFoundCount ?? 0) > prevBunniesRef.current;
+      const usedPukey =
+        matchState.mode === 'solo' &&
+        (matchState.pukeyKissUsedCount ?? 0) > prevPukeyCountRef.current;
+      const hitAbv99 =
+        (matchState.maxGlassAbvHit ?? 0) >= 99 &&
+        !profileRef.current.unlockedAchievements.includes('abv_99');
+      const soloRoundCleared =
+        matchState.mode === 'solo' &&
+        matchState.phase === 'shop' &&
+        matchState.round > prevRoundClearedRef.current
+          ? matchState.round
+          : 0;
+      const sinSoulsCount =
+        matchState.mode === 'solo' ? (matchState.sinSouls ?? []).length : 0;
+      const shouldCheckSinCollector =
+        sinSoulsCount >= 3 && !profileRef.current.unlockedAchievements.includes('sin_collector');
+
+      const isEndingNow =
+        matchState.phase === 'gameover' && !settledMatchIdsRef.current.has(matchState.matchId);
+      const wonTeamMode =
+        isEndingNow && matchState.mode !== 'solo' && matchState.winnerTeam === mySeat.team
+          ? matchState.mode
+          : undefined;
+      const unlockedEnding =
+        isEndingNow && matchState.mode === 'solo' ? matchState.endingId ?? null : null;
+
+      if (
+        xpDelta > 0 ||
+        drinksDelta > 0 ||
+        overkillsDelta > 0 ||
+        cardsDelta > 0 ||
+        revived ||
+        foundBunny ||
+        usedPukey ||
+        hitAbv99 ||
+        soloRoundCleared > 0 ||
+        shouldCheckSinCollector ||
+        wonTeamMode ||
+        unlockedEnding
+      ) {
+        if (isEndingNow) settledMatchIdsRef.current.add(matchState.matchId);
+        prevXpRef.current = mySeat.xpEarned ?? 0;
+        prevDrinksRef.current = mySeat.drinksTaken ?? 0;
+        prevOverkillsRef.current = mySeat.overkills ?? 0;
+        if (matchState.mode === 'solo') {
+          prevCardsPlayedRef.current = matchState.cardsPlayedCount ?? 0;
+          prevBunniesRef.current = matchState.bunniesFoundCount ?? 0;
+          prevPukeyCountRef.current = matchState.pukeyKissUsedCount ?? 0;
+        }
+        prevRevivesRef.current = matchState.revivesUsedThisMatch ?? 0;
+        if (soloRoundCleared > 0) prevRoundClearedRef.current = soloRoundCleared;
+
+        commitProfileUpdate({
+          xpDelta,
+          drinksDelta,
+          cardsPlayedDelta: cardsDelta,
+          overkillsDelta,
+          soloRoundCleared: soloRoundCleared > 0 ? soloRoundCleared : undefined,
+          wonMode: wonTeamMode,
+          wonPukeyKiss: usedPukey,
+          hitAbv99,
+          revivedWithCandle: revived,
+          foundBunny,
+          sinSoulsCount,
+          unlockedEnding,
+        });
+      }
+    }
+
+    // Spectator live prediction bet settlement on gameover (deduplicated per matchId)
+    if (
+      matchState.phase === 'gameover' &&
+      !mySeat &&
+      matchState.winnerTeam &&
+      !settledBetMatchIdsRef.current.has(matchState.matchId)
+    ) {
+      const myBet = matchState.spectatorBets?.[selfUser.id];
+      if (myBet) {
+        settledBetMatchIdsRef.current.add(matchState.matchId);
+        if (myBet.team === matchState.winnerTeam) {
+          const payout = myBet.amount * 2;
+          commitProfileUpdate({ spectatorChipsDelta: payout, spectatorBetWon: true });
+          playRefluxSound('coin');
+          showToast({
+            icon: '🎉',
+            titleVi: `Dự đoán chuẩn xác! +${payout} chip!`,
+            titleEn: `Prediction Won! +${payout} chips!`,
+            descVi: `${myBet.team === 'A' ? 'Team Đỏ' : 'Team Xanh'} đã chiến thắng!`,
+            descEn: `${myBet.team === 'A' ? 'Red Team' : 'Blue Team'} took the match!`,
+            tone: 'bet',
+          });
+        } else {
+          showToast({
+            icon: '💔',
+            titleVi: `Tiếc quá! Mất ${myBet.amount} chip cược.`,
+            titleEn: `Missed prediction (-${myBet.amount} chips).`,
+            descVi: 'Thử lại ở bàn rượu kế tiếp nhé!',
+            descEn: 'Try again on the next round!',
+            tone: 'bet',
+          });
+        }
+      }
+    }
+
+    prevProfilePhaseRef.current = matchState.phase;
+  }, [open, matchState, selfUser.id, commitProfileUpdate, showToast]);
 
   // 2-stage dramatic reveal timer in resolve phase
   useEffect(() => {
@@ -409,29 +656,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
     return () => window.clearTimeout(timer);
   }, [open, matchState?.phase, matchState?.turnNumber, matchState?.round]);
 
-  // Space / Enter quick advance in Solo resolve phase once revealReady
-  useEffect(() => {
-    if (!open || !matchState || matchState.mode !== 'solo' || matchState.phase !== 'resolve' || !revealReady) {
-      return;
-    }
-    if (matchState.hostId !== selfUser.id) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      if (e.key === ' ' || e.key === 'Enter') {
-        e.preventDefault();
-        e.stopPropagation();
-        const cur = matchStateRef.current;
-        if (cur && cur.phase === 'resolve' && cur.hostId === selfUser.id) {
-          broadcastState(applyClientAction(cur, { type: 'advance' }, selfUser));
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [open, matchState, revealReady, selfUser, broadcastState]);
-
-    // Sound effects & dramatic screen shake on phase transitions
+  // Sound effects & dramatic screen shake on phase transitions
   useEffect(() => {
     if (!matchState) return;
     const prev = lastPhaseRef.current;
@@ -503,7 +728,9 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
       const cur = matchStateRef.current;
       if (!cur) return;
       if (action.type === 'play_card') playRefluxSound('card');
-      if (action.type === 'buy_shop') playRefluxSound('coin');
+      if (action.type === 'buy_shop' || action.type === 'place_bet') playRefluxSound('coin');
+      if (action.type === 'buy_sin_soul') playRefluxSound('sin');
+      if (action.type === 'find_bunny') playRefluxSound('achievement');
       if (cur.hostId === selfUser.id) {
         const next = applyClientAction(cur, action, selfUser);
         if (next !== cur) {
@@ -515,6 +742,94 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
     },
     [selfUser, socket, broadcastState]
   );
+
+  // Consolidated keyboard shortcuts: Escape, M (music), R (reroll), Space/Enter (lock-in/advance), 1/2/3 (glass)
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+      ) {
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (codexOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          setCodexOpen(false);
+          return;
+        }
+        if (showMusicPopover) {
+          setShowMusicPopover(false);
+          return;
+        }
+        if (selectedCardId) {
+          setSelectedCardId(null);
+          return;
+        }
+      }
+
+      if (codexOpen) return;
+
+      if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        musicRef.current?.ensureUnlocked();
+        setMusicOn((v) => !v);
+        return;
+      }
+
+      const cur = matchStateRef.current;
+      if (!cur) return;
+      const mySeat = cur.seats.find((s) => s.playerId === selfUser.id && !s.isBot);
+      const isTurn = Boolean(mySeat && cur.activeSeatKey === mySeat.seatKey);
+
+      if ((e.key === 'r' || e.key === 'R') && cur.phase === 'offer' && isTurn) {
+        e.preventDefault();
+        dispatchAction({ type: 'reroll' });
+        return;
+      }
+
+      if (e.key === ' ' || e.key === 'Enter') {
+        if (cur.phase === 'offer' && isTurn) {
+          e.preventDefault();
+          e.stopPropagation();
+          dispatchAction({ type: 'lock_in' });
+          return;
+        }
+        if (cur.mode === 'solo' && cur.phase === 'resolve' && revealReady && cur.hostId === selfUser.id) {
+          e.preventDefault();
+          e.stopPropagation();
+          dispatchAction({ type: 'advance' });
+          return;
+        }
+      }
+
+      if (cur.phase === 'pick' && isTurn && (e.key === '1' || e.key === '2' || e.key === '3')) {
+        const idx = (Number(e.key) - 1) as 0 | 1 | 2;
+        const g = cur.glasses[idx];
+        if (!g || g.smashed || cur.turnModifiers.pickedGlassIndices.includes(idx)) return;
+        e.preventDefault();
+        if (selectedCardId && mySeat) {
+          const inst = mySeat.hand.find((c) => c.instanceId === selectedCardId);
+          if (inst && DECEPTION_CARD_CATALOG[inst.cardId].needsGlassTarget) {
+            dispatchAction({
+              type: 'play_card',
+              cardInstanceId: inst.instanceId,
+              targetGlassIndex: idx,
+            });
+            setSelectedCardId(null);
+            return;
+          }
+        }
+        dispatchAction({ type: 'pick_glass', glassIndex: idx });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, codexOpen, showMusicPopover, selectedCardId, revealReady, selfUser.id, dispatchAction]);
 
   const handleLeave = useCallback(() => {
     const cur = matchStateRef.current;
@@ -546,7 +861,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
       roomId,
       host: selfUser,
       mode,
-      soloLevel: loadSoloLevel(),
+      soloLevel: profileRef.current.level,
     });
     const next = mode === 'solo' ? startMatch(created) : created;
     setNoLiveMatchFound(false);
@@ -657,7 +972,8 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
     const inst = selfSeat.hand.find((c) => c.instanceId === instanceId);
     if (!inst) return;
     const def = DECEPTION_CARD_CATALOG[inst.cardId];
-    if (selfSeat.intoxication < def.requiredIntoxication) return;
+    const req = getEffectiveCardRequirement(matchState, selfSeat, inst.cardId);
+    if (selfSeat.intoxication < req) return;
 
     if (def.needsGlassTarget) {
       setSelectedCardId((prev) => (prev === instanceId ? null : instanceId));
@@ -780,6 +1096,44 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
       }}
       onClick={(e) => e.stopPropagation()}
     >
+      {/* Tipsy screen vignette when player intoxication >= 65% */}
+      {selfSeat &&
+        selfSeat.intoxication / Math.max(1, selfSeat.maxIntoxication) >= 0.65 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-[11510] reflux-tipsy-vignette"
+            style={{
+              background:
+                'radial-gradient(ellipse at center, transparent 52%, rgba(190,18,60,0.42) 84%, rgba(88,28,135,0.68) 100%)',
+            }}
+          />
+        )}
+
+      {/* Achievement / Level-Up / Bet Settlement Toast */}
+      {toastBanner && (
+        <div
+          key={toastBanner.id}
+          data-testid="reflux-achievement-toast"
+          className={`fixed left-1/2 top-16 z-[11650] flex items-center gap-3 rounded-2xl border px-4 py-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.65)] backdrop-blur-md reflux-toast-slide max-w-[92vw] ${
+            toastBanner.tone === 'achievement'
+              ? 'border-amber-300/80 bg-[linear-gradient(135deg,rgba(69,26,3,0.96),rgba(46,16,101,0.96))] text-amber-100'
+              : toastBanner.tone === 'bet'
+                ? 'border-emerald-300/75 bg-[linear-gradient(135deg,rgba(6,78,59,0.95),rgba(30,27,75,0.95))] text-emerald-100'
+                : 'border-fuchsia-300/80 bg-[linear-gradient(135deg,rgba(88,28,135,0.96),rgba(136,19,55,0.96))] text-fuchsia-100'
+          }`}
+        >
+          <span className="text-2xl shrink-0">{toastBanner.icon}</span>
+          <div className="min-w-0">
+            <div className="text-xs font-black leading-tight">
+              {t(toastBanner.titleVi, toastBanner.titleEn)}
+            </div>
+            <div className="text-[10.5px] opacity-90 leading-snug">
+              {t(toastBanner.descVi, toastBanner.descEn)}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Floating Spectator Cheers */}
       <div className="pointer-events-none fixed inset-x-0 bottom-28 z-[11560] flex flex-col items-center gap-1.5">
         {cheers.map((ch) => (
@@ -884,6 +1238,20 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
             </button>
           )}
 
+          {/* Codex / Profile & Achievements Button */}
+          <button
+            type="button"
+            data-testid="reflux-codex-btn"
+            onClick={() => setCodexOpen(true)}
+            className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-950/50 hover:bg-amber-900/60 text-xs font-bold text-amber-200 cursor-pointer"
+            title={t('Hồ sơ, Thành tựu & Luật', 'Profile, Achievements & Rules')}
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">
+              {t('Hồ Sơ', 'Codex')} · LV.{profile.level}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => setShowSidebar((v) => !v)}
@@ -893,24 +1261,73 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
             <span className="hidden sm:inline">{t('Log & Chat', 'Log & Chat')}</span>
           </button>
 
-          <button
-            type="button"
-            data-testid="reflux-music-toggle-btn"
-            onClick={() => {
-              musicRef.current?.ensureUnlocked();
-              setMusicOn((v) => !v);
-            }}
-            className={`h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
-              musicOn
-                ? 'border-fuchsia-400/50 bg-fuchsia-950/60 text-fuchsia-200 hover:bg-fuchsia-900/70'
-                : 'border-white/20 bg-white/5 text-slate-400 hover:bg-white/15'
-            }`}
-            title={musicOn ? t('Tắt nhạc quán', 'Mute Bar Music') : t('Bật nhạc quán', 'Unmute Bar Music')}
-            aria-label={musicOn ? t('Tắt nhạc quán', 'Mute Bar Music') : t('Bật nhạc quán', 'Unmute Bar Music')}
-          >
-            <Music className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{musicOn ? t('Nhạc Quán', 'BGM ON') : t('Tắt nhạc', 'BGM OFF')}</span>
-          </button>
+          {/* Bar Music Toggle + Volume Slider Popover */}
+          <div className="relative flex items-center">
+            <button
+              type="button"
+              data-testid="reflux-music-toggle-btn"
+              onClick={() => {
+                musicRef.current?.ensureUnlocked();
+                setMusicOn((v) => !v);
+              }}
+              className={`h-8 pl-2.5 pr-2 inline-flex items-center gap-1.5 rounded-l-lg border text-xs font-bold cursor-pointer ${
+                musicOn
+                  ? 'border-fuchsia-400/50 bg-fuchsia-950/60 text-fuchsia-200 hover:bg-fuchsia-900/70'
+                  : 'border-white/20 bg-white/5 text-slate-400 hover:bg-white/15'
+              }`}
+              title={musicOn ? t('Tắt nhạc quán (M)', 'Mute Bar Music (M)') : t('Bật nhạc quán (M)', 'Unmute Bar Music (M)')}
+              aria-label={musicOn ? t('Tắt nhạc quán', 'Mute Bar Music') : t('Bật nhạc quán', 'Unmute Bar Music')}
+            >
+              <Music className="h-3.5 w-3.5" />
+              {musicOn && (
+                <span className="inline-flex items-end gap-[2px] h-3" aria-hidden="true">
+                  <span className="w-[2px] h-2 bg-fuchsia-300 rounded-full reflux-eq-bar" />
+                  <span className="w-[2px] h-3 bg-rose-300 rounded-full reflux-eq-bar" style={{ animationDelay: '160ms' }} />
+                  <span className="w-[2px] h-2.5 bg-amber-300 rounded-full reflux-eq-bar" style={{ animationDelay: '320ms' }} />
+                </span>
+              )}
+              <span className="hidden sm:inline">{musicOn ? t('Nhạc Quán', 'BGM') : t('Tắt nhạc', 'Muted')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMusicPopover((v) => !v)}
+              className="h-8 px-1.5 rounded-r-lg border border-l-0 border-fuchsia-400/35 bg-fuchsia-950/45 hover:bg-fuchsia-900/60 text-[10px] font-bold text-fuchsia-200 cursor-pointer"
+              aria-label={t('Chỉnh âm lượng nhạc quán', 'Adjust bar music volume')}
+            >
+              ▾
+            </button>
+            {showMusicPopover && (
+              <div className="absolute right-0 top-10 z-50 w-52 rounded-xl border border-fuchsia-400/45 bg-[#120621]/95 p-3 shadow-2xl space-y-2.5">
+                <div className="flex items-center justify-between text-[10.5px] font-bold">
+                  <span className="text-fuchsia-200">{t('Âm lượng nhạc quán', 'Bar BGM Volume')}</span>
+                  <span className="font-mono-tech text-amber-300">{musicVolume}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={musicVolume}
+                  onChange={(e) => {
+                    musicRef.current?.ensureUnlocked();
+                    const v = Number(e.target.value);
+                    setMusicVolume(v);
+                    if (v > 0 && !musicOn) setMusicOn(true);
+                  }}
+                  className="w-full accent-fuchsia-400 cursor-pointer"
+                />
+                <div className="flex items-center justify-between text-[10px] text-violet-200/80">
+                  <span>{t('Tâm trạng nhạc:', 'Mood:')}</span>
+                  <span className="rounded-full bg-fuchsia-500/25 border border-fuchsia-400/40 px-2 py-0.5 font-black uppercase text-fuchsia-200">
+                    {musicIntensityLabel === 'lobby'
+                      ? 'Lounge'
+                      : musicIntensityLabel === 'tension'
+                        ? 'Tension'
+                        : 'Cabaret'}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
 
           <button
             type="button"
@@ -1160,6 +1577,27 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                       {t('Cho khán giả soi ly (X-Ray)', 'Allow Spectator X-Ray')}
                     </span>
                   </label>
+
+                  {matchState.mode !== 'solo' && (
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-testid="reflux-chaos-rules-toggle"
+                        disabled={!isHost}
+                        checked={Boolean(matchState.chaosRulesEnabled)}
+                        onChange={(e) =>
+                          dispatchAction({
+                            type: 'set_settings',
+                            chaosRulesEnabled: e.target.checked,
+                          })
+                        }
+                        className="accent-amber-500"
+                      />
+                      <span className="text-amber-200 font-semibold">
+                        {t('Luật Quỷ (Chaos Rules)', 'Chaos Bar Rules')}
+                      </span>
+                    </label>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -1303,6 +1741,58 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
 
               {/* Center Bar Counter */}
               <div className="mx-auto w-full max-w-3xl rounded-3xl border border-amber-400/35 bg-[linear-gradient(180deg,rgba(44,14,56,0.88),rgba(20,5,28,0.94))] p-4 sm:p-5 shadow-[0_18px_50px_rgba(0,0,0,0.6)] space-y-4">
+                {/* Active Bar Rule, Keys & Sin Souls HUD Strip */}
+                {(() => {
+                  const ruleId = matchState.activeBarRule ?? 'straight';
+                  const ruleDef = BAR_RULE_CATALOG[ruleId];
+                  const keys = matchState.keysCollected ?? [];
+                  const souls = matchState.sinSouls ?? [];
+                  return (
+                    <div className="flex flex-wrap items-center justify-center gap-1.5 pb-1">
+                      <span
+                        data-testid="reflux-bar-rule-badge"
+                        title={t(ruleDef.descVi, ruleDef.descEn)}
+                        className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-black shadow-sm"
+                        style={{
+                          borderColor: `${ruleDef.accentColor}88`,
+                          backgroundColor: `${ruleDef.accentColor}22`,
+                          color: ruleDef.accentColor,
+                        }}
+                      >
+                        <span>{ruleDef.icon}</span>
+                        <span>{t(ruleDef.nameVi, ruleDef.nameEn)}</span>
+                      </span>
+
+                      {matchState.mode === 'solo' && keys.length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/50 bg-amber-950/60 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                          {keys.includes('silver') && <span>🗝️ {t('Bạc', 'Silver')}</span>}
+                          {keys.includes('golden') && <span>🔑 {t('Vàng', 'Gold')}</span>}
+                        </span>
+                      )}
+
+                      {matchState.mode === 'solo' &&
+                        souls.map((soulId) => {
+                          const sDef = SIN_SOUL_CATALOG[soulId];
+                          return (
+                            <span
+                              key={soulId}
+                              title={t(`${sDef.nameVi}: ${sDef.descVi}`, `${sDef.nameEn}: ${sDef.descEn}`)}
+                              className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold"
+                              style={{
+                                borderColor: `${sDef.accentColor}66`,
+                                backgroundColor: `${sDef.accentColor}20`,
+                                color: sDef.accentColor,
+                              }}
+                            >
+                              <span>{sDef.icon}</span>
+                              <span className="hidden sm:inline">{soulId}</span>
+                            </span>
+                          );
+                        })}
+                    </div>
+                  );
+                })()}
+
                 {/* Turn modifier pills */}
                 {(matchState.turnModifiers.doubleFist ||
                   matchState.turnModifiers.bellOfConfusion ||
@@ -1340,8 +1830,35 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                     </div>
                     <div className="grid grid-cols-3 gap-3">
                       {matchState.offeredDrinkIds.map((drinkId, idx) => {
+                        const isBlind =
+                          matchState.activeBarRule === 'blind_offer' &&
+                          matchState.blindOfferIndex === idx;
+                        if (isBlind) {
+                          return (
+                            <div
+                              key={`blind-${idx}`}
+                              className="rounded-2xl border border-sky-400/50 bg-sky-950/40 p-3 flex flex-col items-center justify-center gap-1.5"
+                              style={{ boxShadow: '0 0 18px rgba(56,189,248,0.25)' }}
+                            >
+                              <span className="text-3xl">🕶️</span>
+                              <span className="text-xs font-bold text-sky-200 leading-tight">
+                                {t('Ly Bịt Mắt', 'Blind Shot')}
+                              </span>
+                              <span className="rounded-full bg-sky-500/25 px-2 py-0.5 text-[11px] font-black text-sky-300">
+                                ??? ABV
+                              </span>
+                              <span className="mt-0.5 text-[9.5px] font-semibold text-sky-200/75">
+                                {t('Luật Quỷ che giấu', 'Hidden by rule')}
+                              </span>
+                            </div>
+                          );
+                        }
                         const d = DRINK_CATALOG[drinkId];
                         const grantedCard = DECEPTION_CARD_CATALOG[d.grantsCard];
+                        const displayAbv =
+                          d.abv +
+                          (matchState.activeBarRule === 'double_proof' && d.abv >= 7 ? 3 : 0) +
+                          (matchState.activeBarRule === 'blood_moon' ? 2 : 0);
                         return (
                           <div
                             key={`${drinkId}-${idx}`}
@@ -1356,7 +1873,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                               className="rounded-full px-2 py-0.5 text-[11px] font-black"
                               style={{ backgroundColor: `${d.color}30`, color: d.color }}
                             >
-                              {d.abv} ABV
+                              {displayAbv} ABV{displayAbv > d.abv ? ' ▲' : ''}
                             </span>
                             <span
                               className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[9.5px] font-bold text-violet-100"
@@ -1371,34 +1888,39 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                     </div>
 
                     {isMyTurn ? (
-                      <div className="flex flex-wrap items-center justify-center gap-3">
-                        <button
-                          type="button"
-                          data-testid="reflux-reroll-btn"
-                          onClick={() => dispatchAction({ type: 'reroll' })}
-                          disabled={
-                            matchState.rerollsUsedThisTurn > 0 &&
-                            (selfSeat?.coins ?? 0) < REFLUX_REROLL_COST
-                          }
-                          className="h-10 px-4 inline-flex items-center gap-2 rounded-xl border border-violet-300/40 bg-violet-950/70 hover:bg-violet-800/80 disabled:opacity-45 text-xs font-bold cursor-pointer"
-                        >
-                          <RefreshCw className="h-4 w-4" />
-                          <span>
-                            {matchState.rerollsUsedThisTurn === 0
-                              ? t('Đổi rượu (Miễn phí)', 'Change Drinks (Free)')
-                              : t(`Đổi rượu (${REFLUX_REROLL_COST} xu)`, `Change (${REFLUX_REROLL_COST} coins)`)}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="reflux-lock-in-btn"
-                          onClick={() => dispatchAction({ type: 'lock_in' })}
-                          className="h-10 px-6 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 hover:brightness-110 text-xs font-black tracking-wide shadow-lg cursor-pointer"
-                        >
-                          <Wine className="h-4 w-4" />
-                          <span>{t('Chốt Bàn & Xáo Ly!', 'Lock In & Shuffle!')}</span>
-                        </button>
-                      </div>
+                      (() => {
+                        const freeLimit = selfSeat
+                          ? getFreeRerollLimit(matchState, selfSeat)
+                          : 1;
+                        const freeLeft = Math.max(0, freeLimit - matchState.rerollsUsedThisTurn);
+                        return (
+                          <div className="flex flex-wrap items-center justify-center gap-3">
+                            <button
+                              type="button"
+                              data-testid="reflux-reroll-btn"
+                              onClick={() => dispatchAction({ type: 'reroll' })}
+                              disabled={freeLeft === 0 && (selfSeat?.coins ?? 0) < REFLUX_REROLL_COST}
+                              className="h-10 px-4 inline-flex items-center gap-2 rounded-xl border border-violet-300/40 bg-violet-950/70 hover:bg-violet-800/80 disabled:opacity-45 text-xs font-bold cursor-pointer"
+                            >
+                              <RefreshCw className="h-4 w-4" />
+                              <span>
+                                {freeLeft > 0
+                                  ? t(`Đổi rượu (Miễn phí ×${freeLeft}) [R]`, `Change (Free ×${freeLeft}) [R]`)
+                                  : t(`Đổi rượu (${REFLUX_REROLL_COST} xu) [R]`, `Change (${REFLUX_REROLL_COST} coins) [R]`)}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="reflux-lock-in-btn"
+                              onClick={() => dispatchAction({ type: 'lock_in' })}
+                              className="h-10 px-6 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 hover:brightness-110 text-xs font-black tracking-wide shadow-lg cursor-pointer"
+                            >
+                              <Wine className="h-4 w-4" />
+                              <span>{t('Chốt Bàn & Xáo Ly! (Space)', 'Lock In & Shuffle! (Space)')}</span>
+                            </button>
+                          </div>
+                        );
+                      })()
                     ) : (
                       <p className="text-xs font-semibold text-violet-200">
                         {t(
@@ -1558,6 +2080,31 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                           {t(matchState.lastResolution.headlineVi, matchState.lastResolution.headlineEn)}
                         </div>
 
+                        {/* Floating ABV Delta Badges */}
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <span className="reflux-delta-pop rounded-full border border-sky-400/50 bg-sky-950/70 px-3 py-0.5 text-[11px] font-black text-sky-200">
+                            {matchState.lastResolution.activeName}: +{matchState.lastResolution.activeDelta} ABV
+                          </span>
+                          <span className="reflux-delta-pop rounded-full border border-rose-400/50 bg-rose-950/70 px-3 py-0.5 text-[11px] font-black text-rose-200">
+                            {matchState.lastResolution.targetName}: +{matchState.lastResolution.targetDelta} ABV
+                          </span>
+                          {matchState.lastResolution.dopingTriggered && (
+                            <span className="reflux-delta-pop rounded-full border border-emerald-400/60 bg-emerald-950/70 px-2.5 py-0.5 text-[10.5px] font-black text-emerald-300">
+                              🛡️ -50%
+                            </span>
+                          )}
+                          {matchState.lastResolution.pukeyKissTriggered && (
+                            <span className="reflux-delta-pop rounded-full border border-pink-400/60 bg-pink-950/70 px-2.5 py-0.5 text-[10.5px] font-black text-pink-200">
+                              💋 REFLECTED!
+                            </span>
+                          )}
+                          {matchState.lastResolution.targetOverkill && (
+                            <span className="reflux-delta-pop rounded-full border border-amber-300/80 bg-amber-950/80 px-2.5 py-0.5 text-[10.5px] font-black text-amber-300">
+                              🔥 OVERKILL!
+                            </span>
+                          )}
+                        </div>
+
                         <div className="grid grid-cols-3 gap-3">
                           {matchState.lastResolution.glasses.map((out) => {
                             const d = DRINK_CATALOG[out.drinkId];
@@ -1607,13 +2154,46 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                   </div>
                 )}
 
-                {/* SOLO SOUL SHOP */}
+                {/* SOLO PANDEMONIUM BAR EXPLORATION & SOUL SHOP */}
                 {matchState.phase === 'shop' && (
-                  <div className="space-y-4 text-center">
+                  <div className="relative space-y-4 text-center">
+                    {/* Hidden Black Bunny Easter Egg (1 per round) */}
+                    {!matchState.bunnyFoundThisRound && selfSeat && (
+                      <button
+                        type="button"
+                        data-testid="reflux-hidden-bunny-btn"
+                        onClick={() => dispatchAction({ type: 'find_bunny' })}
+                        title={t('Thỏ Đen ẩn mình! Nhấn để nhận +4 xu & ghi chú bí mật', 'Hidden Black Bunny! Click for +4 coins & lore')}
+                        className={`absolute z-10 h-8 w-8 rounded-full bg-slate-950/75 border border-purple-400/50 hover:border-amber-300 hover:scale-110 transition-all text-base flex items-center justify-center shadow cursor-pointer opacity-75 hover:opacity-100 ${
+                          matchState.bunnySpot === 0
+                            ? '-top-2 -left-2'
+                            : matchState.bunnySpot === 1
+                              ? '-top-2 -right-2'
+                              : '-bottom-1 -right-2'
+                        }`}
+                      >
+                        🐇
+                      </button>
+                    )}
+
                     <div className="inline-flex items-center gap-2 text-amber-300 font-black text-sm">
                       <ShoppingBag className="h-4 w-4" />
-                      <span>{t(`Cửa Hàng Linh Hồn · Màn ${matchState.round}`, `Soul Shop · Round ${matchState.round}`)}</span>
+                      <span>
+                        {t(
+                          `Khám Phá Tửu Quán & Tiệm Linh Hồn · Màn ${matchState.round}`,
+                          `Tavern Exploration & Soul Shop · Round ${matchState.round}`
+                        )}
+                      </span>
                     </div>
+
+                    {matchState.bunnyLoreNote && (
+                      <div className="rounded-xl border border-purple-400/55 bg-purple-950/45 px-3 py-2 text-[11px] font-semibold text-purple-100">
+                        🐇 <span className="text-amber-300 font-black">+4 xu!</span>{' '}
+                        {t(matchState.bunnyLoreNote.noteVi, matchState.bunnyLoreNote.noteEn)}
+                      </div>
+                    )}
+
+                    {/* Classic 3 Soul Shop Items */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       {matchState.shopItems.map((item) => (
                         <div
@@ -1639,47 +2219,159 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                         </div>
                       ))}
                     </div>
+
+                    {/* Seven Deadly Sins Souls Section */}
+                    {(matchState.sinSoulOffers ?? []).length > 0 && (
+                      <div className="space-y-2 pt-1">
+                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-rose-300">
+                          {t('Thất Đại Tội — Nuốt Linh Hồn', 'Seven Deadly Sins — Swallow a Soul')}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {(matchState.sinSoulOffers ?? []).map((soulId) => {
+                            const sDef = SIN_SOUL_CATALOG[soulId];
+                            const owned = (matchState.sinSouls ?? []).includes(soulId);
+                            return (
+                              <div
+                                key={soulId}
+                                className="rounded-2xl border p-3 flex flex-col justify-between gap-2 text-left bg-black/50"
+                                style={{ borderColor: `${sDef.accentColor}55` }}
+                              >
+                                <div>
+                                  <div
+                                    className="text-xs font-black flex items-center gap-1.5"
+                                    style={{ color: sDef.accentColor }}
+                                  >
+                                    <span className="text-base">{sDef.icon}</span>
+                                    <span>{t(sDef.nameVi, sDef.nameEn)}</span>
+                                  </div>
+                                  <p className="mt-1 text-[11px] text-violet-200/80">
+                                    {t(sDef.descVi, sDef.descEn)}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  data-testid={`reflux-sin-soul-${soulId}`}
+                                  disabled={owned || (selfSeat?.coins ?? 0) < sDef.cost || !selfSeat}
+                                  onClick={() => dispatchAction({ type: 'buy_sin_soul', soulId })}
+                                  className="h-8 rounded-lg border text-xs font-black cursor-pointer disabled:opacity-40"
+                                  style={{
+                                    borderColor: `${sDef.accentColor}88`,
+                                    backgroundColor: owned ? 'rgba(16,185,129,0.22)' : `${sDef.accentColor}26`,
+                                    color: owned ? '#6EE7B7' : '#FFFFFF',
+                                  }}
+                                >
+                                  {owned
+                                    ? t('Đã nuốt ✓', 'Swallowed ✓')
+                                    : t(`Nuốt linh hồn (${sDef.cost} xu)`, `Swallow Soul (${sDef.cost} coins)`)}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Action Buttons: Claim Ending (Round 4+) & Enter Next Round */}
                     {isHost && (
-                      <button
-                        type="button"
-                        onClick={() => dispatchAction({ type: 'continue_shop' })}
-                        className="h-10 px-6 rounded-xl bg-gradient-to-r from-rose-600 to-purple-600 text-xs font-black cursor-pointer"
-                      >
-                        {t(`Bước sang Màn ${matchState.round + 1}`, `Enter Round ${matchState.round + 1}`)}
-                      </button>
+                      <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                        {matchState.round >= 4 && (
+                          (() => {
+                            const previewEnding = resolveSoloEnding(matchState);
+                            const eDef = REFLUX_ENDING_CATALOG[previewEnding];
+                            return (
+                              <button
+                                type="button"
+                                data-testid="reflux-claim-ending-btn"
+                                onClick={() => dispatchAction({ type: 'claim_ending' })}
+                                className="h-10 px-5 rounded-xl bg-gradient-to-r from-amber-500 via-rose-500 to-fuchsia-600 hover:brightness-110 text-xs font-black shadow-lg cursor-pointer"
+                              >
+                                {eDef.icon}{' '}
+                                {previewEnding === 'true'
+                                  ? t('Mở True Ending!', 'Claim True Ending!')
+                                  : previewEnding === 'overkill'
+                                    ? t('Mở Overkill Ending!', 'Claim Overkill Ending!')
+                                    : t('Kết thúc & Nhận Ending', 'Finish & Claim Ending')}
+                              </button>
+                            );
+                          })()
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => dispatchAction({ type: 'continue_shop' })}
+                          className="h-10 px-6 rounded-xl bg-gradient-to-r from-rose-600 to-purple-600 hover:brightness-110 text-xs font-black cursor-pointer"
+                        >
+                          {matchState.round >= 4
+                            ? t(`Vào Màn ${matchState.round + 1} (Vô tận)`, `Round ${matchState.round + 1} (Endless)`)
+                            : t(`Bước sang Màn ${matchState.round + 1}`, `Enter Round ${matchState.round + 1}`)}
+                        </button>
+                      </div>
                     )}
                   </div>
                 )}
 
                 {/* GAME OVER */}
                 {matchState.phase === 'gameover' && (
-                  <div className="space-y-4 text-center py-2">
-                    <div className="text-4xl">👑</div>
-                    <h3 className="text-lg font-black text-amber-300">
-                      {matchState.winnerReason ||
-                        (matchState.winnerTeam === 'A'
-                          ? t('Team Đỏ Chiến Thắng!', 'Red Team Wins!')
-                          : t('Team Xanh Chiến Thắng!', 'Blue Team Wins!'))}
-                    </h3>
-                    {isHost && (
-                      <div className="flex flex-wrap justify-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => dispatchAction({ type: 'rematch' })}
-                          className="h-9 px-5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 text-xs font-black cursor-pointer"
+                  (() => {
+                    const endingDef =
+                      matchState.mode === 'solo' && matchState.endingId
+                        ? REFLUX_ENDING_CATALOG[matchState.endingId]
+                        : null;
+                    return (
+                      <div className="space-y-4 text-center py-2">
+                        <div className="text-4xl">{endingDef ? endingDef.icon : '👑'}</div>
+                        <h3
+                          className="text-lg font-black"
+                          style={{ color: endingDef ? endingDef.accentColor : '#FCD34D' }}
                         >
-                          {t('Tái đấu!', 'Rematch!')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => dispatchAction({ type: 'return_lobby' })}
-                          className="h-9 px-4 rounded-xl border border-white/25 bg-white/10 text-xs font-bold cursor-pointer"
-                        >
-                          {t('Về sảnh', 'Back to Lobby')}
-                        </button>
+                          {endingDef
+                            ? t(endingDef.titleVi, endingDef.titleEn)
+                            : matchState.winnerReason ||
+                              (matchState.winnerTeam === 'A'
+                                ? t('Team Đỏ Chiến Thắng!', 'Red Team Wins!')
+                                : t('Team Xanh Chiến Thắng!', 'Blue Team Wins!'))}
+                        </h3>
+                        {endingDef && (
+                          <p className="mx-auto max-w-md text-xs text-violet-100/90 leading-relaxed">
+                            {t(endingDef.descVi, endingDef.descEn)}
+                          </p>
+                        )}
+                        {matchState.mode === 'solo' && (
+                          <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold">
+                            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-amber-200">
+                              {t(`Màn ${matchState.round}`, `Round ${matchState.round}`)}
+                            </span>
+                            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-violet-200">
+                              🗝️ {(matchState.keysCollected ?? []).length}/2
+                            </span>
+                            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-rose-200">
+                              👁️ {(matchState.sinSouls ?? []).length} {t('linh hồn', 'souls')}
+                            </span>
+                            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-emerald-200">
+                              +{selfSeat?.xpEarned ?? 0} XP
+                            </span>
+                          </div>
+                        )}
+                        {isHost && (
+                          <div className="flex flex-wrap justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => dispatchAction({ type: 'rematch' })}
+                              className="h-9 px-5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 text-xs font-black cursor-pointer"
+                            >
+                              {t('Tái đấu!', 'Rematch!')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => dispatchAction({ type: 'return_lobby' })}
+                              className="h-9 px-4 rounded-xl border border-white/25 bg-white/10 text-xs font-bold cursor-pointer"
+                            >
+                              {t('Về sảnh', 'Back to Lobby')}
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    );
+                  })()
                 )}
               </div>
 
@@ -1688,7 +2380,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                 {lowerSeats.map((s) => renderSeatCard(s, false))}
               </div>
 
-              {/* Bottom Dock: Cards for Players OR Cheer Bar for Spectators */}
+              {/* Bottom Dock: Cards for Players OR Prediction Betting + Cheer Bar for Spectators */}
               {selfSeat ? (
                 <div className="rounded-2xl border border-fuchsia-400/30 bg-[#0F041B]/92 p-3">
                   <div className="mb-2 flex items-center justify-between text-[11px]">
@@ -1708,7 +2400,9 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                     <div className="flex gap-2 overflow-x-auto pb-1">
                       {selfSeat.hand.map((inst) => {
                         const def = DECEPTION_CARD_CATALOG[inst.cardId];
-                        const unlocked = selfSeat.intoxication >= def.requiredIntoxication;
+                        const req = getEffectiveCardRequirement(matchState, selfSeat, inst.cardId);
+                        const discounted = req < def.requiredIntoxication;
+                        const unlocked = selfSeat.intoxication >= req;
                         const canPlay = unlocked && isMyTurn && matchState.phase === 'pick';
                         const isSelected = selectedCardId === inst.instanceId;
 
@@ -1731,11 +2425,16 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                               <span className="text-lg">{def.icon}</span>
                               <span
                                 className={`rounded-full px-1.5 py-0.5 text-[9px] font-black ${
-                                  unlocked ? 'bg-emerald-500/25 text-emerald-300' : 'bg-rose-500/25 text-rose-300'
+                                  discounted
+                                    ? 'bg-amber-500/30 text-amber-200 border border-amber-400/50'
+                                    : unlocked
+                                      ? 'bg-emerald-500/25 text-emerald-300'
+                                      : 'bg-rose-500/25 text-rose-300'
                                 }`}
                               >
                                 <Flame className="inline h-2.5 w-2.5 mr-0.5" />
-                                {def.requiredIntoxication}
+                                {req}
+                                {discounted ? '↓' : ''}
                               </span>
                             </div>
                             <div className="mt-1 text-[11px] font-extrabold text-white leading-tight">
@@ -1751,24 +2450,129 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="rounded-2xl border border-violet-400/35 bg-[#120624]/92 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-xs font-bold text-violet-200">
-                    <Shield className="h-4 w-4 text-rose-400" />
-                    <span>{t('Cổ vũ trực tiếp:', 'Cheer live:')}</span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {CHEER_PRESETS.map((p) => (
-                      <button
-                        key={p.emoji}
-                        type="button"
-                        onClick={() => sendCheer(p.emoji, t(p.labelVi, p.labelEn))}
-                        className="h-8 px-2.5 rounded-full border border-rose-400/40 bg-rose-950/50 hover:bg-rose-700/60 text-xs font-bold cursor-pointer"
-                      >
-                        {p.emoji} {t(p.labelVi, p.labelEn)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                (() => {
+                  const bets = Object.values(matchState.spectatorBets ?? {});
+                  const poolA = bets.filter((b) => b.team === 'A').reduce((s, b) => s + b.amount, 0);
+                  const poolB = bets.filter((b) => b.team === 'B').reduce((s, b) => s + b.amount, 0);
+                  const totalPool = poolA + poolB;
+                  const pctA = totalPool > 0 ? Math.round((poolA / totalPool) * 100) : 50;
+                  const pctB = 100 - pctA;
+                  const myBet = matchState.spectatorBets?.[selfUser.id] ?? null;
+
+                  const handlePlaceBet = (team: RefluxTeam) => {
+                    if (myBet || matchState.phase === 'gameover') return;
+                    if (profileRef.current.spectatorChips < betAmount) return;
+                    commitProfileUpdate({ spectatorChipsDelta: -betAmount });
+                    dispatchAction({ type: 'place_bet', team, amount: betAmount });
+                  };
+
+                  return (
+                    <div className="rounded-2xl border border-violet-400/35 bg-[#120624]/92 px-4 py-3 space-y-2.5">
+                      {/* Crowd Odds Bar + Prediction Controls */}
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 text-[11px]">
+                        <div className="flex items-center gap-2 min-w-[180px] flex-1">
+                          <span className="font-black text-rose-300 shrink-0">
+                            {matchState.mode === 'solo' ? t('Người chơi', 'Player') : t('Team Đỏ', 'Red')}{' '}
+                            {pctA}%
+                          </span>
+                          <div className="h-2 flex-1 rounded-full bg-sky-500/40 overflow-hidden">
+                            <div
+                              className="h-full bg-rose-500 transition-all duration-300"
+                              style={{ width: `${pctA}%` }}
+                            />
+                          </div>
+                          <span className="font-black text-sky-300 shrink-0">
+                            {pctB}%{' '}
+                            {matchState.mode === 'solo' ? 'Em Femi' : t('Team Xanh', 'Blue')}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full bg-amber-500/20 border border-amber-400/40 px-2.5 py-0.5 font-black text-amber-200">
+                            🪙 {profile.spectatorChips}
+                          </span>
+                          {myBet ? (
+                            <span className="rounded-full bg-emerald-500/20 border border-emerald-400/50 px-2.5 py-0.5 font-bold text-emerald-200">
+                              ✓ {t('Đã cược', 'Bet')} {myBet.amount} →{' '}
+                              {myBet.team === 'A'
+                                ? matchState.mode === 'solo'
+                                  ? t('Người chơi', 'Player')
+                                  : t('Team Đỏ', 'Red')
+                                : matchState.mode === 'solo'
+                                  ? 'Em Femi'
+                                  : t('Team Xanh', 'Blue')}
+                            </span>
+                          ) : matchState.phase !== 'gameover' ? (
+                            profile.spectatorChips < 10 ? (
+                              <button
+                                type="button"
+                                onClick={() => commitProfileUpdate({ spectatorChipsDelta: 50 })}
+                                className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-[10.5px] font-black text-white cursor-pointer"
+                              >
+                                +50 {t('chip cứu trợ', 'relief chips')}
+                              </button>
+                            ) : (
+                              <>
+                                {BET_AMOUNTS.map((amt) => (
+                                  <button
+                                    key={amt}
+                                    type="button"
+                                    onClick={() => setBetAmount(amt)}
+                                    className={`h-7 px-2 rounded-lg text-[10px] font-black cursor-pointer ${
+                                      betAmount === amt
+                                        ? 'bg-amber-400 text-slate-950'
+                                        : 'bg-white/10 text-slate-200'
+                                    }`}
+                                  >
+                                    {amt}
+                                  </button>
+                                ))}
+                                <button
+                                  type="button"
+                                  data-testid="reflux-bet-team-a"
+                                  disabled={profile.spectatorChips < betAmount}
+                                  onClick={() => handlePlaceBet('A')}
+                                  className="h-7 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-[10.5px] font-black cursor-pointer"
+                                >
+                                  {t('Cược Đỏ', 'Bet Red')}
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="reflux-bet-team-b"
+                                  disabled={profile.spectatorChips < betAmount}
+                                  onClick={() => handlePlaceBet('B')}
+                                  className="h-7 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-[10.5px] font-black cursor-pointer"
+                                >
+                                  {t('Cược Xanh', 'Bet Blue')}
+                                </button>
+                              </>
+                            )
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {/* Cheers row */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
+                        <div className="flex items-center gap-2 text-xs font-bold text-violet-200">
+                          <Shield className="h-4 w-4 text-rose-400" />
+                          <span>{t('Cổ vũ trực tiếp:', 'Cheer live:')}</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {CHEER_PRESETS.map((p) => (
+                            <button
+                              key={p.emoji}
+                              type="button"
+                              onClick={() => sendCheer(p.emoji, t(p.labelVi, p.labelEn))}
+                              className="h-8 px-2.5 rounded-full border border-rose-400/40 bg-rose-950/50 hover:bg-rose-700/60 text-xs font-bold cursor-pointer"
+                            >
+                              {p.emoji} {t(p.labelVi, p.labelEn)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()
               )}
             </>
           )}
@@ -1862,6 +2666,13 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
           </aside>
         )}
       </div>
+
+      {/* Codex, Profile, Endings Gallery & Achievements Modal */}
+      <RefluxCodexModal
+        open={codexOpen}
+        onClose={() => setCodexOpen(false)}
+        profile={profile}
+      />
     </div>,
     document.body
   );
