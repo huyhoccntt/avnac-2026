@@ -224,7 +224,7 @@ export const PandemoniumPortal: React.FC<PandemoniumPortalProps> = React.memo(
             data-testid="pandemonium-portal-dialog"
             role="dialog"
             aria-modal="false"
-            className="absolute bottom-[calc(100%+10px)] left-1/2 -translate-x-1/2 w-[290px] overflow-hidden rounded-2xl border border-rose-500/50 bg-[#12071F]/97 text-white shadow-[0_20px_50px_rgba(9,3,15,0.85)] backdrop-blur-md"
+            className="absolute top-4 right-[calc(100%+14px)] w-[290px] overflow-hidden rounded-2xl border border-rose-500/50 bg-[#12071F]/97 text-white shadow-[0_20px_50px_rgba(9,3,15,0.85)] backdrop-blur-md"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
           >

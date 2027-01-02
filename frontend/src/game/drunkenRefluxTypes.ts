@@ -1,12 +1,12 @@
-import { WORLD_CENTER_X, WORLD_CENTER_Y } from '../types/board.ts';
+import { WORLD_WIDTH } from '../types/board.ts';
 import { assetUrl } from '../utils/assetUrl.ts';
 
 /**
  * Coordinates of the 2.5D Pandemonium Bar Portal on the 5000x5000 map.
- * Placed clearly visible west of Dusk NPC with zero overlap with INFO_CENTER_OBSTACLES.
+ * Placed in the top-right corner, safely inside the 260px boundary margin.
  */
-export const PANDEMONIUM_PORTAL_X = WORLD_CENTER_X - 740; // 1760
-export const PANDEMONIUM_PORTAL_Y = WORLD_CENTER_Y + 40; // 2540
+export const PANDEMONIUM_PORTAL_X = WORLD_WIDTH - 320; // 4680
+export const PANDEMONIUM_PORTAL_Y = 340;
 
 /**
  * Femme Soule sprite set (all wrapped with assetUrl for GitHub Pages compatibility).
