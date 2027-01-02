@@ -35,7 +35,7 @@ function credit(code: string, bookedAt: number, transactionId = 'T001', amount =
   };
 }
 
-test('local bank QR is scoped to one account, repeats reuse the code, and no scan grants NÔTRI', t => {
+test('local bank QR is scoped to one account, repeats reuse the code, and no scan grants NOTRI', t => {
   const { db, owner, register, store } = setup(t);
   const other = register('another');
   const id = owner.user.id;
@@ -78,7 +78,7 @@ test('only exact settled credits grant access, replay is harmless, renewal stack
   assert.equal(store.create(id, bank), null);
 });
 
-test('NÔTRI PRO creates an annual order with the annual amount and activates the full year after exact payment', t => {
+test('NOTRI PRO creates an annual order with the annual amount and activates the full year after exact payment', t => {
   const { db, owner, store } = setup(t);
   const now = Date.now();
   const order = store.create(owner.user.id, bank, now, 'notri_pro')!;
@@ -155,4 +155,40 @@ test('HTTP only grants on authenticated bank message, closes by default, hides o
   assert.equal(settled.status, 'paid');
   assert.equal(settled.validUntil, db.getUserById(owner.user.id)?.notriExpiresAt);
   assert.equal(db.getUserById(other.user.id)?.isNotri, false);
+});
+
+test('Cake by VPBank BIN 546034 resolves bank name and generates valid EMVCo VietQR payload', t => {
+  const cakeBank = bankConfig({
+    ...settings,
+    NOTRI_BANK_BIN: '546034',
+    NOTRI_ACCOUNT_NUMBER: '0849210620',
+    NOTRI_ACCOUNT_NAME: 'TEST CAKE OWNER',
+  });
+  assert.ok(cakeBank);
+  assert.equal(cakeBank.bin, '546034');
+  assert.equal(cakeBank.bankName, 'Cake by VPBank');
+  const { db, owner, store } = setup(t);
+  const order = store.create(owner.user.id, cakeBank)!;
+  assert.equal(order.transfer?.bankName, 'Cake by VPBank');
+  assert.match(order.transfer!.qrImage, /^data:image\/gif;base64,/);
+  const payload = transferPayload(cakeBank, order.code, order.amount);
+  assert.ok(payload.includes('000654603401100849210620'));
+  assert.match(payload, /6304[A-F0-9]{4}$/);
+  assert.equal(db.getUserById(owner.user.id)?.isNotri, false);
+});
+
+test('switching bank destination creates a fresh order instead of reusing old unpaid bank order', t => {
+  const { db, owner, store } = setup(t);
+  const cakeBank = bankConfig({
+    ...settings,
+    NOTRI_BANK_BIN: '546034',
+    NOTRI_ACCOUNT_NUMBER: '0900001234',
+    NOTRI_ACCOUNT_NAME: 'TEST CAKE OWNER',
+  })!;
+  const now = Date.now();
+  const vcbOrder = store.create(owner.user.id, bank, now)!;
+  const cakeOrder = store.create(owner.user.id, cakeBank, now + 1000)!;
+  assert.notEqual(cakeOrder.code, vcbOrder.code);
+  assert.equal(cakeOrder.transfer?.bankName, 'Cake by VPBank');
+  assert.equal(cakeOrder.status, 'pending');
 });

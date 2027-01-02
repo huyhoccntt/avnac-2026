@@ -213,6 +213,62 @@ export function translateClientEmit(
     }
     case 'teacher:target':
       return { broadcastEvent: 'teacher:targeted', broadcastPayload: payload };
+    case 'reflux:state':
+      return { broadcastEvent: 'reflux:state', broadcastPayload: payload };
+    case 'reflux:action':
+      return {
+        broadcastEvent: 'reflux:action',
+        broadcastPayload: {
+          ...(payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}),
+          sender: { id: sender.id, name: sender.name, avatarId: sender.avatarId },
+        },
+      };
+    case 'reflux:sync-request':
+      return {
+        broadcastEvent: 'reflux:sync-request',
+        broadcastPayload: {
+          ...(payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}),
+          requesterId: sender.id,
+        },
+      };
+    case 'reflux:presence':
+      return { broadcastEvent: 'reflux:presence', broadcastPayload: payload };
+    case 'reflux:cheer': {
+      const raw = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+      const cheer = {
+        id: String(raw.id || `cheer_${nowMs}_${Math.random().toString(36).slice(2, 6)}`),
+        senderName: String(raw.senderName || sender.name).slice(0, 48),
+        text: sanitizeRoomChatText(String(raw.text ?? '')).slice(0, 80),
+        emoji: String(raw.emoji || '🍻').slice(0, 8),
+        createdAt: nowMs,
+      };
+      return {
+        broadcastEvent: 'reflux:cheer',
+        broadcastPayload: cheer,
+        localEchoEvent: 'reflux:cheer',
+        localEchoPayload: cheer,
+      };
+    }
+    case 'reflux:chat': {
+      const raw = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+      const text = sanitizeRoomChatText(String(raw.text ?? '')).slice(0, 220);
+      if (!text) return null;
+      const entry = {
+        id: String(raw.id || `rchat_${nowMs}_${Math.random().toString(36).slice(2, 6)}`),
+        senderId: sender.id,
+        senderName: sender.name,
+        avatarId: sender.avatarId,
+        isSpectator: Boolean(raw.isSpectator),
+        text,
+        createdAt: nowMs,
+      };
+      return {
+        broadcastEvent: 'reflux:chat',
+        broadcastPayload: entry,
+        localEchoEvent: 'reflux:chat',
+        localEchoPayload: entry,
+      };
+    }
     default:
       return null;
   }

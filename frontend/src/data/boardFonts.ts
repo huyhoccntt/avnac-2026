@@ -1,6 +1,6 @@
 import type { TextFontId } from '../types/board.ts';
 
-export type FontCategory = 'app' | 'canva' | 'google';
+export type FontCategory = 'app' | 'canva' | 'google' | 'anva';
 
 export interface BoardTextFontOption {
   id: TextFontId;
@@ -221,7 +221,34 @@ export const FONT_CATEGORY_META: Array<{ id: FontCategory; vi: string; en: strin
   { id: 'app', vi: 'Mặc định App', en: 'App Default' },
   { id: 'canva', vi: 'Font Canva', en: 'Canva Fonts' },
   { id: 'google', vi: 'Font Google', en: 'Google Fonts' },
+  { id: 'anva', vi: 'Font Anva', en: 'Anva Fonts' },
 ];
+
+let dynamicAnvaFonts: BoardTextFontOption[] = [];
+const dynamicAnvaFontsById = new Map<string, BoardTextFontOption>();
+
+export function registerDynamicAnvaFonts(entries: BoardTextFontOption[]): void {
+  dynamicAnvaFonts = entries;
+  dynamicAnvaFontsById.clear();
+  for (const entry of entries) {
+    dynamicAnvaFontsById.set(entry.id, entry);
+  }
+}
+
+export function getDynamicAnvaFonts(): BoardTextFontOption[] {
+  return dynamicAnvaFonts;
+}
+
+export function getAllBoardTextFonts(): BoardTextFontOption[] {
+  return [...BOARD_TEXT_FONTS, ...dynamicAnvaFonts];
+}
+
+function humanizeAnvaFontSlug(slug: string): string {
+  return slug
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+}
 
 export function resolveBoardTextFont(fontFamily: TextFontId | string | undefined): BoardTextFontOption {
   if (fontFamily === 'display' || fontFamily === 'harmony') {
@@ -238,6 +265,22 @@ export function resolveBoardTextFont(fontFamily: TextFontId | string | undefined
   }
   if (fontFamily === 'serif') {
     return BOARD_TEXT_FONTS.find((f) => f.id === 'lora') ?? BOARD_TEXT_FONTS[0];
+  }
+  if (typeof fontFamily === 'string' && fontFamily.startsWith('anva-font:')) {
+    const dyn = dynamicAnvaFontsById.get(fontFamily);
+    if (dyn) return dyn;
+    const slug = fontFamily.slice('anva-font:'.length);
+    const cssFamily = `AnvaFont_${slug.replace(/-/g, '_')}`;
+    return {
+      id: fontFamily as TextFontId,
+      label: humanizeAnvaFontSlug(slug) || 'Anva Font',
+      description: 'Bộ sưu tập Font Anva',
+      descriptionEn: 'Anva Font Collection',
+      category: 'anva',
+      isWebStyle: false,
+      cssFamily: `'${cssFamily}', sans-serif`,
+      className: '',
+    };
   }
   const found = BOARD_TEXT_FONTS.find((f) => f.id === fontFamily);
   return found ?? BOARD_TEXT_FONTS[0];

@@ -22,6 +22,7 @@ export type SocialSelection =
 type Player = {
   id: string;
   username?: string;
+  xp?: number;
   name: string;
   avatarId: string;
   customAvatarUrl?: string | null;
@@ -345,7 +346,7 @@ export function SocialPanel({
                           </span>
                           {f.isNotri && (
                             <span className="rounded bg-pink-500/20 border border-pink-400/35 px-1.5 py-0.5 text-[9px] font-bold text-pink-200 uppercase shrink-0">
-                              {f.isNotriPro ? 'PRO' : 'NÔTRI'}
+                              {f.isNotriPro ? 'PRO' : 'NOTRI'}
                             </span>
                           )}
                         </div>
@@ -427,6 +428,8 @@ export function SocialPanel({
               isNotriPro={Boolean(profile?.isNotriPro ?? player?.isNotriPro)}
               isAdmin={Boolean(profile?.isAdmin ?? player?.isAdmin)}
               notriStyle={profile?.notriStyle ?? player?.notriStyle ?? null}
+              xp={profile?.xp ?? player?.xp ?? 0}
+              easterEggIds={profile?.easterEggIds ?? []}
               isGuest={!profile && !player?.username}
               footer={friendButton()}
               className="rounded-none border-0 shadow-none"

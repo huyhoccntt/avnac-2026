@@ -16,22 +16,37 @@ export interface DefaultWorldTrack {
 
 /**
  * Extensible default Anva World soundtrack playlist.
- * Loops seamlessly whenever no NÔTRI room track is playing.
+ * Loops seamlessly whenever no NOTRI room track is playing.
  */
 export const DEFAULT_WORLD_PLAYLIST: readonly DefaultWorldTrack[] = [
   {
     id: 'anva_world_ost_01',
+    title: 'Anva Horizon',
+    artist: 'Anva World OST',
+    src: assetUrl('/audio/anva_world_horizon.mp3'),
+  },
+  {
+    id: 'anva_world_ost_02',
     title: 'Welcome to Anva World',
     artist: 'Anva World OST',
     src: assetUrl('/audio/welcome_to_anva_world.mp3'),
   },
 ];
 
+export function pickRandomDefaultWorldTrack(excludeId?: string): DefaultWorldTrack {
+  const candidates =
+    excludeId && DEFAULT_WORLD_PLAYLIST.length > 1
+      ? DEFAULT_WORLD_PLAYLIST.filter((track) => track.id !== excludeId)
+      : DEFAULT_WORLD_PLAYLIST;
+  const idx = Math.floor(Math.random() * candidates.length);
+  return candidates[idx] ?? DEFAULT_WORLD_PLAYLIST[0];
+}
+
 export const ROOM_MUSIC_MAX_QUEUE = 20;
 
 const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const SPOTIFY_ID_RE = /^[A-Za-z0-9]{22}$/;
-const SPOTIFY_KINDS = new Set<SpotifyItemKind>(['track', 'episode', 'playlist', 'album']);
+const SPOTIFY_KINDS = new Set<SpotifyItemKind>(['track', 'episode', 'playlist', 'album', 'artist']);
 const SOUNDCLOUD_SEGMENT_RE = /^[A-Za-z0-9._-]{1,120}$/;
 const SOUNDCLOUD_SECRET_RE = /^s-[A-Za-z0-9_-]{4,40}$/;
 const SOUNDCLOUD_SHORTLINK_RE = /^[A-Za-z0-9_-]{4,32}$/;
@@ -169,7 +184,7 @@ export function parseMusicUrl(rawInput: string): ParsedMusicUrlResult {
     if (!kindCandidate || !SPOTIFY_KINDS.has(kindCandidate) || !SPOTIFY_ID_RE.test(itemId)) {
       return {
         ok: false,
-        error: 'Link Spotify cần là link bài hát (track), tập (episode), album hoặc playlist hợp lệ.',
+        error: 'Link Spotify cần là link bài hát (track), tập (episode), album, playlist hoặc nghệ sĩ (artist) hợp lệ.',
       };
     }
 

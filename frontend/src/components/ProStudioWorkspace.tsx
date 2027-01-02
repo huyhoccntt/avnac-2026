@@ -13,21 +13,26 @@ import {
   Download,
   Droplets,
   Eraser,
+  Eye,
+  EyeOff,
   FilePlus2,
   FlipHorizontal2,
   FlipVertical2,
+  FolderOpen,
   GripVertical,
   Hand,
   HelpCircle,
   ImagePlus,
   Lasso,
   Layers,
+  Lock,
   LogOut,
   Maximize2,
   Menu,
   MessageCircle,
   Minimize2,
   Minus,
+  Monitor,
   Moon,
   MoreVertical,
   Move,
@@ -39,8 +44,12 @@ import {
   Redo2,
   RotateCcw,
   RotateCw,
+  Ruler,
+  Save,
   Send,
+  Share2,
   Sliders,
+  Smartphone,
   Sparkles,
   SplitSquareHorizontal,
   Square,
@@ -48,6 +57,7 @@ import {
   Sun,
   SunMedium,
   Undo2,
+  Unlock,
   Users,
   Wand2,
   Waves,
@@ -66,7 +76,9 @@ import {
   clearProStudioDraft,
   getProArtworkDraftKey,
   loadProStudioDraft,
+  parseStudioProjectFile,
   saveProStudioDraft,
+  serializeStudioProjectFile,
 } from '../services/proStudioDrafts';
 import { getApiBaseUrl } from '../services/accountAuth';
 import type { BrushOverrideSettings, StudioStrokePoint } from '../studio/brushEngines';
@@ -116,7 +128,7 @@ import {
 } from '../utils/proStudioLogic';
 import { resolveProtectedMediaToBitmap } from '../utils/protectedImageCodec';
 import { isShortcutTargetEditable } from '../utils/stage3ToolsLogic';
-import { AnvaLogo } from './AnvaLogo';
+import { AnvaModeSwitcher, type AnvaWorkspaceMode } from './AnvaModeSwitcher';
 import {
   encodePreviewDataUrlAsync,
   EngineStateSummary,
@@ -133,10 +145,32 @@ import {
 } from './studio/NavigatorAndHistogramPanel';
 import { StudioColorPanel } from './studio/StudioColorPanel';
 import { StudioLayersPanel } from './studio/StudioLayersPanel';
+import { MobileStudioOverlay } from './studio/MobileStudioOverlay';
+import { StudioModePickerModal } from './studio/StudioModePickerModal';
+import { StudioRulerOverlay } from './studio/StudioRulerOverlay';
+import {
+  applyPullStringStabilizer,
+  computeTwoFingerTransform,
+  createDefaultRuler,
+  snapPointToRuler,
+  type ProRulerKind,
+  type ProRulerState,
+  type StabilizerMode,
+  type StudioUiMode,
+} from '../utils/ibisStudioTools';
+import { computeLevelProgress } from '../utils/levelSystem';
+import {
+  buildGradientTextInlineStyle,
+  getNotriNameFontFamily,
+  isHexColorDark,
+} from '../utils/notriLogic';
 
 interface ProStudioWorkspaceProps {
   open: boolean;
   onExit: () => void;
+  onSwitchMode?: (mode: AnvaWorkspaceMode) => void;
+  roomId?: string;
+  isPrivateRoom?: boolean;
   editingArtwork?: BoardImageItem | null;
   onDetachEditingArtwork?: () => void;
   onInsertArtworkToBoard: (
@@ -149,6 +183,8 @@ interface ProStudioWorkspaceProps {
   liveViewers?: ProLiveViewer[];
   liveMessages?: ProLiveChatMessage[];
   selfId?: string;
+  selfXp?: number;
+  isLoggedIn?: boolean;
   spamCooldownSeconds?: number;
   onSendLiveChat?: (text: string) => void;
 }
@@ -302,11 +338,46 @@ const SHORTCUT_GUIDE: Array<{ group: string; rows: Array<[string, string]> }> = 
       ['Tab / ? / Ctrl + Shift + E', 'Chế độ Zen / Phím tắt / Xuất PNG'],
     ],
   },
+  {
+    group: 'Cảm ứng (Anva Mobile Studio)',
+    rows: [
+      ['Chụm / Xoay 2 ngón', 'Phóng to, xoay & kéo canvas mượt'],
+      ['Chạm nhanh 2 ngón', 'Hoàn tác (Undo)'],
+      ['Chạm nhanh 3 ngón', 'Làm lại (Redo)'],
+      ['Giữ 1 ngón (~0.4s)', 'Hút màu kèm kính lúp'],
+    ],
+  },
 ];
+
+const TOOL_DISPLAY_LABELS: Partial<Record<ProToolId, { label: string; shortcut?: string }>> = {
+  selectRect: { label: 'Chọn chữ nhật', shortcut: 'M' },
+  selectEllipse: { label: 'Chọn elip', shortcut: 'M' },
+  selectLasso: { label: 'Chọn Lasso', shortcut: 'M' },
+  transform: { label: 'Biến đổi Layer', shortcut: 'V' },
+  crop: { label: 'Cắt khung', shortcut: 'Shift+C' },
+  lassoFill: { label: 'Tô vùng tự do', shortcut: 'L' },
+  encloseFill: { label: 'Khoanh & Tô kín' },
+  fill: { label: 'Thùng sơn', shortcut: 'F' },
+  gradient: { label: 'Chuyển sắc', shortcut: 'G' },
+  shapeLine: { label: 'Đường thẳng' },
+  shapeRect: { label: 'Hình chữ nhật' },
+  shapeEllipse: { label: 'Hình tròn / Elip' },
+  eyedropper: { label: 'Hút màu', shortcut: 'I' },
+  hand: { label: 'Kéo khung nhìn', shortcut: 'Space' },
+  zoom: { label: 'Phóng to / Thu nhỏ', shortcut: 'Z' },
+  clone: { label: 'Nhân bản vùng ảnh', shortcut: 'Alt+Click' },
+  heal: { label: 'Cọ vá ảnh', shortcut: 'Alt+Click' },
+  spotHeal: { label: 'Xóa khuyết điểm' },
+  dodge: { label: 'Làm sáng cục bộ' },
+  burn: { label: 'Làm tối cục bộ' },
+};
 
 export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
   open,
   onExit,
+  onSwitchMode,
+  roomId = 'ANVA-PUBLIC',
+  isPrivateRoom = false,
   editingArtwork = null,
   onDetachEditingArtwork,
   onInsertArtworkToBoard,
@@ -315,6 +386,8 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
   liveViewers = [],
   liveMessages = [],
   selfId = '',
+  selfXp = 0,
+  isLoggedIn = false,
   spamCooldownSeconds = 0,
   onSendLiveChat,
 }) => {
@@ -327,6 +400,8 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
   const viewportRectRef = useRef<DOMRect | null>(null);
   const brushCursorRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const projectFileInputRef = useRef<HTMLInputElement | null>(null);
+  const loadedDraftKeyRef = useRef<string | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const previewTimerRef = useRef<number | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -339,10 +414,46 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
   liveViewersCountRef.current = liveViewers.length;
 
   // ---------- Workspace Mode (Phác thảo / Lên màu / Ảnh) + Theme ----------
+  const [studioUiMode, setStudioUiMode] = useState<StudioUiMode | null>(null);
   const [workspaceMode, setWorkspaceMode] = useState<ProWorkspaceMode>('sketch');
   const [darkTheme, setDarkTheme] = useState(false);
   const [showWorkspaceMenu, setShowWorkspaceMenu] = useState(false);
   const [showFileMenu, setShowFileMenu] = useState(false);
+
+  // ---------- ibisPaint X Features State (Pull-String, Rulers, Palm Rejection, Ref Fill) ----------
+  const [stabilizerMode, setStabilizerMode] = useState<StabilizerMode>('smooth');
+  const [ruler, setRuler] = useState<ProRulerState>(() =>
+    createDefaultRuler('none', PRO_STUDIO_CANVAS_WIDTH, PRO_STUDIO_CANVAS_HEIGHT)
+  );
+  const [stylusOnly, setStylusOnly] = useState(false);
+  const [fillUseReference, setFillUseReference] = useState(true);
+  const [fillExpandPx, setFillExpandPx] = useState(1);
+  const [fillGapClosePx, setFillGapClosePx] = useState(1);
+  const [isDrawingStroke, setIsDrawingStroke] = useState(false);
+  const [eyedropLoupe, setEyedropLoupe] = useState<{
+    clientX: number;
+    clientY: number;
+    hex: string;
+  } | null>(null);
+
+  const activePointersRef = useRef<
+    Map<
+      number,
+      { x: number; y: number; startX: number; startY: number; startAt: number; pointerType: string }
+    >
+  >(new Map());
+  const gestureRef = useRef<{
+    maxPointers: number;
+    startAt: number;
+    moved: boolean;
+    prevPoints: [
+      { id: number; x: number; y: number },
+      { id: number; x: number; y: number },
+    ] | null;
+  } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const strokeOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const touchStrokeStartAtRef = useRef<number>(0);
 
   // ---------- Bundled Pro Studio Assets State (auto-loaded on open!) ----------
   const [assetBundle, setAssetBundle] = useState<StudioAssetBundle | null>(null);
@@ -449,6 +560,9 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
   const [zenMode, setZenMode] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showNewFileModal, setShowNewFileModal] = useState(false);
+  const [showPublishConfirmModal, setShowPublishConfirmModal] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'unsaved'>('saved');
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [newFileWidth, setNewFileWidth] = useState(PRO_STUDIO_CANVAS_WIDTH);
   const [newFileHeight, setNewFileHeight] = useState(PRO_STUDIO_CANVAS_HEIGHT);
   const [newFileTransparent, setNewFileTransparent] = useState(false);
@@ -476,6 +590,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
   // Live Viewers & Ephemeral Chat
   const [showViewerPopover, setShowViewerPopover] = useState(false);
   const [showLiveChatBubbles, setShowLiveChatBubbles] = useState(true);
+  const [liveChatHidden, setLiveChatHidden] = useState(false);
   const [liveChatDraft, setLiveChatDraft] = useState('');
 
   // Pointer runtime ref
@@ -713,15 +828,31 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
     });
   }, [proofGrayscale]);
 
-  const persistDraftNow = useCallback(async (overrideDraftKey?: string) => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    const payload = await engine.serializeDraftAsync(fgColorRef.current, bgColorRef.current);
-    const activeKey =
-      overrideDraftKey ||
-      (editingArtworkRef.current ? getProArtworkDraftKey(editingArtworkRef.current.id) : 'default');
-    await saveProStudioDraft(payload, activeKey);
-  }, []);
+  const persistDraftNow = useCallback(
+    async (overrideDraftKey?: string) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      setSaveStatus('saving');
+      const payload = await engine.serializeDraftAsync(fgColorRef.current, bgColorRef.current, {
+        paperId,
+        projectName: editingArtworkRef.current?.name || 'Anva Studio Project',
+      });
+      const activeKey =
+        overrideDraftKey ||
+        (editingArtworkRef.current ? getProArtworkDraftKey(editingArtworkRef.current.id) : 'default');
+      const res = await saveProStudioDraft(payload, activeKey);
+      if (res.ok) {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        setLastSavedAt(`${hh}:${mm}`);
+        setSaveStatus('saved');
+      } else {
+        setSaveStatus('unsaved');
+      }
+    },
+    [paperId]
+  );
 
   const scheduleDraftAutosave = useCallback(() => {
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
@@ -813,6 +944,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
       compositeNow();
       scheduleAnalysisRefresh();
       if (shouldSave) {
+        setSaveStatus('unsaved');
         scheduleDraftAutosave();
         schedulePreviewBroadcast(false);
       }
@@ -1027,15 +1159,25 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    setStudioUiMode(null);
     setZenMode(false);
     setShowHelpModal(false);
     setShowNewFileModal(false);
+    setShowPublishConfirmModal(false);
     setIsExiting(false);
+    setIsDrawingStroke(false);
+    setEyedropLoupe(null);
     setSpaceHeld(false);
     setAltHeld(false);
     setSelectionState(null);
     setTransformState(null);
     setCropRect(null);
+    activePointersRef.current.clear();
+    gestureRef.current = null;
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
 
     if (!engineRef.current) {
       engineRef.current = new ProStudioCanvasEngine();
@@ -1049,6 +1191,26 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
     void (async () => {
       const targetArtwork = editingArtworkRef.current;
       const draftKey = targetArtwork ? getProArtworkDraftKey(targetArtwork.id) : 'default';
+
+      // Preserve in-memory Undo/Redo history when reopening Studio for the exact same draft in the same tab session!
+      if (
+        loadedDraftKeyRef.current === draftKey &&
+        engineRef.current &&
+        engineRef.current.getSummary().layers.length > 0
+      ) {
+        const existingSummary = engineRef.current.getSummary();
+        hydrateHelpersRef.current.syncFromEngine(existingSummary, false);
+        requestAnimationFrame(() => {
+          if (!cancelled) {
+            hydrateHelpersRef.current.compositeNow();
+            hydrateHelpersRef.current.fitCanvasToViewport(existingSummary.width, existingSummary.height);
+            hydrateHelpersRef.current.refreshAnalysisPanels();
+            hydrateHelpersRef.current.emitLivePreviewNow();
+          }
+        });
+        return;
+      }
+
       const draft = await loadProStudioDraft(draftKey);
       if (cancelled || !engineRef.current) return;
 
@@ -1062,6 +1224,9 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
         loadedH = next.height;
         setFgColor(draft.fgColor || '#111827');
         setBgColor(draft.bgColor || '#FFFFFF');
+        if (draft.paperId) setPaperId(draft.paperId);
+        loadedDraftKeyRef.current = draftKey;
+        setSaveStatus('saved');
         hydrateHelpersRef.current.syncFromEngine(next, false);
       } else if (targetArtwork) {
         const decoded = await resolveProtectedMediaToBitmap(targetArtwork.src, getApiBaseUrl());
@@ -1073,10 +1238,12 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
           try {
             const next = engineRef.current.loadFromDrawableMedia(
               decoded,
-              targetArtwork.name || 'Tranh Pro'
+              targetArtwork.name || 'Tranh Anva Studio'
             );
             loadedW = next.width;
             loadedH = next.height;
+            loadedDraftKeyRef.current = draftKey;
+            setSaveStatus('saved');
             hydrateHelpersRef.current.syncFromEngine(next, false);
           } finally {
             decoded.bitmap.close();
@@ -1085,12 +1252,16 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
           const next = engineRef.current.resetToNewCanvas();
           loadedW = next.width;
           loadedH = next.height;
+          loadedDraftKeyRef.current = draftKey;
+          setSaveStatus('saved');
           hydrateHelpersRef.current.syncFromEngine(next, false);
         }
       } else {
         const next = engineRef.current.resetToNewCanvas();
         loadedW = next.width;
         loadedH = next.height;
+        loadedDraftKeyRef.current = draftKey;
+        setSaveStatus('saved');
         hydrateHelpersRef.current.syncFromEngine(next, false);
       }
 
@@ -1133,18 +1304,113 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
       ro?.disconnect();
       window.removeEventListener('resize', refreshRect);
     };
-  }, [open, workspaceMode, zenMode]);
+  }, [open, workspaceMode, zenMode, studioUiMode]);
+
+  // Refit canvas & restore keyboard focus whenever user picks or switches between PC / Mobile Studio layout
+  useEffect(() => {
+    if (!open || !studioUiMode) return;
+    const raf = window.requestAnimationFrame(() => {
+      viewportRectRef.current = viewportRef.current?.getBoundingClientRect() ?? null;
+      hydrateHelpersRef.current.fitCanvasToViewport(canvasWidth, canvasHeight);
+      viewportRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, studioUiMode, canvasWidth, canvasHeight]);
 
   // ---------- Core Actions ----------
   const handleUndo = useCallback(() => {
     if (!engineRef.current) return;
-    syncFromEngine(engineRef.current.undo(), true);
-  }, [syncFromEngine]);
+    const before = engineRef.current.getSummary();
+    if (!before.canUndo) {
+      flashWheelSizeBadge('Hết lịch sử hoàn tác trong Anva Studio');
+      return;
+    }
+    const after = engineRef.current.undo();
+    syncFromEngine(after, true);
+    const remaining = after.undoCount ?? 0;
+    flashWheelSizeBadge(`Hoàn tác Studio${remaining > 0 ? ` (còn ${remaining} bước)` : ''}`);
+  }, [flashWheelSizeBadge, syncFromEngine]);
 
   const handleRedo = useCallback(() => {
     if (!engineRef.current) return;
-    syncFromEngine(engineRef.current.redo(), true);
-  }, [syncFromEngine]);
+    const before = engineRef.current.getSummary();
+    if (!before.canRedo) {
+      flashWheelSizeBadge('Hết lịch sử làm lại trong Anva Studio');
+      return;
+    }
+    const after = engineRef.current.redo();
+    syncFromEngine(after, true);
+    flashWheelSizeBadge('Làm lại Studio');
+  }, [flashWheelSizeBadge, syncFromEngine]);
+
+  const handleSaveProjectNow = useCallback(async () => {
+    await persistDraftNow();
+    flashWheelSizeBadge('Đã lưu nháp dự án có lớp');
+    notifyStudio('Đã lưu bản nháp Anva Studio (giữ nguyên các lớp).');
+  }, [flashWheelSizeBadge, notifyStudio, persistDraftNow]);
+
+  const handleExportStudioProjectFile = useCallback(async () => {
+    if (!engineRef.current) return;
+    const payload = await engineRef.current.serializeDraftAsync(fgColorRef.current, bgColorRef.current, {
+      paperId,
+      projectName: editingArtworkRef.current?.name || 'Anva Studio Project',
+    });
+    const record = {
+      ...payload,
+      id: editingArtworkRef.current ? getProArtworkDraftKey(editingArtworkRef.current.id) : 'default',
+      savedAt: new Date().toISOString(),
+    };
+    const json = serializeStudioProjectFile(record);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `anva-studio-project-${Date.now()}.anvastudio.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    await persistDraftNow();
+    notifyStudio('Đã xuất file dự án giữ nguyên các lớp (.anvastudio.json).');
+  }, [notifyStudio, paperId, persistDraftNow]);
+
+  const handleImportStudioProjectFile = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file || !engineRef.current) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        void (async () => {
+          const parsed = parseStudioProjectFile(String(reader.result || ''));
+          if (!parsed || !engineRef.current) {
+            notifyStudio('File dự án .anvastudio.json không hợp lệ.');
+            return;
+          }
+          onDetachEditingArtwork?.();
+          const next = await engineRef.current.hydrateFromDraft(parsed);
+          setFgColor(parsed.fgColor || '#111827');
+          setBgColor(parsed.bgColor || '#FFFFFF');
+          setPaperId(parsed.paperId || 'none');
+          loadedDraftKeyRef.current = 'default';
+          setSelectionState(null);
+          setTransformState(null);
+          setCropRect(null);
+          syncFromEngine(next, false);
+          await saveProStudioDraft(parsed, 'default');
+          setSaveStatus('saved');
+          requestAnimationFrame(() => {
+            compositeNow();
+            fitCanvasToViewport(next.width, next.height);
+            emitLivePreviewNow();
+          });
+          notifyStudio(`Đã mở dự án "${parsed.projectName || file.name}" (${next.layers.length} lớp).`);
+        })();
+      };
+      reader.readAsText(file);
+    },
+    [compositeNow, emitLivePreviewNow, fitCanvasToViewport, notifyStudio, onDetachEditingArtwork, syncFromEngine]
+  );
 
   const handleAddLayer = useCallback(() => {
     if (!engineRef.current) return;
@@ -1244,6 +1510,16 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
     }
   }, [isExiting, onExit, persistDraftNow]);
 
+  const handleSwitchStudioMode = useCallback(
+    async (mode: AnvaWorkspaceMode) => {
+      if (mode === 'studio') return;
+      await persistDraftNow();
+      if (onSwitchMode) onSwitchMode(mode);
+      else if (mode === 'world') onExit();
+    },
+    [onExit, onSwitchMode, persistDraftNow]
+  );
+
   const handleCreateNewFile = useCallback(async () => {
     if (!engineRef.current) return;
     const w = clampCanvasDimension(newFileWidth, PRO_STUDIO_CANVAS_WIDTH);
@@ -1258,6 +1534,8 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
     setSelectionState(null);
     setTransformState(null);
     setCropRect(null);
+    loadedDraftKeyRef.current = 'default';
+    setSaveStatus('unsaved');
     syncFromEngine(next, true);
     setShowNewFileModal(false);
     requestAnimationFrame(() => {
@@ -1346,6 +1624,10 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
           setShowNewFileModal(false);
           return;
         }
+        if (showPublishConfirmModal) {
+          setShowPublishConfirmModal(false);
+          return;
+        }
         if (showWorkspaceMenu) {
           setShowWorkspaceMenu(false);
           return;
@@ -1371,6 +1653,12 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
       }
 
       if (isShortcutTargetEditable(e.target as HTMLElement | null)) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleSaveProjectNow();
+        return;
+      }
 
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
@@ -1584,7 +1872,9 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
     handleExportImage,
     handleMergeDown,
     handleRedo,
+    handleSaveProjectNow,
     handleUndo,
+    showPublishConfirmModal,
     notifyStudio,
     open,
     prevTool,
@@ -1629,7 +1919,14 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
     [canvasHeight, canvasWidth, flipped, pan.x, pan.y, rotationDeg, zoom]
   );
 
-  // ---------- Viewport Pointer Handlers (All Tools + Full Stylus Pressure & Tilt!) ----------
+  // ---------- Viewport Pointer Handlers (All Tools + Multi-Touch Gestures + Rulers + Pull-String!) ----------
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!engineRef.current || !displayCanvasRef.current) return;
     const targetEl = e.target as HTMLElement | null;
@@ -1642,6 +1939,96 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
+    }
+
+    // Track touch pointers for multi-touch gestures (pinch-zoom + rotate + pan, 2-tap Undo, 3-tap Redo, long-press Eyedropper)
+    if (e.pointerType === 'touch') {
+      activePointersRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        startX: e.clientX,
+        startY: e.clientY,
+        startAt: performance.now(),
+        pointerType: 'touch',
+      });
+
+      const activeCount = activePointersRef.current.size;
+      if (activeCount >= 2) {
+        clearLongPressTimer();
+        setEyedropLoupe(null);
+        // Cancel accidental touch stroke if a 2nd finger arrived swiftly
+        if (
+          pointerRef.current.mode === 'draw' &&
+          performance.now() - touchStrokeStartAtRef.current < 220
+        ) {
+          const hadMutation = pointerRef.current.mutated;
+          engineRef.current.endStudioStroke();
+          if (hadMutation) {
+            syncFromEngine(engineRef.current.undo(), true);
+          }
+          pointerRef.current = {
+            ...pointerRef.current,
+            mode: 'none',
+            pointerId: null,
+            mutated: false,
+          };
+          setIsDrawingStroke(false);
+        }
+        const entries = Array.from(activePointersRef.current.entries());
+        const prevGesture = gestureRef.current;
+        gestureRef.current = {
+          maxPointers: Math.max(prevGesture?.maxPointers ?? 0, activeCount),
+          startAt: prevGesture?.startAt ?? performance.now(),
+          moved: prevGesture?.moved ?? false,
+          prevPoints: [
+            { id: entries[0][0], x: entries[0][1].x, y: entries[0][1].y },
+            { id: entries[1][0], x: entries[1][1].x, y: entries[1][1].y },
+          ],
+        };
+        return;
+      }
+
+      // Single finger touch: check Palm Rejection ("Stylus Only")
+      if (stylusOnly) {
+        return;
+      }
+
+      // Start 400ms long-press timer for Quick Eyedropper with floating color magnifier loupe
+      const lpClientX = e.clientX;
+      const lpClientY = e.clientY;
+      const lpPointerId = e.pointerId;
+      clearLongPressTimer();
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null;
+        if (activePointersRef.current.size !== 1 || !engineRef.current || !displayCanvasRef.current) return;
+        const pInfo = activePointersRef.current.get(lpPointerId);
+        if (!pInfo || Math.hypot(pInfo.x - lpClientX, pInfo.y - lpClientY) > 10) return;
+
+        // Undo the tiny touch dot if painting just started without moving
+        if (pointerRef.current.mode === 'draw') {
+          const hadMutation = pointerRef.current.mutated;
+          engineRef.current.endStudioStroke();
+          if (hadMutation) {
+            syncFromEngine(engineRef.current.undo(), true);
+          }
+          setIsDrawingStroke(false);
+        }
+        const samplePt = clientToCanvasPoint({ clientX: pInfo.x, clientY: pInfo.y });
+        if (!samplePt) return;
+        const sampled = engineRef.current.sampleCompositedColor(displayCanvasRef.current, samplePt.x, samplePt.y);
+        const hex = sampled || fgColorRef.current;
+        if (sampled) {
+          applyFgHex(sampled);
+          recordRecentColor(sampled);
+        }
+        setEyedropLoupe({ clientX: pInfo.x, clientY: pInfo.y, hex });
+        pointerRef.current = {
+          ...pointerRef.current,
+          mode: 'eyedrop',
+          pointerId: lpPointerId,
+          mutated: false,
+        };
+      }, 400);
     }
 
     // Photoshop / CSP Scrubby Brush Resize: Alt + Right-Click Drag OR Ctrl + Alt + Left-Drag horizontally!
@@ -1819,7 +2206,18 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
         return;
       }
       recordRecentColor(fgColor);
-      const res = engineRef.current.floodFillActiveLayer(pt.x, pt.y, fgColor, fillOpacity, fillTolerance);
+      const res = engineRef.current.floodFillActiveLayer(
+        pt.x,
+        pt.y,
+        fgColor,
+        fillOpacity,
+        fillTolerance,
+        {
+          useReferenceLayers: fillUseReference,
+          expandPx: fillExpandPx,
+          gapClosePx: fillGapClosePx,
+        }
+      );
       if (res.filled) syncFromEngine(res.summary, true);
       return;
     }
@@ -1860,12 +2258,21 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
         notifyStudio('Giữ Alt + Nhấp chuột trên ảnh để chọn điểm lấy mẫu trước.');
         return;
       }
-      e.currentTarget.setPointerCapture(e.pointerId);
+      if (e.pointerType !== 'touch') {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } else {
+        touchStrokeStartAtRef.current = performance.now();
+      }
       if (effectiveTool !== 'eraser' && !transparentPaintMode) {
         recordRecentColor(fgColor);
       }
 
       const now = performance.now();
+      strokeOriginRef.current = { x: pt.x, y: pt.y };
+      const snappedStart =
+        ruler.kind !== 'none'
+          ? snapPointToRuler(pt, ruler, strokeOriginRef.current)
+          : pt;
       const mappedPressure = computeStudioPressure(
         e.pressure,
         e.pointerType,
@@ -1881,6 +2288,8 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
       );
       const startStrokePt: StudioStrokePoint = {
         ...pt,
+        x: snappedStart.x,
+        y: snappedStart.y,
         pressure: mappedPressure,
         speedPxPerSec: 120,
         isPen: e.pointerType === 'pen',
@@ -1891,11 +2300,11 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
           ...pointerRef.current,
           mode: 'line',
           pointerId: e.pointerId,
-          startPoint: pt,
+          startPoint: { ...pt, x: snappedStart.x, y: snappedStart.y },
           lastPoint: startStrokePt,
           mutated: false,
         };
-        setDragPreview({ kind: 'line', from: pt, to: pt });
+        setDragPreview({ kind: 'line', from: { ...pt, x: snappedStart.x, y: snappedStart.y }, to: { ...pt, x: snappedStart.x, y: snappedStart.y } });
         return;
       }
 
@@ -1914,6 +2323,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
         });
         if (drew) compositeNow();
       }
+      setIsDrawingStroke(true);
       pointerRef.current = {
         ...pointerRef.current,
         mode: 'draw',
@@ -1927,6 +2337,51 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
   };
 
   const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Handle multi-touch simultaneous pinch-zoom + rotate + pan
+    if (e.pointerType === 'touch' && activePointersRef.current.has(e.pointerId)) {
+      const existing = activePointersRef.current.get(e.pointerId)!;
+      existing.x = e.clientX;
+      existing.y = e.clientY;
+      if (Math.hypot(e.clientX - existing.startX, e.clientY - existing.startY) > 8) {
+        clearLongPressTimer();
+      }
+      if (activePointersRef.current.size >= 2 && gestureRef.current?.prevPoints) {
+        const [prevA, prevB] = gestureRef.current.prevPoints;
+        const currA = activePointersRef.current.get(prevA.id);
+        const currB = activePointersRef.current.get(prevB.id);
+        if (currA && currB) {
+          const moveDelta =
+            Math.hypot(currA.x - prevA.x, currA.y - prevA.y) +
+            Math.hypot(currB.x - prevB.x, currB.y - prevB.y);
+          if (moveDelta > 8 || Math.hypot(currA.x - currA.startX, currA.y - currA.startY) > 10) {
+            gestureRef.current.moved = true;
+          }
+          const rect = viewportRectRef.current ?? viewportRef.current?.getBoundingClientRect();
+          const vpCenter = rect
+            ? { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 }
+            : { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
+          const transformed = computeTwoFingerTransform(
+            { x: prevA.x, y: prevA.y },
+            { x: prevB.x, y: prevB.y },
+            { x: currA.x, y: currA.y },
+            { x: currB.x, y: currB.y },
+            zoom,
+            pan,
+            rotationDeg,
+            vpCenter
+          );
+          setZoom(transformed.zoom);
+          setPan(transformed.pan);
+          setRotationDeg(transformed.rotationDeg);
+          gestureRef.current.prevPoints = [
+            { id: prevA.id, x: currA.x, y: currA.y },
+            { id: prevB.id, x: currB.x, y: currB.y },
+          ];
+        }
+        return;
+      }
+    }
+
     const vp = viewportRef.current;
     const cursorEl = brushCursorRef.current;
     if (vp && cursorEl) {
@@ -2018,6 +2473,13 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
     if (st.mode === 'eyedrop') {
       const sampled = engineRef.current.sampleCompositedColor(displayCanvasRef.current, rawPt.x, rawPt.y);
       if (sampled) applyFgHex(sampled);
+      if (e.pointerType === 'touch') {
+        setEyedropLoupe({
+          clientX: e.clientX,
+          clientY: e.clientY,
+          hex: sampled || fgColorRef.current,
+        });
+      }
       return;
     }
 
@@ -2098,9 +2560,25 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
       for (const ev of events) {
         const pt = clientToCanvasPoint(ev);
         if (!pt) continue;
-        const dist = Math.hypot(pt.x - st.lastPoint.x, pt.y - st.lastPoint.y);
+        const snappedRaw =
+          ruler.kind !== 'none'
+            ? snapPointToRuler(pt, ruler, strokeOriginRef.current)
+            : pt;
+        const dist = Math.hypot(snappedRaw.x - st.lastPoint.x, snappedRaw.y - st.lastPoint.y);
         const speed = dist / stepDtSec;
-        const smoothedPos = smoothStrokePoint(st.lastPoint, pt, stabilizer);
+        let targetPos: { x: number; y: number };
+        if (stabilizerMode === 'string' && stabilizer > 0.02) {
+          const stringRadius = stabilizer * 42;
+          const res = applyPullStringStabilizer(st.lastPoint, snappedRaw, stringRadius);
+          if (!res.moved) continue;
+          targetPos = res;
+        } else {
+          targetPos = smoothStrokePoint(st.lastPoint, snappedRaw, stabilizer);
+        }
+        const finalPos =
+          ruler.kind !== 'none'
+            ? snapPointToRuler(targetPos, ruler, strokeOriginRef.current)
+            : targetPos;
         const mappedP = computeStudioPressure(
           ev.pressure,
           ev.pointerType || e.pointerType,
@@ -2114,8 +2592,8 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
           }
         );
         const nextPt: StudioStrokePoint = {
-          x: smoothedPos.x,
-          y: smoothedPos.y,
+          x: finalPos.x,
+          y: finalPos.y,
           pressure: mappedP,
           tiltX: pt.tiltX,
           tiltY: pt.tiltY,
@@ -2144,6 +2622,31 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
   };
 
   const handleViewportPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    clearLongPressTimer();
+    setEyedropLoupe(null);
+    setIsDrawingStroke(false);
+
+    if (e.pointerType === 'touch') {
+      activePointersRef.current.delete(e.pointerId);
+      if (gestureRef.current && activePointersRef.current.size === 0) {
+        const g = gestureRef.current;
+        gestureRef.current = null;
+        if (!g.moved && performance.now() - g.startAt < 320) {
+          if (g.maxPointers === 2) {
+            handleUndo();
+            flashWheelSizeBadge('Hoàn tác (2 ngón)');
+          } else if (g.maxPointers >= 3) {
+            handleRedo();
+            flashWheelSizeBadge('Làm lại (3 ngón)');
+          }
+        }
+        return;
+      }
+      if (gestureRef.current) {
+        return;
+      }
+    }
+
     const st = pointerRef.current;
     if (st.mode === 'none' || st.pointerId !== e.pointerId) return;
     try {
@@ -2345,9 +2848,10 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
 
   if (!open) return null;
 
-  const isSketch = workspaceMode === 'sketch';
-  const isPaint = workspaceMode === 'paint';
-  const isPhoto = workspaceMode === 'photo';
+  const isMobileUi = studioUiMode === 'mobile';
+  const isSketch = !isMobileUi && workspaceMode === 'sketch';
+  const isPaint = !isMobileUi && workspaceMode === 'paint';
+  const isPhoto = !isMobileUi && workspaceMode === 'photo';
   const panelBg = darkTheme
     ? 'bg-[#1e2128] border-slate-700/90 text-slate-100'
     : 'bg-[#F8FAFC] border-slate-300/90 text-slate-900';
@@ -2510,17 +3014,20 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
     </div>
   );
 
-  // ---------- Reusable File Menu Dropdown ----------
+  // ---------- Reusable File Menu Dropdown (Separated Project vs Flat Export vs Publish) ----------
   const renderFileMenuDropdown = () =>
     showFileMenu && (
       <div
         onPointerDown={(e) => e.stopPropagation()}
-        className={`absolute top-11 left-2 z-50 w-56 rounded-xl border p-1.5 shadow-2xl space-y-0.5 text-xs ${
+        className={`absolute top-11 left-2 z-50 w-64 rounded-xl border p-1.5 shadow-2xl space-y-0.5 text-xs ${
           darkTheme
             ? 'bg-[#1e2128] border-slate-700 text-slate-100'
             : 'bg-white border-slate-200 text-slate-800'
         }`}
       >
+        <div className="px-2 py-0.5 font-mono-tech text-[9.5px] font-bold uppercase tracking-wider text-slate-400">
+          Dự án (Giữ nguyên Layer & Bộ lọc)
+        </div>
         <button
           type="button"
           onClick={() => {
@@ -2536,6 +3043,51 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
         </button>
         <button
           type="button"
+          data-testid="studio-menu-save-draft-btn"
+          onClick={() => {
+            void handleSaveProjectNow();
+            setShowFileMenu(false);
+          }}
+          className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 ${
+            darkTheme ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <Save className="h-3.5 w-3.5 text-emerald-600" />
+            Lưu nháp ngay
+          </span>
+          <kbd className="font-mono-tech text-[9.5px] text-slate-400">Ctrl+S</kbd>
+        </button>
+        <button
+          type="button"
+          data-testid="studio-menu-export-project-btn"
+          onClick={() => {
+            void handleExportStudioProjectFile();
+            setShowFileMenu(false);
+          }}
+          className={`w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 ${
+            darkTheme ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+          }`}
+        >
+          <Download className="h-3.5 w-3.5 text-[#2563EB]" />
+          Lưu file dự án (.anvastudio.json)
+        </button>
+        <button
+          type="button"
+          data-testid="studio-menu-open-project-btn"
+          onClick={() => {
+            projectFileInputRef.current?.click();
+            setShowFileMenu(false);
+          }}
+          className={`w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 ${
+            darkTheme ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+          }`}
+        >
+          <FolderOpen className="h-3.5 w-3.5 text-[#2563EB]" />
+          Mở file dự án (.anvastudio.json)...
+        </button>
+        <button
+          type="button"
           onClick={() => {
             fileInputRef.current?.click();
             setShowFileMenu(false);
@@ -2545,20 +3097,13 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
           }`}
         >
           <ImagePlus className="h-3.5 w-3.5 text-[#2563EB]" />
-          Nhập ảnh từ máy tính...
+          Nhập ảnh vào layer mới...
         </button>
+
         <div className={`my-1 border-t ${darkTheme ? 'border-slate-700' : 'border-slate-200'}`} />
-        <button
-          type="button"
-          onClick={() => {
-            void handleInsertToBoard();
-            setShowFileMenu(false);
-          }}
-          className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 bg-[#2563EB]/10 text-[#2563EB] font-semibold hover:bg-[#2563EB]/20"
-        >
-          <Check className="h-3.5 w-3.5" />
-          {editingArtwork ? 'Cập nhật tranh lên bảng' : 'Đưa tranh vào Anva World'}
-        </button>
+        <div className="px-2 py-0.5 font-mono-tech text-[9.5px] font-bold uppercase tracking-wider text-slate-400">
+          Xuất ảnh phẳng (Gộp thành 1 lớp)
+        </div>
         <button
           type="button"
           onClick={() => {
@@ -2570,7 +3115,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
           }`}
         >
           <Download className="h-3.5 w-3.5" />
-          Xuất PNG chất lượng gốc
+          Xuất PNG phẳng (chất lượng gốc)
         </button>
         <button
           type="button"
@@ -2583,7 +3128,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
           }`}
         >
           <Download className="h-3.5 w-3.5" />
-          Xuất JPG (Ảnh nén)
+          Xuất JPG phẳng (ảnh nén)
         </button>
         <button
           type="button"
@@ -2596,9 +3141,23 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
           }`}
         >
           <Download className="h-3.5 w-3.5" />
-          Xuất WebP
+          Xuất WebP phẳng
         </button>
+
         <div className={`my-1 border-t ${darkTheme ? 'border-slate-700' : 'border-slate-200'}`} />
+        <button
+          type="button"
+          onClick={() => {
+            setShowFileMenu(false);
+            setShowPublishConfirmModal(true);
+          }}
+          className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 bg-[#2563EB]/10 text-[#2563EB] font-semibold hover:bg-[#2563EB]/20"
+        >
+          <Share2 className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">
+            {editingArtwork ? `Cập nhật trên ${roomId}` : `Đưa lên bảng ${roomId}...`}
+          </span>
+        </button>
         <button
           type="button"
           data-testid="pro-studio-switch-normal-btn"
@@ -2616,44 +3175,44 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
 
   // ---------- Reusable Left Vertical Tool Icon Strip for Paint & Photo Workspaces ----------
   const paintTools: Array<{ id: ProToolId; label: string; icon: React.ReactNode }> = [
-    { id: 'selectRect', label: 'Chọn chữ nhật', icon: <Square className="h-4 w-4" /> },
-    { id: 'selectLasso', label: 'Chọn tự do (Lasso)', icon: <Lasso className="h-4 w-4" /> },
-    { id: 'transform', label: 'Biến đổi (Transform — V)', icon: <Move className="h-4 w-4" /> },
-    { id: 'crop', label: 'Cắt khung (Crop — Shift+C)', icon: <Crop className="h-4 w-4" /> },
+    { id: 'selectRect', label: 'Chọn chữ nhật (M)', icon: <Square className="h-4 w-4" /> },
+    { id: 'selectLasso', label: 'Chọn tự do Lasso (M)', icon: <Lasso className="h-4 w-4" /> },
+    { id: 'transform', label: 'Biến đổi Layer — Transform (V)', icon: <Move className="h-4 w-4" /> },
+    { id: 'crop', label: 'Cắt khung — Crop (Shift+C)', icon: <Crop className="h-4 w-4" /> },
     { id: 'brush', label: 'Cọ vẽ (B)', icon: <Brush className="h-4 w-4" /> },
     { id: 'ink', label: 'Bút nét G-Pen (P)', icon: <PenTool className="h-4 w-4" /> },
-    { id: 'smudge', label: 'Hòa màu / Trộn (J)', icon: <Blend className="h-4 w-4" /> },
+    { id: 'smudge', label: 'Hòa màu / Trộn màu (J)', icon: <Blend className="h-4 w-4" /> },
     { id: 'liquify', label: 'Biến dạng Liquify', icon: <Waves className="h-4 w-4" /> },
     { id: 'eraser', label: 'Tẩy (E)', icon: <Eraser className="h-4 w-4" /> },
-    { id: 'lassoFill', label: 'Tô vùng tự do (L)', icon: <Sparkles className="h-4 w-4" /> },
-    { id: 'encloseFill', label: 'Khoanh & Tô kín (Enclose & Fill)', icon: <Wand2 className="h-4 w-4" /> },
+    { id: 'lassoFill', label: 'Tô vùng tự do — Lasso Fill (L)', icon: <Sparkles className="h-4 w-4" /> },
+    { id: 'encloseFill', label: 'Khoanh & Tô kín theo Layer tham chiếu', icon: <Wand2 className="h-4 w-4" /> },
     { id: 'fill', label: 'Thùng sơn (F)', icon: <PaintBucket className="h-4 w-4" /> },
-    { id: 'gradient', label: 'Tô chuyển sắc (Gradient)', icon: <Contrast className="h-4 w-4" /> },
+    { id: 'gradient', label: 'Tô chuyển sắc — Gradient (G)', icon: <Contrast className="h-4 w-4" /> },
     { id: 'shapeLine', label: 'Đường thẳng', icon: <Minus className="h-4 w-4 -rotate-45" /> },
     { id: 'shapeEllipse', label: 'Hình tròn / Elip', icon: <Circle className="h-4 w-4" /> },
-    { id: 'eyedropper', label: 'Hút màu (I)', icon: <Pipette className="h-4 w-4" /> },
-    { id: 'hand', label: 'Kéo khung nhìn (Space)', icon: <Hand className="h-4 w-4" /> },
-    { id: 'zoom', label: 'Phóng to / Thu nhỏ', icon: <ZoomIn className="h-4 w-4" /> },
+    { id: 'eyedropper', label: 'Hút màu (I / Giữ Alt)', icon: <Pipette className="h-4 w-4" /> },
+    { id: 'hand', label: 'Kéo khung nhìn (H / Giữ Space)', icon: <Hand className="h-4 w-4" /> },
+    { id: 'zoom', label: 'Phóng to / Thu nhỏ (Z)', icon: <ZoomIn className="h-4 w-4" /> },
   ];
 
   const photoTools: Array<{ id: ProToolId; label: string; icon: React.ReactNode }> = [
     { id: 'transform', label: 'Di chuyển / Biến đổi (V)', icon: <Move className="h-4 w-4" /> },
-    { id: 'crop', label: 'Cắt ảnh (Crop — Shift+C)', icon: <Crop className="h-4 w-4" /> },
-    { id: 'selectRect', label: 'Chọn khung chữ nhật', icon: <Square className="h-4 w-4" /> },
-    { id: 'selectEllipse', label: 'Chọn khung Elip', icon: <Circle className="h-4 w-4" /> },
-    { id: 'selectLasso', label: 'Chọn Lasso tự do', icon: <Lasso className="h-4 w-4" /> },
+    { id: 'crop', label: 'Cắt ảnh — Crop (Shift+C)', icon: <Crop className="h-4 w-4" /> },
+    { id: 'selectRect', label: 'Chọn khung chữ nhật (M)', icon: <Square className="h-4 w-4" /> },
+    { id: 'selectEllipse', label: 'Chọn khung Elip (M)', icon: <Circle className="h-4 w-4" /> },
+    { id: 'selectLasso', label: 'Chọn Lasso tự do (M)', icon: <Lasso className="h-4 w-4" /> },
     { id: 'spotHeal', label: 'Xóa khuyết điểm tự động (Spot Heal)', icon: <Bandage className="h-4 w-4" /> },
-    { id: 'heal', label: 'Cọ vá ảnh (Healing — Alt+Click)', icon: <Sparkles className="h-4 w-4" /> },
-    { id: 'clone', label: 'Nhân bản vùng ảnh (Clone — Alt+Click)', icon: <Stamp className="h-4 w-4" /> },
+    { id: 'heal', label: 'Cọ vá ảnh — Healing (Alt+Click)', icon: <Sparkles className="h-4 w-4" /> },
+    { id: 'clone', label: 'Nhân bản vùng ảnh — Clone (Alt+Click)', icon: <Stamp className="h-4 w-4" /> },
     { id: 'dodge', label: 'Làm sáng cục bộ (Dodge)', icon: <SunMedium className="h-4 w-4" /> },
     { id: 'burn', label: 'Làm tối cục bộ (Burn)', icon: <Moon className="h-4 w-4" /> },
     { id: 'brush', label: 'Cọ tô ảnh (B)', icon: <Brush className="h-4 w-4" /> },
-    { id: 'smudge', label: 'Làm mờ / Làm sắc cục bộ', icon: <Droplets className="h-4 w-4" /> },
+    { id: 'smudge', label: 'Làm mờ / Làm sắc cục bộ (J)', icon: <Droplets className="h-4 w-4" /> },
     { id: 'liquify', label: 'Chỉnh dáng Liquify', icon: <Waves className="h-4 w-4" /> },
     { id: 'eraser', label: 'Tẩy (E)', icon: <Eraser className="h-4 w-4" /> },
-    { id: 'eyedropper', label: 'Hút màu (I)', icon: <Pipette className="h-4 w-4" /> },
-    { id: 'hand', label: 'Kéo khung nhìn (Space)', icon: <Hand className="h-4 w-4" /> },
-    { id: 'zoom', label: 'Phóng to / Thu nhỏ', icon: <ZoomIn className="h-4 w-4" /> },
+    { id: 'eyedropper', label: 'Hút màu (I / Giữ Alt)', icon: <Pipette className="h-4 w-4" /> },
+    { id: 'hand', label: 'Kéo khung nhìn (H / Giữ Space)', icon: <Hand className="h-4 w-4" /> },
+    { id: 'zoom', label: 'Phóng to / Thu nhỏ (Z)', icon: <ZoomIn className="h-4 w-4" /> },
   ];
 
   // Shared Brush Studio / Layers Props
@@ -2741,7 +3300,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
       data-overlay-mode="fullscreen"
       role="dialog"
       aria-modal="true"
-      aria-label="Anva World — Chế độ Vẽ Chuyên Nghiệp"
+      aria-label={isMobileUi ? 'Anva Mobile Studio' : 'Anva Studio'}
       className={`fixed inset-0 z-[9400] flex flex-col w-screen h-screen select-none overflow-hidden ${
         darkTheme
           ? 'bg-[#14171d] text-slate-100'
@@ -2755,6 +3314,13 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
         onChange={handleImportImageFile}
         className="hidden"
       />
+      <input
+        ref={projectFileInputRef}
+        type="file"
+        accept="application/json,.json,.anvastudio.json"
+        onChange={handleImportStudioProjectFile}
+        className="hidden"
+      />
 
       <div
         data-testid="pro-studio-floating-box"
@@ -2764,7 +3330,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
               TOP HEADER BAR FOR PAINT & PHOTO WORKSPACES
               (Sketch workspace uses floating minimalist pills directly over canvas!)
              ================================================================ */}
-          {!zenMode && !isSketch && (
+          {!isMobileUi && !zenMode && !isSketch && (
             <header
               className={`relative min-h-11 shrink-0 px-2.5 py-1 grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b ${
                 darkTheme
@@ -2772,16 +3338,22 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                   : 'bg-[#F3F4F6] border-slate-300/80'
               }`}
             >
-              {/* Left: Anva Logo + Menu + Quick Actions */}
+              {/* Left: Unified Brand Mode Switcher + File Menu + Quick Actions */}
               <div className="flex items-center gap-1 min-w-0 justify-self-start">
+                <AnvaModeSwitcher
+                  activeMode="studio"
+                  darkTheme={darkTheme}
+                  onSelectMode={(mode) => void handleSwitchStudioMode(mode)}
+                />
                 <button
                   type="button"
                   onClick={() => setShowFileMenu((v) => !v)}
-                  className={`h-8 px-1.5 rounded-lg flex items-center gap-1 font-semibold text-xs transition-colors shrink-0 ${
+                  title="Tệp & Dự án"
+                  aria-label="Menu Tệp & Dự án"
+                  className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                     darkTheme ? 'hover:bg-slate-800' : 'hover:bg-slate-200/80'
                   }`}
                 >
-                  <AnvaLogo size="sm" />
                   <Menu className="h-3.5 w-3.5 text-slate-500" />
                 </button>
                 {renderFileMenuDropdown()}
@@ -2792,7 +3364,8 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                   type="button"
                   disabled={!summary.canUndo}
                   onClick={handleUndo}
-                  title="Hoàn tác (Ctrl+Z)"
+                  title={`Hoàn tác trong Anva Studio (Ctrl+Z)${summary.undoCount ? ` · Còn ${summary.undoCount} bước` : ' · Trống'}`}
+                  aria-label="Hoàn tác trong Anva Studio"
                   className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 disabled:opacity-30 ${
                     darkTheme ? 'hover:bg-slate-800' : 'hover:bg-slate-200/80'
                   }`}
@@ -2803,12 +3376,43 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                   type="button"
                   disabled={!summary.canRedo}
                   onClick={handleRedo}
-                  title="Làm lại (Ctrl+Y)"
+                  title={`Làm lại trong Anva Studio (Ctrl+Y)${summary.redoCount ? ` · Còn ${summary.redoCount} bước` : ' · Trống'}`}
+                  aria-label="Làm lại trong Anva Studio"
                   className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 disabled:opacity-30 ${
                     darkTheme ? 'hover:bg-slate-800' : 'hover:bg-slate-200/80'
                   }`}
                 >
                   <Redo2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="studio-save-status-badge"
+                  onClick={() => void handleSaveProjectNow()}
+                  title="Bấm để lưu nháp dự án có lớp ngay (Ctrl+S)"
+                  className={`hidden md:inline-flex items-center gap-1 h-6 px-2 rounded-md border text-[10.5px] font-semibold cursor-pointer whitespace-nowrap ${
+                    saveStatus === 'saved'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : saveStatus === 'saving'
+                      ? 'bg-blue-50 border-blue-200 text-[#2563EB]'
+                      : 'bg-amber-50 border-amber-300 text-amber-700'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      saveStatus === 'saved'
+                        ? 'bg-emerald-500'
+                        : saveStatus === 'saving'
+                        ? 'bg-[#2563EB] animate-pulse'
+                        : 'bg-amber-500'
+                    }`}
+                  />
+                  {saveStatus === 'saved'
+                    ? lastSavedAt
+                      ? `Đã lưu ${lastSavedAt}`
+                      : 'Đã lưu nháp'
+                    : saveStatus === 'saving'
+                    ? 'Đang lưu...'
+                    : 'Chưa lưu'}
                 </button>
                 <span className="hidden xl:inline text-[11px] font-mono-tech text-slate-500 pl-1 truncate">
                   {canvasWidth} × {canvasHeight}
@@ -2820,15 +3424,34 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                 {renderWorkspaceSwitcher()}
               </div>
 
-              {/* Right: Save to Board + Theme + Minimize/Expand/Exit */}
+              {/* Right: Switch Mobile + Save to Board + Theme + Exit */}
               <div className="flex items-center gap-1 shrink-0 justify-self-end">
                 <button
                   type="button"
-                  onClick={() => void handleInsertToBoard()}
-                  title={editingArtwork ? 'Cập nhật tranh lên bảng' : 'Đưa tranh vào Anva World'}
-                  className="h-7 px-2 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold flex items-center gap-1 shadow-xs whitespace-nowrap"
+                  data-testid="pc-switch-to-mobile-btn"
+                  onClick={() => setStudioUiMode('mobile')}
+                  title="Chuyển sang Anva Mobile Studio (Điện thoại / iPad)"
+                  className={`h-7 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1 ${
+                    darkTheme
+                      ? 'border-slate-700 hover:bg-slate-800 text-slate-200'
+                      : 'border-slate-200 hover:bg-slate-200/70 text-slate-700'
+                  }`}
                 >
-                  <Check className="h-3.5 w-3.5" />
+                  <Smartphone className="h-3.5 w-3.5 text-[#2563EB]" />
+                  <span className="hidden xl:inline">Mobile</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="studio-publish-board-btn"
+                  onClick={() => setShowPublishConfirmModal(true)}
+                  title={
+                    editingArtwork
+                      ? `Cập nhật tranh trên bảng ${roomId}`
+                      : `Đưa tranh lên bảng ${roomId} (${isPrivateRoom ? 'Phòng riêng' : 'Công khai'})`
+                  }
+                  className="h-7 px-2 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold flex items-center gap-1 shadow-xs whitespace-nowrap cursor-pointer"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
                   <span className="hidden lg:inline">
                     {editingArtwork ? 'Cập nhật bảng' : 'Đưa lên bảng'}
                   </span>
@@ -2858,7 +3481,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
           {/* ================================================================
               CONTEXTUAL OPERATION STRIP FOR PAINT & PHOTO WORKSPACES
              ================================================================ */}
-          {!zenMode && !isSketch && (
+          {!isMobileUi && !zenMode && !isSketch && (
             <div
               className={`h-9 shrink-0 px-2.5 border-b flex items-center justify-between gap-2 text-xs overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
                 darkTheme
@@ -2923,6 +3546,73 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                       <Activity className="h-3 w-3" />
                       Lực nhấn
                     </button>
+                    <button
+                      type="button"
+                      data-testid="pc-force-fade-btn"
+                      onClick={() =>
+                        setBrushOverrides((prev) => ({
+                          ...prev,
+                          taperMode: prev.taperMode === 'Off' ? 'Auto' : 'Off',
+                        }))
+                      }
+                      title="Force Fade: Vút nhọn đầu & cuối nét"
+                      className={`h-6 px-2 rounded border text-[11px] font-semibold flex items-center gap-1 ${
+                        brushOverrides.taperMode !== 'Off'
+                          ? 'bg-[#2563EB] border-[#1D4ED8] text-white'
+                          : darkTheme
+                          ? 'bg-slate-800 border-slate-700 text-slate-300'
+                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      Vút nét
+                    </button>
+                    <select
+                      data-testid="pc-stabilizer-mode-select"
+                      value={stabilizerMode}
+                      onChange={(e) => setStabilizerMode(e.target.value as StabilizerMode)}
+                      title="Chế độ ổn định nét"
+                      className={`h-6 px-1.5 rounded border text-[11px] font-medium ${
+                        darkTheme ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <option value="smooth">Ổn định: Mượt</option>
+                      <option value="string">Ổn định: Dây kéo</option>
+                    </select>
+                    <div className="flex items-center gap-1">
+                      <Ruler className="h-3.5 w-3.5 text-[#2563EB]" />
+                      <select
+                        data-testid="pc-ruler-kind-select"
+                        value={ruler.kind}
+                        onChange={(e) => {
+                          const k = e.target.value as ProRulerKind;
+                          setRuler((prev) =>
+                            k === 'none'
+                              ? { ...prev, kind: 'none' }
+                              : createDefaultRuler(k, canvasWidth, canvasHeight)
+                          );
+                        }}
+                        title="Thước nam châm"
+                        className={`h-6 px-1.5 rounded border text-[11px] font-medium ${
+                          darkTheme ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <option value="none">Thước: Tắt</option>
+                        <option value="straight">Thước thẳng</option>
+                        <option value="circle">Thước tròn / Elip</option>
+                        <option value="radial">Tia tụ điểm</option>
+                      </select>
+                      {ruler.kind !== 'none' && (
+                        <button
+                          type="button"
+                          onClick={() => setRuler((prev) => ({ ...prev, locked: !prev.locked }))}
+                          title={ruler.locked ? 'Mở khóa thước' : 'Khóa thước'}
+                          className="h-6 w-6 rounded border border-slate-300 flex items-center justify-center"
+                        >
+                          {ruler.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                        </button>
+                      )}
+                    </div>
                   </>
                 )}
 
@@ -3076,6 +3766,47 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                   </div>
                 )}
 
+                {effectiveTool === 'fill' && (
+                  <div className="flex items-center gap-1.5 pl-2 border-l border-slate-300 text-[11px]">
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={fillUseReference}
+                        onChange={(e) => setFillUseReference(e.target.checked)}
+                      />
+                      Layer tham chiếu
+                    </label>
+                    <label className="flex items-center gap-1">
+                      Mở rộng
+                      <select
+                        value={fillExpandPx}
+                        onChange={(e) => setFillExpandPx(Number(e.target.value))}
+                        className="h-6 px-1 rounded border border-slate-300 bg-white text-slate-800 font-mono-tech text-[10px]"
+                      >
+                        {[0, 1, 2, 3, 4].map((v) => (
+                          <option key={v} value={v}>
+                            {v}px
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="flex items-center gap-1">
+                      Bịt khe
+                      <select
+                        value={fillGapClosePx}
+                        onChange={(e) => setFillGapClosePx(Number(e.target.value))}
+                        className="h-6 px-1 rounded border border-slate-300 bg-white text-slate-800 font-mono-tech text-[10px]"
+                      >
+                        {[0, 1, 2, 3, 4].map((v) => (
+                          <option key={v} value={v}>
+                            {v}px
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                )}
+
                 {effectiveTool === 'gradient' && (
                   <div className="flex items-center gap-1.5 pl-2 border-l border-slate-300 text-[11px]">
                     <select
@@ -3110,9 +3841,30 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
               </div>
 
               <div className="flex items-center gap-2 shrink-0 text-[11px] font-mono-tech text-slate-500">
-                <span>{activePreset.nameVi}</span>
+                <span className="font-sans font-semibold text-slate-700 dark:text-slate-200">
+                  {isDirectPaintTool(effectiveTool)
+                    ? `${activePreset.nameVi}${transparentPaintMode ? ' (Tẩy)' : ''}`
+                    : TOOL_DISPLAY_LABELS[effectiveTool]?.label ?? effectiveTool}
+                </span>
                 <span>·</span>
                 <span>{Math.round(brushOverrides.size)}px</span>
+                <span>·</span>
+                <span>{Math.round(brushOverrides.opacity * 100)}%</span>
+                {activeLayer && (
+                  <>
+                    <span>·</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleFloatingPanel('layers')}
+                      className={`font-sans font-semibold cursor-pointer ${
+                        !activeLayer.visible || activeLayer.locked ? 'text-amber-600' : 'text-[#2563EB]'
+                      }`}
+                    >
+                      Lớp: {activeLayer.name}
+                      {!activeLayer.visible ? ' (Ẩn)' : activeLayer.locked ? ' (Khóa)' : ''}
+                    </button>
+                  </>
+                )}
                 <span>·</span>
                 <span>{Math.round(zoom * 100)}%</span>
               </div>
@@ -3124,7 +3876,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
              ================================================================ */}
           <div className="relative flex-1 min-h-0 flex overflow-hidden">
             {/* LEFT NARROW TOOL ICON STRIP (Paint & Photo Workspaces) */}
-            {!zenMode && !isSketch && (
+            {!isMobileUi && !zenMode && !isSketch && (
               <aside
                 className={`w-11 shrink-0 py-1.5 px-1 border-r flex flex-col items-center gap-1 overflow-y-auto ${panelBg}`}
               >
@@ -3152,7 +3904,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
             )}
 
             {/* LEFT DOCK COLUMN FOR PAINT WORKSPACE (Tool Set + Brush Settings + Movable Color Wheel!) */}
-            {!zenMode && isPaint && (
+            {!isMobileUi && !zenMode && isPaint && (
               <aside
                 className={`w-[264px] shrink-0 border-r flex flex-col overflow-hidden ${panelBg}`}
               >
@@ -3212,6 +3964,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                ================================================================ */}
             <div
               ref={viewportRef}
+              tabIndex={-1}
               onContextMenu={(e) => e.preventDefault()}
               onPointerDown={handleViewportPointerDown}
               onPointerMove={handleViewportPointerMove}
@@ -3266,19 +4019,24 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                     onWheel={(e) => e.stopPropagation()}
                     className="pointer-events-none absolute top-3 inset-x-3 z-30 grid grid-cols-[1fr_auto_1fr] items-start gap-2"
                   >
-                    {/* Top-Left Floating Pill: Anva Logo + Menu + fx + Selection + Transform */}
+                    {/* Top-Left Floating Pill: Unified Mode Switcher + Menu + fx + Selection + Transform */}
                     <div
-                      className={`pointer-events-auto justify-self-start relative flex items-center gap-0.5 p-1 rounded-xl border backdrop-blur-md ${pillSurface}`}
+                      className={`pointer-events-auto justify-self-start relative flex items-center gap-0.5 px-1.5 py-1 rounded-xl border backdrop-blur-md ${pillSurface}`}
                     >
+                      <AnvaModeSwitcher
+                        activeMode="studio"
+                        darkTheme={darkTheme}
+                        onSelectMode={(mode) => void handleSwitchStudioMode(mode)}
+                      />
                       <button
                         type="button"
                         onClick={() => setShowFileMenu((v) => !v)}
-                        title="Menu Tệp & Anva World"
-                        className={`h-8 px-1.5 rounded-lg flex items-center gap-1 ${
+                        title="Menu Tệp & Dự án"
+                        aria-label="Menu Tệp & Dự án"
+                        className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 cursor-pointer ${
                           darkTheme ? 'hover:bg-slate-700' : 'hover:bg-slate-200/80'
                         }`}
                       >
-                        <AnvaLogo size="sm" />
                         <Menu className="h-3.5 w-3.5" />
                       </button>
                       {renderFileMenuDropdown()}
@@ -3440,12 +4198,49 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                       <div className="h-5 w-px bg-slate-300/70 mx-0.5 hidden sm:block" />
                       <button
                         type="button"
-                        onClick={() => void handleInsertToBoard()}
-                        title={editingArtwork ? 'Cập nhật tranh lên bảng' : 'Đưa tranh vào Anva World'}
-                        className="h-8 px-2 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11px] font-semibold flex items-center gap-1"
+                        data-testid="sketch-save-draft-btn"
+                        onClick={() => void handleSaveProjectNow()}
+                        title={
+                          saveStatus === 'saved'
+                            ? `Dự án đã lưu nháp${lastSavedAt ? ` (${lastSavedAt})` : ''} — bấm Ctrl+S để lưu lại`
+                            : 'Chưa lưu — bấm để lưu nháp dự án có lớp (Ctrl+S)'
+                        }
+                        className={`h-8 px-2 rounded-lg text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer ${
+                          saveStatus === 'saved'
+                            ? 'text-emerald-700 hover:bg-emerald-500/10'
+                            : 'text-amber-700 hover:bg-amber-500/10'
+                        }`}
                       >
-                        <Check className="h-3.5 w-3.5" />
-                        <span className="hidden lg:inline">Lưu bảng</span>
+                        <Save className="h-3.5 w-3.5" />
+                        <span className="hidden xl:inline">
+                          {saveStatus === 'saved' ? 'Đã lưu' : 'Lưu nháp'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="sketch-publish-board-btn"
+                        onClick={() => setShowPublishConfirmModal(true)}
+                        title={
+                          editingArtwork
+                            ? `Cập nhật tranh trên bảng ${roomId}`
+                            : `Đưa tranh lên bảng ${roomId} (${isPrivateRoom ? 'Phòng riêng' : 'Công khai'})`
+                        }
+                        className="h-8 px-2 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        <span className="hidden lg:inline">
+                          {editingArtwork ? 'Cập nhật bảng' : 'Đưa lên bảng'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStudioUiMode('mobile')}
+                        title="Chuyển sang Anva Mobile Studio (Điện thoại / iPad)"
+                        className={`h-8 w-8 rounded-lg flex items-center justify-center ${
+                          darkTheme ? 'hover:bg-slate-700' : 'hover:bg-slate-200/80'
+                        }`}
+                      >
+                        <Smartphone className="h-4 w-4 text-[#2563EB]" />
                       </button>
                       <button
                         type="button"
@@ -3460,7 +4255,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleExitStudio()}
-                        title="Thoát Chế độ Chuyên Nghiệp"
+                        title="Thoát Anva Studio"
                         className="h-8 w-8 rounded-lg flex items-center justify-center text-rose-500 hover:bg-rose-500/15"
                       >
                         <X className="h-4 w-4" />
@@ -3557,7 +4352,8 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                       type="button"
                       disabled={!summary.canUndo}
                       onClick={handleUndo}
-                      title="Hoàn tác (Ctrl+Z)"
+                      title={`Hoàn tác trong Anva Studio (Ctrl+Z)${summary.undoCount ? ` · Còn ${summary.undoCount} bước` : ' · Trống'}`}
+                      aria-label="Hoàn tác trong Anva Studio"
                       className="h-7 w-7 rounded-lg flex items-center justify-center hover:bg-slate-200/70 disabled:opacity-30"
                     >
                       <Undo2 className="h-4 w-4" />
@@ -3566,7 +4362,8 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                       type="button"
                       disabled={!summary.canRedo}
                       onClick={handleRedo}
-                      title="Làm lại (Ctrl+Y)"
+                      title={`Làm lại trong Anva Studio (Ctrl+Y)${summary.redoCount ? ` · Còn ${summary.redoCount} bước` : ' · Trống'}`}
+                      aria-label="Làm lại trong Anva Studio"
                       className="h-7 w-7 rounded-lg flex items-center justify-center hover:bg-slate-200/70 disabled:opacity-30"
                     >
                       <Redo2 className="h-4 w-4" />
@@ -3607,7 +4404,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
               )}
 
               {/* Compact Bottom-Right Zoom Controls, Active Brush Pill & Shortcut Help Button */}
-              {!zenMode && (
+              {!isMobileUi && !zenMode && (
                 <div
                   data-studio-ui="true"
                   onPointerDown={(e) => e.stopPropagation()}
@@ -3690,43 +4487,75 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                     </button>
                   </div>
 
-                  {/* Active Brush Quick Pill in Sketch Mode */}
+                  {/* Active Tool + Size + Opacity + Layer HUD Pill in Sketch Mode */}
                   {isSketch && (
-                    <button
-                      type="button"
-                      data-testid="sketch-active-brush-pill"
-                      onClick={() => toggleFloatingPanel('brushes')}
-                      title="Thư viện 167 cọ · Q/W hoặc [/]: Đổi cỡ · C: Màu trong suốt (Tẩy) · Shift+Space+Kéo: Xoay"
-                      className={`h-8 px-3 rounded-xl border backdrop-blur-md flex items-center gap-2 text-[11px] font-semibold cursor-pointer ${pillSurface}`}
-                    >
-                      <span
-                        className="h-2.5 w-2.5 rounded-full border border-white ring-1 ring-slate-400 shrink-0"
-                        style={
-                          transparentPaintMode
-                            ? {
-                                backgroundImage:
-                                  'linear-gradient(45deg,#94a3b8 25%,transparent 25%,transparent 75%,#94a3b8 75%),linear-gradient(45deg,#94a3b8 25%,transparent 25%,transparent 75%,#94a3b8 75%)',
-                                backgroundSize: '6px 6px',
-                                backgroundPosition: '0 0, 3px 3px',
-                                backgroundColor: '#ffffff',
-                              }
-                            : { backgroundColor: fgColor }
-                        }
-                      />
-                      <span className="truncate max-w-[155px]">
-                        {activePreset.nameVi}
-                        {transparentPaintMode ? ' (Tẩy)' : ''}
-                      </span>
-                      <span className="font-mono-tech text-[10px] text-[#2563EB] tabular-nums">
-                        {Math.round(brushOverrides.size)}px
-                      </span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="sketch-active-brush-pill"
+                        onClick={() => toggleFloatingPanel('brushes')}
+                        title="Thư viện 167 cọ · Q/W hoặc [/]: Đổi cỡ · C: Màu trong suốt (Tẩy) · Ctrl+S: Lưu nháp"
+                        className={`h-8 px-3 rounded-xl border backdrop-blur-md flex items-center gap-2 text-[11px] font-semibold cursor-pointer ${pillSurface}`}
+                      >
+                        <span
+                          className="h-2.5 w-2.5 rounded-full border border-white ring-1 ring-slate-400 shrink-0"
+                          style={
+                            transparentPaintMode
+                              ? {
+                                  backgroundImage:
+                                    'linear-gradient(45deg,#94a3b8 25%,transparent 25%,transparent 75%,#94a3b8 75%),linear-gradient(45deg,#94a3b8 25%,transparent 25%,transparent 75%,#94a3b8 75%)',
+                                  backgroundSize: '6px 6px',
+                                  backgroundPosition: '0 0, 3px 3px',
+                                  backgroundColor: '#ffffff',
+                                }
+                              : { backgroundColor: fgColor }
+                          }
+                        />
+                        <span className="truncate max-w-[145px]">
+                          {isDirectPaintTool(effectiveTool)
+                            ? `${activePreset.nameVi}${transparentPaintMode ? ' (Tẩy)' : ''}`
+                            : TOOL_DISPLAY_LABELS[effectiveTool]?.label ?? effectiveTool}
+                        </span>
+                        <span className="font-mono-tech text-[10px] text-[#2563EB] tabular-nums">
+                          {Math.round(brushOverrides.size)}px · {Math.round(brushOverrides.opacity * 100)}%
+                        </span>
+                      </button>
+
+                      {activeLayer && (
+                        <button
+                          type="button"
+                          data-testid="sketch-active-layer-pill"
+                          onClick={() => toggleFloatingPanel('layers')}
+                          title="Lớp đang vẽ — bấm để mở bảng Layers"
+                          className={`hidden sm:flex h-8 px-2.5 rounded-xl border backdrop-blur-md items-center gap-1.5 text-[11px] font-semibold cursor-pointer ${
+                            !activeLayer.visible || activeLayer.locked
+                              ? 'bg-amber-50/95 border-amber-400 text-amber-800 shadow-sm'
+                              : pillSurface
+                          }`}
+                        >
+                          <Layers className="h-3.5 w-3.5 text-[#2563EB] shrink-0" />
+                          <span className="truncate max-w-[115px]">
+                            {activeLayer.name}
+                          </span>
+                          {!activeLayer.visible && (
+                            <span className="px-1 rounded bg-slate-200 text-slate-600 text-[9px] font-bold">
+                              ẨN
+                            </span>
+                          )}
+                          {activeLayer.locked && (
+                            <span className="px-1 rounded bg-rose-500/15 text-rose-600 text-[9px] font-bold">
+                              KHÓA
+                            </span>
+                          )}
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
 
               {/* Zen mode restore pill */}
-              {zenMode && (
+              {!isMobileUi && zenMode && (
                 <button
                   type="button"
                   onPointerDown={(e) => e.stopPropagation()}
@@ -3983,6 +4812,18 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                   </svg>
                 )}
 
+                {/* Interactive Magnetic Ruler Overlay (Straight / Circle-Ellipse / Radial) */}
+                {ruler.kind !== 'none' && (
+                  <StudioRulerOverlay
+                    ruler={ruler}
+                    canvasWidth={canvasWidth}
+                    canvasHeight={canvasHeight}
+                    zoom={zoom}
+                    onChangeRuler={setRuler}
+                    clientToCanvasPoint={clientToCanvasPoint}
+                  />
+                )}
+
                 {/* Active Selection Marching Ants, Clone Crosshair, Crop Box, and Live Drag Preview */}
                 {(selectionState || dragPreview || cropRect || cloneSource) && (
                   <svg
@@ -4186,7 +5027,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                   DRAGGABLE FLOATING WINDOWS (Color Wheel, Brush Library, Brush Settings, Layers, Filters)
                   Can be dragged smoothly ANYWHERE over the studio!
                  ============================================================ */}
-              {openFloating.color && (
+              {!isMobileUi && openFloating.color && (
                 <DraggableFloatingWindow
                   id="color"
                   title="Bảng màu OKLCH & Bảng sắc"
@@ -4214,7 +5055,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                 </DraggableFloatingWindow>
               )}
 
-              {openFloating.brushes && (
+              {!isMobileUi && openFloating.brushes && (
                 <DraggableFloatingWindow
                   id="brushes"
                   title={`Thư viện Cọ (${assetBundle?.brushes.length ?? 167} cọ)`}
@@ -4247,7 +5088,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                 </DraggableFloatingWindow>
               )}
 
-              {openFloating.brushSettings && (
+              {!isMobileUi && openFloating.brushSettings && (
                 <DraggableFloatingWindow
                   id="brushSettings"
                   title={`Cài đặt Cọ & Lực nhấn — ${activePreset.nameVi}`}
@@ -4276,7 +5117,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                 </DraggableFloatingWindow>
               )}
 
-              {openFloating.layers && (
+              {!isMobileUi && openFloating.layers && (
                 <DraggableFloatingWindow
                   id="layers"
                   title="Layers & Bộ lọc"
@@ -4294,7 +5135,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                 </DraggableFloatingWindow>
               )}
 
-              {openFloating.filters && (
+              {!isMobileUi && openFloating.filters && (
                 <DraggableFloatingWindow
                   id="filters"
                   title="Hiệu ứng & 58 Bộ lọc (fx)"
@@ -4315,7 +5156,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
               {/* ============================================================
                   ANVA WORLD LIVE VIEWERS & EPHEMERAL LIVE CHAT BUBBLES (100% PRESERVED!)
                  ============================================================ */}
-              {!zenMode && (liveViewers.length > 0 || Boolean(onSendLiveChat)) && (
+              {!isMobileUi && !zenMode && (liveViewers.length > 0 || Boolean(onSendLiveChat)) && (
                 <div
                   data-studio-ui="true"
                   onPointerDown={(e) => e.stopPropagation()}
@@ -4324,33 +5165,43 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                   onWheel={(e) => e.stopPropagation()}
                   className={`absolute ${isSketch ? 'top-14' : 'top-3'} right-3 z-20 flex flex-col items-end gap-1.5`}
                 >
-                  <button
-                    type="button"
-                    data-testid="pro-studio-viewers-toggle"
-                    onClick={() => setShowViewerPopover((v) => !v)}
-                    className={`h-8 px-2.5 rounded-xl border shadow-sm flex items-center gap-2 text-xs transition-colors ${pillSurface}`}
-                  >
-                    <Users className="h-3.5 w-3.5 text-[#2563EB] shrink-0" />
-                    <span className="font-mono-tech font-semibold tabular-nums">{liveViewers.length}</span>
-                    <span className="text-slate-500 whitespace-nowrap">đang xem</span>
-                    {liveViewers.length > 0 && (
-                      <div className="flex items-center -space-x-1.5 pl-0.5">
-                        {liveViewers.slice(0, 4).map((v) => {
-                          const chibi = getChibiById(v.avatarId);
-                          return (
-                            <img
-                              key={v.userId}
-                              src={chibi.image}
-                              alt={v.name}
-                              title={v.name}
-                              draggable={false}
-                              className="h-5 w-5 rounded-full bg-slate-50 border border-white ring-1 ring-slate-200 object-contain"
-                            />
-                          );
-                        })}
-                      </div>
+                  <div className="flex items-center gap-1.5">
+                    {isLoggedIn && (
+                      <span
+                        data-testid="pro-studio-artist-level"
+                        className={`h-8 px-2 rounded-xl border shadow-sm inline-flex items-center font-mono-tech text-[11px] font-bold tabular-nums ${pillSurface}`}
+                      >
+                        LV.{computeLevelProgress(selfXp).level}
+                      </span>
                     )}
-                  </button>
+                    <button
+                      type="button"
+                      data-testid="pro-studio-viewers-toggle"
+                      onClick={() => setShowViewerPopover((v) => !v)}
+                      className={`h-8 px-2.5 rounded-xl border shadow-sm flex items-center gap-2 text-xs transition-colors ${pillSurface}`}
+                    >
+                      <Users className="h-3.5 w-3.5 text-[#2563EB] shrink-0" />
+                      <span className="font-mono-tech font-semibold tabular-nums">{liveViewers.length}</span>
+                      <span className="text-slate-500 whitespace-nowrap">đang xem</span>
+                      {liveViewers.length > 0 && (
+                        <div className="flex items-center -space-x-1.5 pl-0.5">
+                          {liveViewers.slice(0, 4).map((v) => {
+                            const chibi = getChibiById(v.avatarId);
+                            return (
+                              <img
+                                key={v.userId}
+                                src={chibi.image}
+                                alt={v.name}
+                                title={v.username ? `${v.name} (@${v.username})` : v.name}
+                                draggable={false}
+                                className="h-5 w-5 rounded-full bg-slate-50 border border-white ring-1 ring-slate-200 object-contain"
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
+                    </button>
+                  </div>
 
                   {showViewerPopover && (
                     <div
@@ -4375,7 +5226,12 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                             return (
                               <div key={v.userId} className="flex items-center gap-2 px-1.5 py-1 rounded bg-slate-500/10">
                                 <img src={chibi.image} alt={v.name} draggable={false} className="h-5 w-5 object-contain shrink-0" />
-                                <span className="text-xs font-medium truncate">{v.name}</span>
+                                <span className="text-xs font-medium truncate">
+                                  {v.name}
+                                  {v.username ? (
+                                    <span className="text-[10px] text-slate-400 font-normal"> @{v.username}</span>
+                                  ) : null}
+                                </span>
                               </div>
                             );
                           })}
@@ -4386,7 +5242,25 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                 </div>
               )}
 
-              {!zenMode && (liveViewers.length > 0 || liveMessages.length > 0 || Boolean(onSendLiveChat)) && (
+              {!isMobileUi && !zenMode && (liveViewers.length > 0 || liveMessages.length > 0 || Boolean(onSendLiveChat)) && (
+                liveChatHidden ? (
+                  <button
+                    type="button"
+                    data-testid="pro-studio-show-chat-btn"
+                    data-studio-ui="true"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => setLiveChatHidden(false)}
+                    className={`absolute ${isSketch ? 'left-16' : 'left-3'} bottom-3 z-20 h-8 px-2.5 rounded-xl border shadow-md flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${pillSurface}`}
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 text-[#2563EB]" />
+                    <span>Hiện chat</span>
+                    {liveMessages.length > 0 && (
+                      <span className="font-mono-tech text-[10px] text-slate-500 tabular-nums">
+                        ({liveMessages.length})
+                      </span>
+                    )}
+                  </button>
+                ) : (
                 <div
                   data-testid="pro-studio-live-chat"
                   data-studio-ui="true"
@@ -4394,33 +5268,84 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                   onPointerMove={(e) => e.stopPropagation()}
                   onPointerUp={(e) => e.stopPropagation()}
                   onWheel={(e) => e.stopPropagation()}
-                  className={`absolute ${isSketch ? 'left-16' : 'left-3'} bottom-3 z-20 w-[min(260px,calc(100%-24px))] pointer-events-none flex flex-col items-start gap-1.5`}
+                  className={`absolute ${isSketch ? 'left-16' : 'left-3'} bottom-3 z-20 w-[min(280px,calc(100%-24px))] pointer-events-none flex flex-col items-start gap-1.5`}
                 >
                   {showLiveChatBubbles && liveMessages.length > 0 && (
                     <div
                       data-testid="pro-studio-live-chat-list"
                       className="pointer-events-auto w-full max-h-40 overflow-y-auto flex flex-col items-start gap-1.5 pr-1"
                     >
-                      {liveMessages.slice(-6).map((msg) => {
+                      {liveMessages.slice(-8).map((msg) => {
+                        if (msg.isSystem) {
+                          return (
+                            <div
+                              key={msg.id}
+                              data-testid="pro-studio-live-chat-system"
+                              className="max-w-full rounded-xl border border-slate-200 bg-white/90 px-2.5 py-1 shadow-xs backdrop-blur-sm text-[11px] text-slate-600 flex items-center gap-1.5"
+                            >
+                              <Eye className="h-3 w-3 text-[#2563EB] shrink-0" />
+                              <span className="truncate font-medium">{msg.text}</span>
+                            </div>
+                          );
+                        }
                         const isSelf = msg.userId === selfId;
                         const chibi = getChibiById(msg.avatarId);
+                        const customBg = msg.isNotri ? msg.notriStyle?.chatBubbleBgColor ?? null : null;
+                        const customDark = customBg ? isHexColorDark(customBg) : false;
                         return (
                           <div
                             key={msg.id}
                             data-testid="pro-studio-live-chat-item"
+                            style={
+                              customBg
+                                ? {
+                                    backgroundColor: customBg,
+                                    borderColor: customDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1',
+                                    color: customDark ? '#FFFFFF' : '#111827',
+                                  }
+                                : undefined
+                            }
                             className={`max-w-full rounded-xl rounded-bl-xs border px-2.5 py-1.5 shadow-sm backdrop-blur-sm ${
-                              isSelf
-                                ? 'bg-[#EFF6FF]/95 border-[#BFDBFE] text-[#111827]'
+                              customBg
+                                ? ''
+                                : isSelf
+                                ? 'bg-[#EFF6FF]/95 border-[#93C5FD] text-[#111827]'
                                 : 'bg-white/95 border-slate-200 text-[#111827]'
                             }`}
                           >
                             <div className="flex items-center gap-1.5 mb-0.5">
                               <img src={chibi.image} alt="" draggable={false} className="h-4 w-4 object-contain shrink-0" />
-                              <span className={`text-[11px] font-bold truncate ${isSelf ? 'text-[#1D4ED8]' : 'text-slate-800'}`}>
+                              <span
+                                className={`text-[11px] font-bold truncate ${
+                                  msg.isNotri && msg.notriStyle
+                                    ? 'anva-gradient-text-flow'
+                                    : isSelf
+                                    ? 'text-[#1D4ED8]'
+                                    : customDark
+                                    ? 'text-slate-100'
+                                    : 'text-slate-800'
+                                }`}
+                                style={
+                                  msg.isNotri && msg.notriStyle
+                                    ? {
+                                        ...buildGradientTextInlineStyle(
+                                          msg.notriStyle.nameGradientFrom,
+                                          msg.notriStyle.nameGradientTo
+                                        ),
+                                        fontFamily: getNotriNameFontFamily(msg.notriStyle.nameFontFamily),
+                                      }
+                                    : undefined
+                                }
+                              >
                                 {msg.userName}
+                                {isSelf ? ' · Artist' : ''}
                               </span>
                             </div>
-                            <p className="text-xs leading-snug text-slate-800 break-words whitespace-pre-wrap">
+                            <p
+                              className={`text-xs leading-snug break-words whitespace-pre-wrap ${
+                                customDark ? 'text-white' : 'text-slate-800'
+                              }`}
+                            >
                               {msg.text}
                             </p>
                           </div>
@@ -4443,10 +5368,21 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowLiveChatBubbles((v) => !v)}
-                        className="h-7 px-1.5 flex items-center gap-1 shrink-0"
+                        title="Thu gọn / mở danh sách tin nhắn"
+                        className="h-7 px-1.5 flex items-center gap-1 shrink-0 cursor-pointer"
                       >
                         <MessageCircle className="h-3.5 w-3.5 text-[#2563EB]" />
                         {showLiveChatBubbles ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="pro-studio-hide-chat-btn"
+                        onClick={() => setLiveChatHidden(true)}
+                        aria-label="Ẩn khung chat live"
+                        title="Ẩn chat live"
+                        className="h-7 w-7 flex items-center justify-center text-slate-500 hover:text-[#111827] shrink-0 cursor-pointer"
+                      >
+                        <EyeOff className="h-3.5 w-3.5" />
                       </button>
                       <input
                         type="text"
@@ -4469,13 +5405,14 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                     </form>
                   )}
                 </div>
+                )
               )}
             </div>
 
             {/* ================================================================
                 RIGHT DOCK COLUMN FOR PAINT & PHOTO WORKSPACES
                ================================================================ */}
-            {!zenMode && !isSketch && (
+            {!isMobileUi && !zenMode && !isSketch && (
               <aside
                 className={`w-[274px] shrink-0 border-l flex flex-col overflow-hidden ${panelBg}`}
               >
@@ -4624,7 +5561,7 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold">Phím tắt Anva Pro Studio</h3>
+                  <h3 className="text-sm font-bold">Phím tắt Anva Studio</h3>
                   <button type="button" onClick={() => setShowHelpModal(false)}>
                     <X className="h-4 w-4 text-slate-400" />
                   </button>
@@ -4650,6 +5587,216 @@ export const ProStudioWorkspace: React.FC<ProStudioWorkspaceProps> = ({
                 </div>
               </div>
             </div>
+          )}
+          {/* ================================================================
+              ANVA MOBILE STUDIO OVERLAY (ibisPaint X-style Touch / iPad UI)
+             ================================================================ */}
+          {isMobileUi && (
+            <MobileStudioOverlay
+              activeTool={activeTool}
+              activePreset={activePreset}
+              brushOverrides={brushOverrides}
+              fgColor={fgColor}
+              transparentPaintMode={transparentPaintMode}
+              canUndo={summary.canUndo}
+              canRedo={summary.canRedo}
+              layerCount={summary.layers.length}
+              activeLayerName={activeLayer?.name ?? 'Layer'}
+              activeLayerHidden={Boolean(activeLayer && !activeLayer.visible)}
+              activeLayerLocked={Boolean(activeLayer?.locked)}
+              saveStatus={saveStatus}
+              roomId={roomId}
+              isDrawingStroke={isDrawingStroke}
+              stabilizer={stabilizer}
+              stabilizerMode={stabilizerMode}
+              ruler={ruler}
+              stylusOnly={stylusOnly}
+              fillUseReference={fillUseReference}
+              fillExpandPx={fillExpandPx}
+              fillGapClosePx={fillGapClosePx}
+              fillTolerance={fillTolerance}
+              darkTheme={darkTheme}
+              editingArtwork={Boolean(editingArtwork)}
+              eyedropLoupe={eyedropLoupe}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onSelectTool={selectTool}
+              onChangeBrushOverrides={(patch) => setBrushOverrides((prev) => ({ ...prev, ...patch }))}
+              onChangeStabilizer={setStabilizer}
+              onChangeStabilizerMode={setStabilizerMode}
+              onToggleForceFade={() =>
+                setBrushOverrides((prev) => ({
+                  ...prev,
+                  taperMode: prev.taperMode === 'Off' ? 'Auto' : 'Off',
+                }))
+              }
+              onChangeRulerKind={(k) =>
+                setRuler((prev) =>
+                  k === 'none'
+                    ? { ...prev, kind: 'none' }
+                    : createDefaultRuler(k, canvasWidth, canvasHeight)
+                )
+              }
+              onToggleRulerLock={() => setRuler((prev) => ({ ...prev, locked: !prev.locked }))}
+              onToggleStylusOnly={() => setStylusOnly((v) => !v)}
+              onChangeFillUseReference={setFillUseReference}
+              onChangeFillExpandPx={setFillExpandPx}
+              onChangeFillGapClosePx={setFillGapClosePx}
+              onChangeFillTolerance={setFillTolerance}
+              onFlipHorizontal={() => setFlipped((v) => !v)}
+              onResetView={() => {
+                setRotationDeg(0);
+                fitCanvasToViewport();
+              }}
+              onSwitchToPc={() => setStudioUiMode('pc')}
+              onSaveProjectNow={() => void handleSaveProjectNow()}
+              onSaveToBoard={() => setShowPublishConfirmModal(true)}
+              onExit={() => void handleExitStudio()}
+              renderBrushesPanel={() => (
+                <div className="h-[340px]">
+                  <BrushLibraryPanel
+                    groups={assetBundle?.brushGroups ?? []}
+                    brushes={assetBundle?.brushes ?? [FALLBACK_GPEN]}
+                    activeBrushId={activeBrushId}
+                    darkTheme={darkTheme}
+                    onSelectBrush={handleSelectStudioBrush}
+                  />
+                </div>
+              )}
+              renderBrushSettingsPanel={() => (
+                <BrushSettingsPanel
+                  preset={activePreset}
+                  overrides={brushOverrides}
+                  stabilizer={stabilizer}
+                  pressurePoints={pressurePoints}
+                  simulateMousePressure={simulateMousePressure}
+                  darkTheme={darkTheme}
+                  onChangeOverrides={(patch) => setBrushOverrides((prev) => ({ ...prev, ...patch }))}
+                  onChangeStabilizer={setStabilizer}
+                  onChangePressurePoints={setPressurePoints}
+                  onToggleSimulateMousePressure={setSimulateMousePressure}
+                  onResetBrushDefaults={() => setBrushOverrides((prev) => overridesFromPreset(activePreset, prev))}
+                />
+              )}
+              renderColorPanel={() => colorPanelNode(true)}
+              renderLayersPanel={(tab) => <div className="h-[360px]">{layersPanelNode(tab)}</div>}
+            />
+          )}
+
+          {/* ================================================================
+              PUBLISH TO BOARD CONFIRMATION MODAL (Shows target room scope!)
+             ================================================================ */}
+          {showPublishConfirmModal && (
+            <div
+              data-testid="studio-publish-confirm-modal"
+              data-studio-ui="true"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (e.target === e.currentTarget) setShowPublishConfirmModal(false);
+              }}
+              className="absolute inset-0 z-[130] bg-slate-950/45 backdrop-blur-xs flex items-center justify-center p-4"
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Xác nhận đưa tranh lên bảng"
+                className={`w-full max-w-md border shadow-2xl overflow-hidden ${
+                  darkTheme ? 'bg-[#1e2128] border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-[#111827]'
+                }`}
+              >
+                <div className="h-1 w-full bg-[#111827] flex">
+                  <div className="w-16 bg-[#FACC15]" />
+                  <div className="w-20 bg-[#2563EB]" />
+                </div>
+                <div className="p-5 space-y-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-mono-tech text-[10px] font-bold uppercase tracking-widest text-[#2563EB]">
+                        CHIA SẺ TRANH // ANVA STUDIO
+                      </div>
+                      <h3 className="font-display text-base font-bold mt-1">
+                        {editingArtwork ? 'Cập nhật tranh trên bảng?' : 'Đưa tranh lên bảng chung?'}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPublishConfirmModal(false)}
+                      className="h-7 w-7 border border-slate-200 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="h-4 w-4 text-slate-400" />
+                    </button>
+                  </div>
+
+                  <div
+                    className={`p-3 border text-xs space-y-1 ${
+                      isPrivateRoom
+                        ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#1E3A8A]'
+                        : 'bg-amber-50 border-amber-300 text-amber-900'
+                    }`}
+                  >
+                    <div className="font-mono-tech text-[11px] font-bold">
+                      Phòng đích: {roomId}
+                    </div>
+                    <div className="text-[11px]">
+                      {isPrivateRoom
+                        ? 'Phòng riêng — chỉ các thành viên trong phòng này xem được tranh.'
+                        : 'Phòng công khai — mọi người trong phòng đều sẽ nhìn thấy tranh này.'}
+                    </div>
+                  </div>
+
+                  <p className="text-[11.5px] text-slate-500 leading-relaxed">
+                    Thao tác này sẽ xuất ảnh phẳng đặt lên bảng. Dự án có lớp của bạn vẫn được giữ
+                    nguyên trong bản nháp <strong>Anva Studio</strong> (hoặc tải thành file{' '}
+                    <code>.anvastudio.json</code>).
+                  </p>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleExportStudioProjectFile();
+                        setShowPublishConfirmModal(false);
+                      }}
+                      className="h-8 px-2.5 border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    >
+                      Chỉ lưu file dự án
+                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowPublishConfirmModal(false)}
+                        className="h-8 px-3 border border-slate-300 text-xs font-semibold cursor-pointer"
+                      >
+                        Hủy
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="studio-publish-confirm-ok"
+                        onClick={() => {
+                          setShowPublishConfirmModal(false);
+                          void handleInsertToBoard();
+                        }}
+                        className="h-8 px-3.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        {editingArtwork ? 'Cập nhật trên bảng' : 'Xác nhận đưa lên bảng'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================
+              PRE-DRAW MODE PICKER (Anva Studio PC vs Anva Mobile Studio)
+             ================================================================ */}
+          {studioUiMode === null && (
+            <StudioModePickerModal
+              darkTheme={darkTheme}
+              onSelectMode={(mode) => setStudioUiMode(mode)}
+              onCancel={() => void handleExitStudio()}
+            />
           )}
       </div>
     </div>

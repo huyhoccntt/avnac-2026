@@ -228,14 +228,14 @@ export async function loadProStudioAssets(
   onProgress?: (pct: number, label: string) => void
 ): Promise<StudioAssetBundle> {
   if (cachedBundle?.loaded) {
-    onProgress?.(100, 'Đã nạp sẵn tài nguyên Pro Studio');
+    onProgress?.(100, 'Đã nạp sẵn tài nguyên Anva Studio');
     return cachedBundle;
   }
   if (bundlePromise) return bundlePromise;
 
   bundlePromise = (async () => {
     try {
-      onProgress?.(12, 'Đang tải danh mục tài nguyên Pro Studio...');
+      onProgress?.(12, 'Đang tải danh mục tài nguyên Anva Studio...');
       const [manifestRes, brushRes, paperRes, filterRes] = await Promise.all([
         fetch(`${STUDIO_ASSET_BASE_URL}/manifest.json`),
         fetch(`${STUDIO_ASSET_BASE_URL}/brushes/catalog.json`),

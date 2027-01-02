@@ -297,6 +297,39 @@ async function decodeBytesToBitmap(bytes: Uint8Array, mimeType: string): Promise
   return createImageBitmap(blob);
 }
 
+async function normalizeOversizedOrExoticImage(
+  bitmap: ImageBitmap,
+  originalMime: string
+): Promise<{ bytes: Uint8Array; mimeType: string; width: number; height: number } | null> {
+  if (typeof document === 'undefined') return null;
+  const maxEdge = 2560;
+  let targetW = Math.max(1, bitmap.width);
+  let targetH = Math.max(1, bitmap.height);
+  if (targetW > maxEdge || targetH > maxEdge) {
+    const scale = maxEdge / Math.max(targetW, targetH);
+    targetW = Math.max(1, Math.round(targetW * scale));
+    targetH = Math.max(1, Math.round(targetH * scale));
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+
+  const outMime = originalMime === 'image/jpeg' ? 'image/jpeg' : 'image/webp';
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, outMime, outMime === 'image/jpeg' ? 0.9 : 0.92)
+  );
+  canvas.width = 0;
+  canvas.height = 0;
+  if (!blob) return null;
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return { bytes, mimeType: blob.type || outMime, width: targetW, height: targetH };
+}
+
 export async function scrambleAndPackDataUrl(dataUrl: string): Promise<{
   width: number;
   height: number;
@@ -304,20 +337,44 @@ export async function scrambleAndPackDataUrl(dataUrl: string): Promise<{
   envelope: string;
 } | null> {
   const parsed = parseDataImageUrl(dataUrl);
-  if (!parsed) return null;
+  let imageBytes: Uint8Array | null = parsed?.bytes ?? null;
+  let mimeType = parsed?.mimeType ?? 'image/png';
 
   let bitmap: ImageBitmap | null = null;
   try {
-    bitmap = await decodeBytesToBitmap(parsed.bytes, parsed.mimeType);
-    const width = Math.max(1, bitmap.width);
-    const height = Math.max(1, bitmap.height);
+    if (imageBytes) {
+      bitmap = await decodeBytesToBitmap(imageBytes, mimeType);
+    } else if (dataUrl.trim().toLowerCase().startsWith('data:image/')) {
+      const res = await fetch(dataUrl);
+      const blob = await res.blob();
+      bitmap = await createImageBitmap(blob);
+    } else {
+      return null;
+    }
+
+    let width = Math.max(1, bitmap.width);
+    let height = Math.max(1, bitmap.height);
+
+    // Normalize exotic formats (AVIF/BMP/SVG/etc.) or huge >8MB images so they always pack
+    // cleanly within server limits while keeping normal PNG/JPEG/WebP/GIF lossless byte-exact.
+    if (!imageBytes || imageBytes.byteLength > 8 * 1024 * 1024) {
+      const normalized = await normalizeOversizedOrExoticImage(bitmap, mimeType);
+      if (!normalized) {
+        if (!imageBytes) return null;
+      } else {
+        imageBytes = normalized.bytes;
+        mimeType = normalized.mimeType;
+        width = normalized.width;
+        height = normalized.height;
+      }
+    }
 
     // Keep original pixel-exact image bytes inside the encrypted ANVM container (protected by
     // AES-256-GCM / XStream transport cipher, MAC-sealed envelope, origin-locked vault, and
     // hardened canvas) — avoids lossy JPEG tile re-encoding and subpixel grid seam stripes.
     const packedBytes = packProtectedMediaBytes({
-      imageBytes: parsed.bytes,
-      mimeType: parsed.mimeType,
+      imageBytes,
+      mimeType,
       scrambled: false,
       cols: 1,
       rows: 1,
@@ -342,6 +399,29 @@ export async function scrambleAndPackDataUrl(dataUrl: string): Promise<{
 const LOCAL_PACKED_MEDIA_CACHE_MAX = 64;
 const localPackedMediaCache = new Map<string, Uint8Array>();
 
+export interface ProtectedMediaSocketFetchResponse {
+  ok: boolean;
+  mode?: 'aes-gcm' | 'xstream';
+  nonceB64?: string;
+  salt?: string;
+  mimeType?: string;
+  body?: Uint8Array | ArrayBuffer;
+  error?: string;
+}
+
+export type ProtectedMediaSocketFetcher = (
+  mediaId: string,
+  preferAesGcm: boolean
+) => Promise<ProtectedMediaSocketFetchResponse | null>;
+
+let activeSocketMediaFetcher: ProtectedMediaSocketFetcher | null = null;
+
+export function setProtectedMediaSocketFetcher(
+  fetcher: ProtectedMediaSocketFetcher | null
+): void {
+  activeSocketMediaFetcher = fetcher;
+}
+
 export function cacheLocalProtectedMedia(key: string, packedBytes: Uint8Array): void {
   if (!key || packedBytes.byteLength === 0) return;
   if (localPackedMediaCache.has(key)) {
@@ -351,6 +431,14 @@ export function cacheLocalProtectedMedia(key: string, packedBytes: Uint8Array): 
   if (localPackedMediaCache.size > LOCAL_PACKED_MEDIA_CACHE_MAX) {
     const oldest = localPackedMediaCache.keys().next().value;
     if (oldest) localPackedMediaCache.delete(oldest);
+  }
+}
+
+export function aliasLocalProtectedMedia(oldKey: string, newKey: string): void {
+  if (!oldKey || !newKey || oldKey === newKey) return;
+  const existing = localPackedMediaCache.get(oldKey);
+  if (existing) {
+    cacheLocalProtectedMedia(newKey, existing);
   }
 }
 
@@ -374,6 +462,7 @@ export async function sealImageToVault(
         prepared.packedBytes.byteOffset,
         prepared.packedBytes.byteOffset + prepared.packedBytes.byteLength
       ) as ArrayBuffer,
+      credentials: 'same-origin',
       cache: 'no-store',
     });
     if (res.status === 422) {
@@ -501,25 +590,18 @@ export async function resolveProtectedMediaToBitmap(
   }
 
   if (isProtectedMediaUrl(src)) {
-    try {
-      const supportsAes = typeof crypto !== 'undefined' && Boolean(crypto.subtle);
-      const cipherMode = supportsAes ? 'aes-gcm' : 'xstream';
-      const mediaId = src.slice(PROTECTED_MEDIA_PATH_PREFIX.length).split('?')[0];
-      const url = `${apiBaseUrl}${src}`;
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'X-Anva-Media-Req': '1',
-          'X-Anva-Cipher': cipherMode,
-        },
-        cache: 'no-store',
-      });
-      if (!res.ok) return null;
+    const supportsAes = typeof crypto !== 'undefined' && Boolean(crypto.subtle);
+    const cipherMode = supportsAes ? 'aes-gcm' : 'xstream';
+    const mediaId = src.slice(PROTECTED_MEDIA_PATH_PREFIX.length).split('?')[0];
 
-      const nonceB64 = res.headers.get('X-Anva-Media-Nonce') || '';
-      const mode = res.headers.get('X-Anva-Media-Mode') || 'xstream';
-      const salt = res.headers.get('X-Anva-Media-Salt') || '';
-      const encryptedBytes = new Uint8Array(await res.arrayBuffer());
+    const decodeEncryptedPacket = async (
+      encryptedBytes: Uint8Array,
+      nonceB64: string,
+      mode: string,
+      salt: string,
+      fallbackMime: string
+    ): Promise<DecodedDrawableMedia | null> => {
+      if (!nonceB64 || !salt || encryptedBytes.byteLength === 0) return null;
       const nonce = base64UrlToBytes(nonceB64);
       const keyContext = `${mediaId}:${salt}`;
 
@@ -537,8 +619,7 @@ export async function resolveProtectedMediaToBitmap(
         return decoded;
       }
 
-      const fallbackMime = res.headers.get('X-Anva-Media-Kind') || 'image/png';
-      const bitmap = await decodeBytesToBitmap(plainBytes, fallbackMime);
+      const bitmap = await decodeBytesToBitmap(plainBytes, fallbackMime || 'image/png');
       return {
         bitmap,
         scrambled: false,
@@ -548,9 +629,63 @@ export async function resolveProtectedMediaToBitmap(
         width: bitmap.width,
         height: bitmap.height,
       };
+    };
+
+    // Primary path: HTTP GET /api/media/v/:id (fast binary stream)
+    try {
+      const url = `${apiBaseUrl}${src}`;
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'X-Anva-Media-Req': '1',
+          'X-Anva-Cipher': cipherMode,
+        },
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const nonceB64 = res.headers.get('X-Anva-Media-Nonce') || '';
+        const mode = res.headers.get('X-Anva-Media-Mode') || 'xstream';
+        const salt = res.headers.get('X-Anva-Media-Salt') || '';
+        const fallbackMime = res.headers.get('X-Anva-Media-Kind') || 'image/png';
+        const encryptedBytes = new Uint8Array(await res.arrayBuffer());
+        const decoded = await decodeEncryptedPacket(
+          encryptedBytes,
+          nonceB64,
+          mode,
+          salt,
+          fallbackMime
+        );
+        if (decoded) return decoded;
+      }
     } catch {
-      return null;
+      // Fall through to encrypted Socket.IO fallback below
     }
+
+    // Automatic resilient fallback: encrypted `media:fetch` over the active Socket.IO connection
+    // (keeps full AES-GCM / XStream encryption even if a reverse proxy or Cloudflare rule blocks `/api/media/*`)
+    if (activeSocketMediaFetcher) {
+      try {
+        const sockRes = await activeSocketMediaFetcher(mediaId, supportsAes);
+        if (sockRes?.ok && sockRes.body && sockRes.nonceB64 && sockRes.salt) {
+          const encryptedBytes =
+            sockRes.body instanceof Uint8Array
+              ? sockRes.body
+              : new Uint8Array(sockRes.body);
+          const decoded = await decodeEncryptedPacket(
+            encryptedBytes,
+            sockRes.nonceB64,
+            sockRes.mode || 'xstream',
+            sockRes.salt,
+            sockRes.mimeType || 'image/png'
+          );
+          if (decoded) return decoded;
+        }
+      } catch {
+        // ignore fallback error
+      }
+    }
+    return null;
   }
 
   const parsed = parseDataImageUrl(src);

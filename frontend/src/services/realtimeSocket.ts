@@ -250,6 +250,12 @@ export function createSupabaseRealtimeSocket(
       'chat:message',
       'reaction:burst',
       'teacher:targeted',
+      'reflux:state',
+      'reflux:action',
+      'reflux:sync-request',
+      'reflux:presence',
+      'reflux:cheer',
+      'reflux:chat',
     ];
 
     for (const ev of relayedEvents) {

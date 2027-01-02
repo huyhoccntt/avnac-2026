@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Globe, Lock, X } from 'lucide-react';
+import { Check, Globe, Lock, LogIn, UserCheck, X } from 'lucide-react';
+import type { AccountUser } from '../services/accountAuth';
 import {
   ANVA_CONFIG,
   DEFAULT_PUBLIC_ROOM_ID,
@@ -23,6 +24,8 @@ interface ChibiSelectorModalProps {
   canSelectHost?: boolean;
   isPublicRoom?: boolean;
   isAdmin?: boolean;
+  accountUser?: AccountUser | null;
+  onOpenLogin?: () => void;
   onApply: (data: { avatarId: string; name: string; role: UserRole; roomId: string }) => void;
   onClose: () => void;
 }
@@ -35,6 +38,8 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
   currentRole,
   currentRoomId = DEFAULT_PUBLIC_ROOM_ID,
   canSelectHost = true,
+  accountUser = null,
+  onOpenLogin,
   onApply,
   onClose,
 }) => {
@@ -432,25 +437,57 @@ export const ChibiSelectorModal: React.FC<ChibiSelectorModalProps> = ({
           </div>
           </div>
 
-          <div className="px-6 py-3.5 flex items-center justify-end gap-3 border-t border-slate-100 bg-white shrink-0">
-            {!isEntryLayer && (
+          <div className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white shrink-0">
+            <div className="min-w-0">
+              {isEntryLayer && accountUser ? (
+                <span
+                  data-testid="entry-signed-in-badge"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold"
+                >
+                  <UserCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <span className="truncate max-w-[180px]">@{accountUser.username}</span>
+                </span>
+              ) : isEntryLayer ? (
+                <span className="hidden sm:inline text-[11px] text-slate-500">
+                  {t(
+                    'Đăng nhập để lưu hồ sơ, nhân vật & nhận 5 ảnh / 5h ở Public',
+                    'Sign in to save your profile, character & get 5 images / 5h in Public'
+                  )}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 ml-auto">
+              {!isEntryLayer && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                >
+                  {t('Hủy', 'Cancel')}
+                </button>
+              )}
+              {isEntryLayer && !accountUser && onOpenLogin && (
+                <button
+                  type="button"
+                  data-testid="entry-login-btn"
+                  onClick={onOpenLogin}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-[#2563EB] bg-[#EFF6FF] border border-[#93C5FD] hover:bg-[#2563EB] hover:text-white hover:border-[#2563EB] transition-colors cursor-pointer"
+                >
+                  <LogIn className="h-4 w-4 shrink-0" />
+                  <span>{t('Đăng nhập', 'Sign In')}</span>
+                </button>
+              )}
               <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-900"
+                type="submit"
+                data-testid="chibi-modal-submit-btn"
+                className="px-6 py-2.5 text-sm font-semibold text-white bg-[#2563EB] hover:bg-blue-700 transition-colors cursor-pointer"
               >
-                {t('Hủy', 'Cancel')}
+                {isEntryLayer
+                  ? t('Vào Anva World', 'Enter Anva World')
+                  : t('Áp dụng nhân vật', 'Apply Character')}
               </button>
-            )}
-            <button
-              type="submit"
-              data-testid="chibi-modal-submit-btn"
-              className="px-6 py-2.5 text-sm font-semibold text-white bg-[#2563EB] hover:bg-blue-700 transition-colors"
-            >
-              {isEntryLayer
-                ? t('Vào Anva World', 'Enter Anva World')
-                : t('Áp dụng nhân vật', 'Apply Character')}
-            </button>
+            </div>
           </div>
         </form>
       </div>

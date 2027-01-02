@@ -20,7 +20,7 @@ import {
   resolveRoomHost,
 } from '../src/utils/boardSyncLogic.ts';
 
-const NOTRI_MSG = 'Chỉ dành cho người dùng có Nôtri hoặc Nôtri Pro';
+const NOTRI_MSG = 'Chỉ dành cho người dùng có NOTRI hoặc NOTRI Pro';
 
 const waitEvent = <T = unknown>(socket: Socket, name: string, timeoutMs = 5000) =>
   new Promise<T>((resolve, reject) => {
@@ -237,7 +237,7 @@ test('Live Server: Public rooms equal members, barriers locked, admin live auth:
       'All public room members must be equal students'
     );
 
-    // 2. Barrier creation is LOCKED server-side with exact Nôtri notice
+    // 2. Barrier creation is LOCKED server-side with exact NOTRI notice
     const lockedP = waitEvent<{ rejectedId: string; message: string }>(bobSock, 'barrier:locked');
     bobSock.emit('barrier:upsert', {
       id: 'bar_new_attempt',

@@ -35,6 +35,7 @@ import {
   CUSTOM_SHAPE_PRESETS,
   getCustomShapePoints,
 } from '../utils/customShapes';
+import { getBoardImageMaskStyle } from '../utils/imageMasks';
 import { ANVA_CONFIG } from '../config/anvaConfig';
 import {
   canEditElement,
@@ -101,15 +102,37 @@ import { COUPLE_EMBRACE_SPRITE } from '../data/chibiRoster';
 import type { WorldSpatialStore } from '../utils/worldSpatialStore';
 import { BoardSignageStructures } from './BoardSignageStructures';
 import { HuyNpcStation } from './HuyNpcStation';
+import { PandemoniumPortal } from './PandemoniumPortal';
 import { VipShopNpc } from './VipShopNpc';
+import type { RefluxEntryIntent, RefluxLiveSummary } from '../game/drunkenRefluxTypes';
 import type { ShapeToolDefaults, TextToolDefaults } from './CanvaObjectToolbar';
 import { ChibiAnimeActor } from './ChibiAnimeActor';
+import { ExpeditionRiftPortal } from './ExpeditionRiftPortal';
+import { SpatialRiftPortal } from './SpatialRiftPortal';
+import {
+  EXPEDITION_RIFT_PORTAL_X,
+  EXPEDITION_RIFT_PORTAL_Y,
+  RIFT_PORTAL_X,
+  RIFT_PORTAL_Y,
+  RIFT_PROXIMITY_RADIUS,
+  RIFT_RETURN_DEFAULT_X,
+  RIFT_RETURN_DEFAULT_Y,
+  RIFT_RETURN_MAX_X,
+  RIFT_RETURN_MAX_Y,
+  RIFT_RETURN_MIN_X,
+  RIFT_RETURN_MIN_Y,
+} from '../types/rift';
 
 export type SelectedObjectRef = { kind: 'text' | 'image' | 'shape' | 'barrier' | 'stroke'; id: string } | null;
 
 type ResizeHandle = 'nw' | 'ne' | 'sw' | 'se' | 'e' | 'w';
 
 interface WhiteboardStageProps {
+  infoCenter?: InfoCenterNotice | null;
+  canEditInfoCenter?: boolean;
+  onOpenEditInfoCenter?: () => void;
+  refluxLiveSummary?: RefluxLiveSummary | null;
+  onOpenRefluxArena?: (intent: RefluxEntryIntent) => void;
   onOpenPlayerMenu?: (userId: string, x: number, y: number) => void;
   tool: ToolMode;
   activeShapeKind: GeometricShapeKind;
@@ -122,6 +145,8 @@ interface WhiteboardStageProps {
   activeLayerBand: ObjectLayerBand;
   characterLayerMode: CharacterLayerMode;
   isTopBarVisible?: boolean;
+  isPublicRoom?: boolean;
+  onEnterSpatialRift?: (returnPos: { x: number; y: number }) => void;
   obstacles?: readonly WorldObstacle[];
   color: string;
   penOpacity: number;
@@ -142,9 +167,6 @@ interface WhiteboardStageProps {
   selfName: string;
   canModerate: boolean;
   isAdmin?: boolean;
-  infoCenter?: InfoCenterNotice | null;
-  canEditInfoCenter?: boolean;
-  onOpenEditInfoCenter?: () => void;
   editGrantId: string | null;
   onDoubleSelect: (ref: NonNullable<SelectedObjectRef>) => void;
   onRequestDelete: (ref: NonNullable<SelectedObjectRef>) => void;
@@ -156,6 +178,7 @@ interface WhiteboardStageProps {
   onSelectObjectRef: (ref: SelectedObjectRef) => void;
   teleportingIds: ReadonlySet<string>;
   castingSummonIds: ReadonlySet<string>;
+  easterCelebrations?: Record<string, { eggId: string; xpReward: number; at: number }>;
   activeChatBubbles: Record<string, ChatMessage>;
   reactions: ReactionBurst[];
   walkTarget: { x: number; y: number; id?: number } | null;
@@ -584,6 +607,11 @@ const CommittedVectorStrokes: React.FC<{
 CommittedVectorStrokes.displayName = 'CommittedVectorStrokes';
 
 export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
+  infoCenter = null,
+  canEditInfoCenter = false,
+  onOpenEditInfoCenter,
+  refluxLiveSummary = null,
+  onOpenRefluxArena,
   tool,
   activeShapeKind,
   activeCustomShapePreset = 'freeform',
@@ -595,6 +623,8 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
   activeLayerBand,
   characterLayerMode,
   isTopBarVisible = false,
+  isPublicRoom = true,
+  onEnterSpatialRift,
   obstacles = INFO_CENTER_OBSTACLES,
   color,
   penOpacity,
@@ -614,9 +644,6 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
   selfId,
   canModerate,
   isAdmin = false,
-  infoCenter = null,
-  canEditInfoCenter = false,
-  onOpenEditInfoCenter,
   editGrantId,
   onDoubleSelect,
   onRequestDelete,
@@ -629,6 +656,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
   onSelectObjectRef,
   teleportingIds,
   castingSummonIds,
+  easterCelebrations,
   activeChatBubbles,
   reactions,
   walkTarget,
@@ -793,6 +821,48 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
   const usersForProximityRef = useRef(users);
   usersForProximityRef.current = users;
 
+  // Secret Spatial Rift proximity tracker (Public rooms only — zero re-renders when far away)
+  const [riftProximity, setRiftProximity] = useState(0);
+  const [riftDialogOpen, setRiftDialogOpen] = useState(false);
+  const [expeditionRiftProximity, setExpeditionRiftProximity] = useState(0);
+  const [expeditionRiftDialogOpen, setExpeditionRiftDialogOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isPublicRoom) {
+      setRiftProximity(0);
+      setRiftDialogOpen(false);
+      setExpeditionRiftProximity(0);
+      setExpeditionRiftDialogOpen(false);
+      return;
+    }
+    const checkRift = () => {
+      const selfPos = spatialStore.getActorPosition(selfId);
+      if (!selfPos) return;
+      const dist = Math.hypot(selfPos.x - RIFT_PORTAL_X, selfPos.y - RIFT_PORTAL_Y);
+      const raw = dist >= RIFT_PROXIMITY_RADIUS ? 0 : 1 - dist / RIFT_PROXIMITY_RADIUS;
+      const quantized = Math.round(raw * 20) / 20;
+      setRiftProximity((prev) => (prev === quantized ? prev : quantized));
+      if (dist > 640) {
+        setRiftDialogOpen((prev) => (prev ? false : prev));
+      }
+
+      const expDist = Math.hypot(
+        selfPos.x - EXPEDITION_RIFT_PORTAL_X,
+        selfPos.y - EXPEDITION_RIFT_PORTAL_Y
+      );
+      const expRaw =
+        expDist >= RIFT_PROXIMITY_RADIUS ? 0 : 1 - expDist / RIFT_PROXIMITY_RADIUS;
+      const expQuantized = Math.round(expRaw * 20) / 20;
+      setExpeditionRiftProximity((prev) => (prev === expQuantized ? prev : expQuantized));
+      if (expDist > 640) {
+        setExpeditionRiftDialogOpen((prev) => (prev ? false : prev));
+      }
+    };
+    checkRift();
+    const timer = window.setInterval(checkRift, 140);
+    return () => window.clearInterval(timer);
+  }, [isPublicRoom, selfId, spatialStore]);
+
   useEffect(() => {
     if (images.length === 0) {
       setNearbyImageIds((prev) => (prev.size === 0 ? prev : new Set()));
@@ -868,6 +938,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
   }, [spatialStore, viewport.width, viewport.height]);
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [editingTextShapeId, setEditingTextShapeId] = useState<string | null>(null);
   const [cutoutSprites, setCutoutSprites] = useState<Record<string, string>>({});
   const cutoutLoadedRef = useRef<Set<string>>(new Set());
   const [isSpaceHeld, setIsSpaceHeld] = useState(false);
@@ -973,7 +1044,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
 
   // Focus text editor automatically on enter edit mode
   useEffect(() => {
-    if (!editingTextId) return;
+    if (!editingTextId && !editingTextShapeId) return;
     const raf = window.requestAnimationFrame(() => {
       const el = textEditorRef.current;
       if (el) {
@@ -987,7 +1058,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
       }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [editingTextId]);
+  }, [editingTextId, editingTextShapeId]);
 
   const activeStrokeRef = useRef<StrokeItem | null>(null);
   const activeStrokeRafRef = useRef<number | null>(null);
@@ -1426,7 +1497,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
       return;
     }
 
-    if (targetEl.closest('[data-image-control="true"], button, input, textarea')) {
+    if (targetEl.closest('[data-rift-portal="true"], [data-image-control="true"], button, input, textarea')) {
       return;
     }
 
@@ -1478,15 +1549,18 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
     }
 
     const wasEditingText = editingTextId !== null;
+    const wasEditingTextShape = editingTextShapeId !== null;
     const hadSelection = Boolean(selectedId || inspectedImageId || openHeartPopoverId);
     onSelectObjectRef(null);
     setInspectedImageId(null);
     setOpenHeartPopoverId(null);
     setEditingTextId(null);
+    setEditingTextShapeId(null);
     onSelectActor(null);
 
-    if (tool === 'text' && wasEditingText) {
+    if ((tool === 'text' && wasEditingText) || wasEditingTextShape) {
       emptyGroundTapRef.current.pending = false;
+      onSelectTool?.('select');
       return;
     }
 
@@ -1499,6 +1573,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
       tool !== 'walk' &&
       tool !== 'text' &&
       !wasEditingText &&
+      !wasEditingTextShape &&
       !hadSelection &&
       !clickedImageEl
     ) {
@@ -1583,7 +1658,12 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
         fontStyle: textDefaults.fontStyle,
         align: textDefaults.align,
         color: color === '#EAB308' ? '#111827' : color,
-        background: 'none',
+        background: textDefaults.background ?? 'none',
+        backgroundColor: textDefaults.backgroundColor,
+        borderEnabled: Boolean(textDefaults.borderEnabled),
+        borderColor: textDefaults.borderColor,
+        borderWidth: textDefaults.borderWidth ?? 2,
+        shadowEnabled: Boolean(textDefaults.shadowEnabled),
         opacity: 1,
         zIndex: 18,
         layerBand: activeLayerBand,
@@ -1595,7 +1675,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
     }
 
     if (tool === 'barrier') {
-      // Barrier creation is temporarily locked to Nôtri / Nôtri Pro users
+      // Barrier creation is temporarily locked to NOTRI / NOTRI Pro users
       return;
     }
 
@@ -2557,7 +2637,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
           <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#2563EB]/14 to-transparent" />
         </div>
 
-        {/* Architectural Info Center Station + ANCAV Multi-NPC Plaza & VIP Station */}
+        {/* Architectural Info Center Station */}
         <BoardSignageStructures
           infoCenter={infoCenter}
           canEditInfoCenter={canEditInfoCenter}
@@ -2565,6 +2645,42 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
         />
         <HuyNpcStation />
         <VipShopNpc />
+        <PandemoniumPortal
+          liveSummary={refluxLiveSummary}
+          onEnter={onOpenRefluxArena}
+        />
+
+        {/* Secret Spatial Rift at bottom-right corner border (Public rooms only, stealth glitch hint) */}
+        {isPublicRoom && onEnterSpatialRift && (
+          <SpatialRiftPortal
+            proximity={riftProximity}
+            dialogOpen={riftDialogOpen}
+            onToggleDialog={() => setRiftDialogOpen((prev) => !prev)}
+            onConfirmEnter={() => {
+              setRiftDialogOpen(false);
+              const pos = spatialStore.getActorPosition(selfId);
+              onEnterSpatialRift({
+                x: pos
+                  ? Math.max(RIFT_RETURN_MIN_X, Math.min(RIFT_RETURN_MAX_X, Math.round(pos.x)))
+                  : RIFT_RETURN_DEFAULT_X,
+                y: pos
+                  ? Math.max(RIFT_RETURN_MIN_Y, Math.min(RIFT_RETURN_MAX_Y, Math.round(pos.y)))
+                  : RIFT_RETURN_DEFAULT_Y,
+              });
+            }}
+            onDecline={() => setRiftDialogOpen(false)}
+          />
+        )}
+
+        {/* Secret RIFT Expedition Protocol Spatial Rift along bottom border 5/6 (Public rooms only) */}
+        {isPublicRoom && (
+          <ExpeditionRiftPortal
+            proximity={expeditionRiftProximity}
+            dialogOpen={expeditionRiftDialogOpen}
+            onToggleDialog={() => setExpeditionRiftDialogOpen((prev) => !prev)}
+            onCloseDialog={() => setExpeditionRiftDialogOpen(false)}
+          />
+        )}
 
         {/* Explicit Manual-Only Barrier Zones ("Kết giới" — Hidden by default; reveals briefly on stranger proximity with 60s cooldown) */}
         {allBarriers.map((bar) => {
@@ -2963,7 +3079,10 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                 })()}
                 isSelected={isSelected}
               />
-              <div className="w-full h-full p-1 pointer-events-none select-none">
+              <div
+                className="w-full h-full p-1 pointer-events-none select-none"
+                style={getBoardImageMaskStyle(im.mask)}
+              >
                 <ProtectedImageCanvas
                   src={im.src}
                   alt={im.name}
@@ -3063,9 +3182,148 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                     }
                     startItemDrag(e, 'shape', 'move', sh.id, sh.authorId, normX, normY, normW, normH);
                   }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    if (!sh.textStyle || !canDel) return;
+                    onSelectObjectRef({ kind: 'shape', id: sh.id });
+                    setEditingTextShapeId(sh.id);
+                  }}
                   className={`absolute ${isSelected && canDel ? 'ring-1 ring-[#2563EB]/75' : ''}`}
                 >
                   <TechnicalObjectFrame tag={sh.kind} isSelected={isSelected} />
+                  {sh.textStyle && (
+                    editingTextShapeId === sh.id && canDel ? (
+                      <textarea
+                        ref={textEditorRef}
+                        data-testid={`board-text-shape-editor-${sh.id}`}
+                        aria-label={t('Chỉnh sửa chữ trong lớp hình', 'Edit text in shape layer')}
+                        value={sh.text ?? ''}
+                        rows={Math.max(1, (sh.text ?? '').split('\n').length)}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                          e.stopPropagation();
+                          if (e.key === 'Escape') {
+                            setEditingTextShapeId(null);
+                            onSelectTool?.('select');
+                          }
+                        }}
+                        onChange={(e) => onUpsertShape({ ...sh, text: e.target.value })}
+                        onBlur={() => {
+                          setEditingTextShapeId(null);
+                          onSelectTool?.('select');
+                        }}
+                        style={{
+                          fontSize: sh.textStyle.fontSize,
+                          fontFamily: resolveBoardTextFont(sh.textStyle.fontFamily).cssFamily,
+                          fontWeight: sh.textStyle.fontWeight,
+                          fontStyle: sh.textStyle.fontStyle,
+                          textAlign: sh.textStyle.align,
+                          color: sh.textStyle.color,
+                          background: sh.textStyle.background === 'custom'
+                            ? sh.textStyle.backgroundColor
+                            : sh.textStyle.background === 'none'
+                            ? 'transparent'
+                            : sh.textStyle.background === 'yellow'
+                            ? '#FEF08A'
+                            : sh.textStyle.background === 'blue'
+                            ? '#EFF6FF'
+                            : sh.textStyle.background === 'dark'
+                            ? '#111827'
+                            : '#FFFFFF',
+                        }}
+                        className="relative z-10 h-full w-full resize-none px-3 py-2 leading-snug focus:outline-none"
+                      />
+                    ) : (
+                      (() => {
+                        const ts = sh.textStyle!;
+                        const shapeTextContent = sh.text || t('Nhấp đúp để nhập chữ', 'Double-click to edit text');
+                        const hasGradFill = Boolean(sh.text && isGradientColor(ts.color));
+                        const hasOutline = Boolean(sh.text && ts.borderEnabled && (ts.borderWidth ?? 2) > 0);
+                        const outlineColor = ts.borderColor || '#2563EB';
+                        const outlinePx = Math.max(1, Math.min(12, ts.borderWidth ?? 2));
+                        const hasGradOutline = hasOutline && isGradientColor(outlineColor);
+                        return (
+                          <div
+                            data-testid={`board-text-shape-${sh.id}`}
+                            style={{
+                              fontSize: ts.fontSize,
+                              fontFamily: resolveBoardTextFont(ts.fontFamily).cssFamily,
+                              fontWeight: ts.fontWeight,
+                              fontStyle: ts.fontStyle,
+                              textAlign: ts.align,
+                              background:
+                                ts.background === 'custom'
+                                  ? ts.backgroundColor
+                                  : ts.background === 'none'
+                                  ? 'transparent'
+                                  : ts.background === 'yellow'
+                                  ? '#FEF08A'
+                                  : ts.background === 'blue'
+                                  ? '#EFF6FF'
+                                  : ts.background === 'dark'
+                                  ? '#111827'
+                                  : '#FFFFFF',
+                              borderRadius: ts.borderRadius ? `${ts.borderRadius}px` : undefined,
+                            }}
+                            className="relative z-10 flex h-full w-full items-center whitespace-pre-wrap break-words px-3 py-2 leading-snug"
+                          >
+                            <div
+                              className="relative w-full"
+                              style={{
+                                filter: ts.shadowEnabled
+                                  ? 'drop-shadow(0 3px 8px rgba(15, 23, 42, 0.36))'
+                                  : undefined,
+                              }}
+                            >
+                              {hasOutline && (
+                                <span
+                                  aria-hidden="true"
+                                  data-testid={`board-text-shape-outline-${sh.id}`}
+                                  className="pointer-events-none select-none absolute inset-0 whitespace-pre-wrap break-words leading-snug"
+                                  style={
+                                    hasGradOutline
+                                      ? {
+                                          backgroundImage: outlineColor,
+                                          WebkitBackgroundClip: 'text',
+                                          backgroundClip: 'text',
+                                          color: 'transparent',
+                                          WebkitTextFillColor: 'transparent',
+                                          WebkitTextStroke: `${outlinePx * 2}px transparent`,
+                                          paintOrder: 'stroke fill',
+                                        }
+                                      : {
+                                          color: outlineColor,
+                                          WebkitTextStroke: `${outlinePx * 2}px ${outlineColor}`,
+                                          paintOrder: 'stroke fill',
+                                        }
+                                  }
+                                >
+                                  {shapeTextContent}
+                                </span>
+                              )}
+                              <span
+                                className="relative z-[1] block whitespace-pre-wrap break-words leading-snug"
+                                style={
+                                  hasGradFill
+                                    ? {
+                                        backgroundImage: ts.color,
+                                        WebkitBackgroundClip: 'text',
+                                        backgroundClip: 'text',
+                                        WebkitTextFillColor: 'transparent',
+                                      }
+                                    : { color: sh.text ? ts.color : '#94A3B8' }
+                                }
+                              >
+                                {shapeTextContent}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })()
+                    )
+                  )}
+                  {!sh.textStyle && (
                   <svg
                     viewBox="0 0 100 100"
                     preserveAspectRatio="none"
@@ -3182,6 +3440,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                       />
                     )}
                   </svg>
+                  )}
 
                   {isSelected && canDel && (
                     <DiagonalResizeHandles
@@ -3394,8 +3653,8 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                     isSelfVotedDelete
                       ? t('Bấm để rút phiếu xóa nhóm nét', 'Click to withdraw delete vote')
                       : t(
-                          'Bình chọn xóa nhóm nét vẽ (cần >=3 người, >70% để xóa sau 60s · NÔTRI = 2 phiếu)',
-                          'Vote to delete stroke group (>=3 members, >70% deletes after 60s · NÔTRI = 2 votes)'
+                          'Bình chọn xóa nhóm nét vẽ (cần >=3 người, >70% để xóa sau 60s · NOTRI = 2 phiếu)',
+                          'Vote to delete stroke group (>=3 members, >70% deletes after 60s · NOTRI = 2 votes)'
                         )
                   }
                   className={`h-5 px-1.5 flex items-center gap-1 border shadow-sm text-[10px] font-semibold transition-colors tabular-nums whitespace-nowrap ${
@@ -3445,6 +3704,10 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
           const fontOption = resolveBoardTextFont(item.fontFamily);
           const fontClass = fontOption.className;
           const hasGradientText = isGradientColor(item.color);
+          const hasTextOutline = Boolean(item.borderEnabled && (item.borderWidth ?? 2) > 0);
+          const outlineColor = item.borderColor || '#2563EB';
+          const outlinePx = Math.max(1, Math.min(12, item.borderWidth ?? 2));
+          const hasGradientOutline = hasTextOutline && isGradientColor(outlineColor);
           const resolvedZ = resolveObjectZIndex(item.zIndex ?? 18, item.layerBand);
           const approxHeight = Math.max(48, item.fontSize * 2.1);
 
@@ -3467,14 +3730,10 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                     ? item.backgroundColor
                     : undefined,
                 borderRadius: item.borderRadius ? `${item.borderRadius}px` : undefined,
-                border: item.borderEnabled
-                  ? `${item.borderWidth ?? 2}px solid ${item.borderColor || '#2563EB'}`
-                  : undefined,
-                boxShadow: item.shadowEnabled
-                  ? '0 12px 28px rgba(15, 23, 42, 0.2)'
-                  : item.background !== 'none'
-                  ? '0 2px 6px rgba(15, 23, 42, 0.06)'
-                  : undefined,
+                boxShadow:
+                  item.background !== 'none'
+                    ? '0 2px 6px rgba(15, 23, 42, 0.06)'
+                    : undefined,
               }}
               onContextMenu={(e) => {
                 if (canEdit) {
@@ -3508,6 +3767,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                     e.stopPropagation();
                     if (e.key === 'Escape') {
                       setEditingTextId(null);
+                      onSelectTool?.('select');
                     }
                   }}
                   onChange={(e) => {
@@ -3518,13 +3778,23 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                       emptySince: syncTextEmptyTimestamp(nextVal, item.emptySince, Date.now()),
                     });
                   }}
-                  onBlur={() => setEditingTextId(null)}
+                  onBlur={() => {
+                    setEditingTextId(null);
+                    onSelectTool?.('select');
+                  }}
                   rows={Math.max(1, (item.text || '').split('\n').length)}
                   style={{
                     fontSize: item.fontSize,
                     fontFamily: fontOption.cssFamily,
                     color: hasGradientText ? extractPrimaryHex(item.color, '#2563EB') : item.color,
                     textAlign: item.align,
+                    WebkitTextStroke: hasTextOutline
+                      ? `${outlinePx}px ${extractPrimaryHex(outlineColor, '#2563EB')}`
+                      : undefined,
+                    paintOrder: hasTextOutline ? 'stroke fill' : undefined,
+                    filter: item.shadowEnabled
+                      ? 'drop-shadow(0 2px 6px rgba(15, 23, 42, 0.32))'
+                      : undefined,
                   }}
                   className={`w-full resize-none bg-transparent leading-snug select-text focus:outline-none placeholder:text-slate-400 ${fontClass} ${
                     item.fontWeight === 'bold' ? 'font-bold' : 'font-normal'
@@ -3564,31 +3834,63 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                       item.fontSize
                     );
                   }}
-                  style={
-                    hasGradientText && item.text
-                      ? {
-                          fontSize: item.fontSize,
-                          fontFamily: fontOption.cssFamily,
-                          textAlign: item.align,
-                          backgroundImage: item.color,
-                          WebkitBackgroundClip: 'text',
-                          backgroundClip: 'text',
-                          WebkitTextFillColor: 'transparent',
-                        }
-                      : {
-                          fontSize: item.fontSize,
-                          fontFamily: fontOption.cssFamily,
-                          color: item.text ? item.color : '#94A3B8',
-                          textAlign: item.align,
-                        }
-                  }
-                  className={`whitespace-pre-wrap break-words leading-snug min-h-[1.4em] ${
+                  style={{
+                    fontSize: item.fontSize,
+                    fontFamily: fontOption.cssFamily,
+                    textAlign: item.align,
+                    filter: item.shadowEnabled
+                      ? 'drop-shadow(0 3px 8px rgba(15, 23, 42, 0.36))'
+                      : undefined,
+                  }}
+                  className={`relative whitespace-pre-wrap break-words leading-snug min-h-[1.4em] ${
                     canEdit ? 'cursor-text' : 'cursor-default'
                   } ${fontClass} ${
                     item.fontWeight === 'bold' ? 'font-bold' : 'font-normal'
                   } ${item.fontStyle === 'italic' ? 'italic' : ''}`}
                 >
-                  {item.text || t('Nhập nội dung', 'Type text')}
+                  {hasTextOutline && item.text && (
+                    <span
+                      aria-hidden="true"
+                      data-testid={`board-text-outline-${item.id}`}
+                      className="pointer-events-none select-none absolute inset-0 whitespace-pre-wrap break-words leading-snug"
+                      style={
+                        hasGradientOutline
+                          ? {
+                              backgroundImage: outlineColor,
+                              WebkitBackgroundClip: 'text',
+                              backgroundClip: 'text',
+                              color: 'transparent',
+                              WebkitTextFillColor: 'transparent',
+                              WebkitTextStroke: `${outlinePx * 2}px transparent`,
+                              paintOrder: 'stroke fill',
+                            }
+                          : {
+                              color: outlineColor,
+                              WebkitTextStroke: `${outlinePx * 2}px ${outlineColor}`,
+                              paintOrder: 'stroke fill',
+                            }
+                      }
+                    >
+                      {item.text}
+                    </span>
+                  )}
+                  <span
+                    className="relative z-[1] block whitespace-pre-wrap break-words leading-snug"
+                    style={
+                      hasGradientText && item.text
+                        ? {
+                            backgroundImage: item.color,
+                            WebkitBackgroundClip: 'text',
+                            backgroundClip: 'text',
+                            WebkitTextFillColor: 'transparent',
+                          }
+                        : {
+                            color: item.text ? item.color : '#94A3B8',
+                          }
+                    }
+                  >
+                    {item.text || t('Nhập nội dung', 'Type text')}
+                  </span>
                 </div>
               )}
 
@@ -3689,8 +3991,10 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
               </div>
             ))}
 
-        {/* 2.5D Y-Sorted Anime Chibi & Bean Companions (Respects Character Layer Mode) */}
-        {users.map((u) => {
+        {/* 2.5D Y-Sorted Anime Chibi & Bean Companions (Respects Character Layer Mode; hides users currently inside Spatial Rift) */}
+        {users
+          .filter((u) => !u.inRift)
+          .map((u) => {
           const isCouplePartner =
             activeCoupleEvent &&
             (activeCoupleEvent.maleUserId === u.id || activeCoupleEvent.femaleUserId === u.id);
@@ -3717,6 +4021,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
               canTeacherTarget={isTeacherSelf}
               isTeleporting={teleportingIds.has(u.id)}
               isCastingSummon={castingSummonIds.has(u.id)}
+              easterCelebration={easterCelebrations?.[u.id] ?? null}
               activeChatBubble={activeChatBubbles[u.id] ?? null}
               activeCoupleEvent={isCouplePartner ? activeCoupleEvent : null}
               couplePartnerX={partnerLive ? partnerLive.x : null}
@@ -3928,8 +4233,8 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                     e.stopPropagation();
                     onEditProArtwork(im);
                   }}
-                  title={t('Bấm để mở lại chế độ Pro và vẽ tiếp tranh này', 'Click to reopen this artwork in Pro Studio')}
-                  aria-label={t(`Vẽ tiếp tranh Pro ${im.name || ''}`.trim(), `Continue drawing Pro artwork ${im.name || ''}`.trim())}
+                  title={t('Bấm để mở lại Anva Studio và vẽ tiếp tranh này', 'Click to reopen this artwork in Anva Studio')}
+                  aria-label={t(`Vẽ tiếp tranh Anva Studio ${im.name || ''}`.trim(), `Continue drawing Anva Studio artwork ${im.name || ''}`.trim())}
                   className="pointer-events-auto absolute right-2 top-2 h-7 px-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white border border-[#1D4ED8] shadow-md flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors"
                 >
                   <PenTool className="w-3 h-3 shrink-0" />
@@ -4137,7 +4442,7 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
                         ? t('Ảnh đang được miễn nhiễm xóa (>=50% thả tim)', 'Image is delete-immune (>=50% hearts)')
                         : isSelfVotedDelete
                         ? t('Bấm để rút phiếu xóa ảnh', 'Click to withdraw delete vote')
-                        : t('Bình chọn xóa ảnh (cần >=3 người, >70% để xóa sau 60s · NÔTRI = 2 phiếu)', 'Vote to delete image (>=3 members, >70% deletes after 60s · NÔTRI = 2 votes)')
+                        : t('Bình chọn xóa ảnh (cần >=3 người, >70% để xóa sau 60s · NOTRI = 2 phiếu)', 'Vote to delete image (>=3 members, >70% deletes after 60s · NOTRI = 2 votes)')
                     }
                     className={`h-7 px-2 rounded-md border shadow-sm flex items-center gap-1 text-[11px] font-semibold transition-colors tabular-nums ${
                       isImmune
@@ -4204,6 +4509,42 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
           className="pointer-events-none fixed bottom-20 left-1/2 -translate-x-1/2 z-40 bg-[#111827] text-white border border-slate-700 px-3 py-1.5 shadow-lg text-xs font-mono-tech font-bold tabular-nums"
         >
           {t(`Tẩy pixel: ${eraserWheelBadge}px`, `Pixel eraser: ${eraserWheelBadge}px`)}
+        </div>
+      )}
+
+      {/* Endfield Crimson-Red Spatial Rift Proximity Atmosphere Overlay */}
+      {isPublicRoom && riftProximity > 0.04 && (
+        <div
+          data-testid="rift-proximity-red-overlay"
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[21] transition-opacity duration-200"
+          style={{ opacity: Math.min(0.95, riftProximity) }}
+        >
+          {/* Left-weighted Endfield crimson anomaly vignette */}
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse 55% 75% at 0% 50%, rgba(220, 38, 38, 0.34) 0%, rgba(239, 68, 68, 0.14) 38%, rgba(15, 23, 42, 0.06) 72%, transparent 100%)',
+            }}
+          />
+          {/* Perimeter subtle crimson tactical edge glow */}
+          <div
+            className="absolute inset-0"
+            style={{
+              boxShadow: 'inset 0 0 90px rgba(220, 38, 38, 0.36)',
+            }}
+          />
+          {/* Crisp Endfield Left-Edge Crimson Anomaly Rail */}
+          <div className="absolute inset-y-14 left-0 w-1.5 bg-gradient-to-b from-transparent via-[#DC2626] to-transparent opacity-85" />
+          <div className="absolute top-16 left-4 flex items-center gap-2">
+            <span className="h-3 w-3 border-t-2 border-l-2 border-[#DC2626]" />
+            <span className="h-2 w-2 rotate-45 bg-[#DC2626] animate-pulse" />
+          </div>
+          <div className="absolute bottom-4 left-4 flex items-center gap-2">
+            <span className="h-3 w-3 border-b-2 border-l-2 border-[#DC2626]" />
+            <span className="h-1 w-6 bg-[#DC2626]/80" />
+          </div>
         </div>
       )}
 

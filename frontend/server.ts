@@ -1,9 +1,11 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { Server } from 'socket.io';
+import { WebSocketServer, WebSocket as RawWebSocket } from 'ws';
 import { createAccountApiRouter } from './server/accountAuthRoutes.ts';
 import type { PublishNotice, WorldNotice } from './src/types/notification.ts';
 import { createNotriCreditRouter } from './server/notriCreditRoute.ts';
@@ -31,8 +33,37 @@ import {
 } from './server/inputSanitizer.ts';
 import { AntiIdleBotGuard } from './server/antiBotGuard.ts';
 import { PrivateRoomCaptchaManager } from './server/privateRoomCaptcha.ts';
+import {
+  createAnvaFontRouter,
+  resolveAnvaFontDirectoryCandidates,
+} from './server/anvaFontLibrary.ts';
 import { createProtectedMediaRouter, ProtectedMediaVault } from './server/protectedMediaVault.ts';
-import { screenImageBufferForNsfw } from './server/nsfwFilter.ts';
+import {
+  disposeNsfwWorker,
+  screenImageBufferForNsfw,
+  warmupNsfwModels,
+} from './server/nsfwFilter.ts';
+import { RIFT_TICK_MS, RiftArenaEngine } from './server/riftArenaEngine.ts';
+import {
+  createRiftSessionId,
+  signRiftCloudTicket,
+  verifyRiftResultReceipt,
+} from './server/riftCloudAuth.ts';
+import { encodeRiftDeltaBinary } from './src/utils/riftBinaryCodec.ts';
+import {
+  RIFT_BIN_OP_EJECT,
+  RIFT_BIN_OP_INPUT,
+  RIFT_BIN_OP_LEAVE,
+  RIFT_BIN_OP_PING,
+  RIFT_BIN_OP_RESPAWN,
+  RIFT_BIN_OP_SPLIT,
+  RIFT_RETURN_DEFAULT_X,
+  RIFT_RETURN_DEFAULT_Y,
+  RIFT_RETURN_MAX_X,
+  RIFT_RETURN_MAX_Y,
+  RIFT_RETURN_MIN_X,
+  RIFT_RETURN_MIN_Y,
+} from './src/types/rift.ts';
 import {
   isProtectedMediaEnvelope,
   openEnvelopeString,
@@ -42,6 +73,10 @@ import {
 import { PublicRoomPersistenceManager } from './server/publicRoomPersistence.ts';
 import { FixedWindowAttemptLimiter, SlidingWindowCooldownLimiter } from './server/rateLimiter.ts';
 import { resolveSocketClientIp } from './server/clientIp.ts';
+import {
+  normalizeClientDeviceId,
+  resolveGuestDeviceUserId,
+} from './server/singleSession.ts';
 import {
   fetchSoundCloudPlaylist,
   fetchSpotifyPlaylist,
@@ -74,6 +109,7 @@ import type {
   PlaylistPlayMode,
   PlaylistTrackEntry,
   PositionPacket,
+  ProActivityMode,
   ProLiveChatMessage,
   ProLiveCursorPacket,
   ProLiveToolStatus,
@@ -101,11 +137,22 @@ import {
   ROOM_MUSIC_MAX_QUEUE,
 } from './src/utils/roomMusicLogic.ts';
 import {
+  formatCooldownVietnamese,
   getNotriVoteWeight,
   hasNotriAccess,
+  LOGGED_IN_PUBLIC_WINDOW_IMAGE_LIMIT,
+  NOTRI_PRO_PUBLIC_WINDOW_IMAGE_LIMIT,
+  NOTRI_PUBLIC_WINDOW_IMAGE_LIMIT,
   REGULAR_DAILY_IMAGE_LIMIT,
+  resolveImageQuotaPolicy,
   validateAvatarDataUrl,
 } from './src/utils/notriLogic.ts';
+import { getXpGainPerMinute } from './src/utils/levelSystem.ts';
+import {
+  EASTER_EGG_TOTAL,
+  getEasterEgg,
+  parseEasterChatCommand,
+} from './src/data/easterEggs.ts';
 import {
   normalizeClientCursorVisibility,
   shouldAutoDeleteEmptyText,
@@ -198,6 +245,10 @@ interface ServerRoomState {
   musicAdvancingKey: string | null;
   musicAutoAdvanceTimer: ReturnType<typeof setTimeout> | null;
   musicTrackStatuses: Map<string, 'queued' | 'playing' | 'skipped' | 'ended'>;
+  riftArena: RiftArenaEngine | null;
+  riftTickTimer: ReturnType<typeof setTimeout> | null;
+  riftDeltaSocketIds: Set<string>;
+  riftRawSockets: Map<string, { ws: RawWebSocket; sentNetIds: Set<number> }>;
   lastActiveAt: number;
 }
 
@@ -262,6 +313,10 @@ function getOrCreateRoom(
       musicAdvancingKey: null,
       musicAutoAdvanceTimer: null,
       musicTrackStatuses: new Map(),
+      riftArena: null,
+      riftTickTimer: null,
+      riftDeltaSocketIds: new Set(),
+      riftRawSockets: new Map(),
       lastActiveAt: Date.now(),
     };
     if (publicPersistence && isPublicRoom(cleanId)) {
@@ -399,6 +454,11 @@ async function startServer() {
   app.use(createScannerTrapMiddleware());
 
   const accountDb = new AccountDatabase();
+  const guestIdSalt = (
+    process.env.APP_AUTH_SECRET ||
+    process.env.VPS_AUTH_SECRET ||
+    crypto.randomBytes(16).toString('hex')
+  ).trim();
   let gmailReceiptService: NotriGmailReceiptService | null = null;
   const mediaVault = new ProtectedMediaVault(accountDb);
   const publicPersistence = new PublicRoomPersistenceManager(accountDb);
@@ -473,7 +533,15 @@ async function startServer() {
   };
 
   const httpServer = http.createServer(app);
+  // Disable TCP Nagle's algorithm & enable keep-alive so 30Hz Rift frames never stall in kernel buffers
+  httpServer.on('connection', (tcpSocket) => {
+    tcpSocket.setNoDelay(true);
+    tcpSocket.setKeepAlive(true, 15_000);
+  });
+
   const io = new Server(httpServer, {
+    perMessageDeflate: false, // Zero zlib compression delay on low-latency WebSocket frames
+    destroyUpgrade: false, // Allow dedicated raw `/ws-rift` fast-lane WebSocket upgrades alongside Socket.IO
     cors: {
       origin: (origin, callback) => {
         if (!origin) {
@@ -503,7 +571,7 @@ async function startServer() {
       }
       callback(null, true);
     },
-    maxHttpBufferSize: 12 * 1024 * 1024, // Support imported board images up to 12MB
+    maxHttpBufferSize: 16 * 1024 * 1024, // Support imported board images up to 16MB
   });
 
   const privateRoomTtlMs = (() => {
@@ -598,10 +666,37 @@ async function startServer() {
     realActionCount: number;
     warningSent: boolean;
     kickedForAfk: boolean;
+    superseded: boolean;
+    supersede?: (incomingRoomId: string) => void;
     joinedRoomId: string | null;
+    accountUserId: string | null;
   }
   const activeSessions = new Map<string, SocketActivitySession>();
   const activeUserSockets = new Map<string, Set<string>>();
+
+  const supersedeOtherSocketsForUser = (
+    userId: string,
+    keepSocketId: string,
+    targetRoomId: string
+  ): number => {
+    const victims = new Set<string>();
+    for (const room of rooms.values()) {
+      for (const [sid, uid] of room.socketToUserId.entries()) {
+        if (uid === userId && sid !== keepSocketId) {
+          victims.add(sid);
+        }
+      }
+    }
+    let supersededCount = 0;
+    for (const victimSocketId of victims) {
+      const victimSession = activeSessions.get(victimSocketId);
+      if (victimSession?.supersede) {
+        victimSession.supersede(targetRoomId);
+        supersededCount += 1;
+      }
+    }
+    return supersededCount;
+  };
   const maxConcurrentSocketsPerUser = (() => {
     const v = Number(process.env.ANVA_MAX_SOCKETS_PER_USER);
     return Number.isFinite(v) && v >= 1
@@ -657,6 +752,12 @@ async function startServer() {
     'pro:status',
     'pro:preview',
     'pro:cursor',
+    'rift:join',
+    'rift:leave',
+    'rift:input',
+    'rift:split',
+    'rift:eject',
+    'rift:respawn',
     'pro:live-chat',
     'pro:spectate-leave',
     'magic:summon-cast',
@@ -667,21 +768,66 @@ async function startServer() {
     const item = accountDb.addNotification(recipientId, kind, message);
     for (const client of io.sockets.sockets.values()) client.data.deliverNotice?.(recipientId, item);
   };
-  gmailReceiptService = new NotriGmailReceiptService(accountDb, publishNotice);
+  gmailReceiptService = new NotriGmailReceiptService(accountDb, publishNotice, process.env, fetch, (user) => {
+    for (const client of io.sockets.sockets.values()) client.data.refreshNotri?.(user);
+  });
   gmailReceiptService.start();
 
-  // This signed machine-to-machine route has its own authentication, before the browser guard.
+  // Signed machine-to-machine routes with dedicated HMAC authentication (mounted before browser bot guard)
+  const riftCloudWsUrl = (process.env.RIFT_CLOUD_WS_URL || '').trim();
+  const riftCloudSecret = (process.env.RIFT_CLOUD_SECRET || '').trim();
+  const isRiftCloudEnabled = Boolean(riftCloudWsUrl && riftCloudSecret.length >= 16);
+
+  app.post('/api/internal/rift-result', express.json({ limit: '64kb' }), (req, res) => {
+    if (riftCloudSecret.length < 16) {
+      res.status(503).json({ ok: false, error: 'Rift Cloud result reporting is not configured.' });
+      return;
+    }
+    const receipt = typeof req.body?.receipt === 'string' ? req.body.receipt : '';
+    const verified = verifyRiftResultReceipt(receipt, riftCloudSecret);
+    if (!verified) {
+      res.status(401).json({ ok: false, error: 'Invalid or expired Rift result receipt.' });
+      return;
+    }
+    const saved = accountDb.recordRiftSessionResult(verified);
+    res.json({ ok: true, inserted: saved.inserted, stats: saved.stats });
+  });
+
   app.use(createNotriCreditRouter(accountDb, (user) => {
     for (const client of io.sockets.sockets.values()) client.data.refreshNotri?.(user);
     if (user.notriExpiresAt) {
       const date = new Date(user.notriExpiresAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-      publishNotice(user.id, 'notri', 'Thanh toán thành công. NÔTRI có hiệu lực đến ' + date + '.');
+      publishNotice(user.id, 'notri', 'Thanh toán thành công. NOTRI có hiệu lực đến ' + date + '.');
     }
   }));
   setInterval(() => {
     for (const client of io.sockets.sockets.values()) client.data.refreshNotri?.();
   }, 15_000).unref();
+  const anvaFontCandidates = resolveAnvaFontDirectoryCandidates(
+    __dirname,
+    process.env,
+    accountDb.getDbPath()
+  );
+  const anvaFontRouter = createAnvaFontRouter(anvaFontCandidates);
+  // Public font asset route mounted before `/api` bot guard & WAF rules
+  app.use('/anva-fonts', anvaFontRouter);
+
   app.use('/api', createApiBotGuardMiddleware());
+
+  app.get('/api/rift/stats', (req, res) => {
+    const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const user = token ? accountDb.verifySessionToken(token) : null;
+    if (!user) {
+      res.status(401).json({ ok: false, error: 'Unauthorized' });
+      return;
+    }
+    res.json({
+      ok: true,
+      stats: accountDb.getRiftPlayerStats(user.id),
+      recentSessions: accountDb.getRiftRecentSessions(user.id, 10),
+    });
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
@@ -698,6 +844,7 @@ async function startServer() {
     });
   });
 
+  app.use('/api/fonts', anvaFontRouter);
   app.use('/api/media', createProtectedMediaRouter(mediaVault));
   app.use('/api', createAccountApiRouter(accountDb, undefined, privateRoomCaptcha, publishNotice, gmailReceiptService));
   app.use('/api', (_req, res) => {
@@ -912,7 +1059,11 @@ async function startServer() {
           imageModConfig
         );
         if (finalEval.state.deleteCountdownEndsAt !== null && !finalEval.state.isImmune) {
+          const targetImg = liveRoom.images.find((im) => im.id === imageId);
           liveRoom.images = liveRoom.images.filter((im) => im.id !== imageId);
+          if (targetImg) {
+            mediaVault.deleteByUrl(targetImg.src);
+          }
           clearImageInteraction(liveRoom, imageId);
           accountDb.deleteImageHearts(liveRoom.roomId, imageId);
           publicPersistence.scheduleSave(liveRoom);
@@ -997,6 +1148,207 @@ async function startServer() {
     const envVal = Number(process.env.ANVA_MUSIC_MIN_END_MS);
     return Number.isFinite(envVal) && envVal >= 0 ? Math.floor(envVal) : 4000;
   })();
+
+  // Dedicated Raw Binary WebSocket Fast-Lane (`/ws-rift`) isolated from room chat/images/Pro previews
+  const riftWsTickets = new Map<
+    string,
+    { roomId: string; userId: string; socketId: string; expiresAt: number }
+  >();
+  const riftWss = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload: 2048,
+  });
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    const rawUrl = req.url || '';
+    if (!rawUrl.startsWith('/ws-rift')) return;
+
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    const host = typeof req.headers.host === 'string' ? req.headers.host : undefined;
+    if (!isSocketOriginAllowed(origin, host)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    let ticket = '';
+    try {
+      const parsed = new URL(rawUrl, `http://${host || 'localhost'}`);
+      ticket = parsed.searchParams.get('ticket') || '';
+    } catch {
+      ticket = '';
+    }
+
+    const grant = ticket ? riftWsTickets.get(ticket) : undefined;
+    if (grant) riftWsTickets.delete(ticket);
+    if (!grant || grant.expiresAt < Date.now()) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    const room = rooms.get(grant.roomId);
+    if (!room?.riftArena || !room.riftArena.hasPlayer(grant.userId)) {
+      socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    riftWss.handleUpgrade(req, socket, head, (ws) => {
+      const prev = room.riftRawSockets.get(grant.socketId);
+      if (prev && prev.ws !== ws) {
+        try {
+          prev.ws.close();
+        } catch {
+          // ignore close race
+        }
+      }
+      const entry = { ws, sentNetIds: new Set<number>() };
+      room.riftRawSockets.set(grant.socketId, entry);
+
+      ws.on('message', (data, isBinary) => {
+        if (!room.riftArena) return;
+        if (isBinary) {
+          const buf = Buffer.isBuffer(data)
+            ? data
+            : Array.isArray(data)
+            ? Buffer.concat(data)
+            : Buffer.from(data as ArrayBuffer);
+          if (buf.length === 0) return;
+          const op = buf.readUInt8(0);
+          if (op === RIFT_BIN_OP_PING && buf.length >= 5) {
+            if (ws.readyState === RawWebSocket.OPEN) {
+              ws.send(buf, { binary: true });
+            }
+            return;
+          }
+          if (op === RIFT_BIN_OP_INPUT && buf.length >= 5) {
+            room.riftArena.setPlayerInput(grant.userId, buf.readUInt16LE(1), buf.readUInt16LE(3));
+            return;
+          }
+          if (op === RIFT_BIN_OP_SPLIT && buf.length >= 5) {
+            room.riftArena.setPlayerInput(grant.userId, buf.readUInt16LE(1), buf.readUInt16LE(3));
+            room.riftArena.splitPlayer(grant.userId);
+            return;
+          }
+          if (op === RIFT_BIN_OP_EJECT && buf.length >= 5) {
+            room.riftArena.setPlayerInput(grant.userId, buf.readUInt16LE(1), buf.readUInt16LE(3));
+            room.riftArena.ejectPlayerMass(grant.userId);
+            return;
+          }
+          if (op === RIFT_BIN_OP_RESPAWN) {
+            room.riftArena.respawnPlayer(grant.userId);
+            return;
+          }
+        }
+      });
+
+      const cleanupRaw = () => {
+        if (room.riftRawSockets.get(grant.socketId) === entry) {
+          room.riftRawSockets.delete(grant.socketId);
+        }
+      };
+      ws.on('close', cleanupRaw);
+      ws.on('error', cleanupRaw);
+    });
+  });
+
+  const getRiftChannel = (roomId: string): string => `rift:${roomId}`;
+
+  const closeRiftRawSocket = (room: ServerRoomState, socketId: string): void => {
+    const rawEntry = room.riftRawSockets.get(socketId);
+    if (!rawEntry) return;
+    room.riftRawSockets.delete(socketId);
+    try {
+      rawEntry.ws.close();
+    } catch {
+      // ignore close race
+    }
+  };
+
+  const stopRiftLoopIfEmpty = (room: ServerRoomState): void => {
+    if (!room.riftArena) return;
+    if (room.riftArena.getHumanCount() > 0) return;
+    if (room.riftTickTimer) {
+      clearTimeout(room.riftTickTimer);
+      room.riftTickTimer = null;
+    }
+  };
+
+  const ensureRiftArenaRunning = (room: ServerRoomState): RiftArenaEngine => {
+    if (!room.riftArena) {
+      room.riftArena = new RiftArenaEngine();
+    }
+    if (!room.riftTickTimer) {
+      const channel = getRiftChannel(room.roomId);
+      let nextTickAt = performance.now() + RIFT_TICK_MS;
+
+      const runTick = () => {
+        room.riftTickTimer = null;
+        if (!room.riftArena || room.riftArena.getHumanCount() === 0) {
+          stopRiftLoopIfEmpty(room);
+          return;
+        }
+        room.riftArena.step();
+        const socketIds = io.sockets.adapter.rooms.get(channel);
+        if (socketIds && socketIds.size > 0) {
+          for (const sid of socketIds) {
+            const uid = room.socketToUserId.get(sid);
+            if (!uid) continue;
+
+            // Fast-Lane: dedicated raw binary WebSocket (`/ws-rift`) — ~200–380B pure binary frames!
+            const rawEntry = room.riftRawSockets.get(sid);
+            if (rawEntry && rawEntry.ws.readyState === RawWebSocket.OPEN) {
+              if (rawEntry.ws.bufferedAmount > 4096) {
+                continue; // Backpressure protection: skip stale frame without desyncing delta tracker
+              }
+              const { delta } = room.riftArena.getDeltaForPlayer(uid);
+              const binFrame = encodeRiftDeltaBinary(delta, {
+                getNetId: (pid) => room.riftArena!.getPlayerNetId(pid),
+                sentNetIds: rawEntry.sentNetIds,
+              });
+              rawEntry.ws.send(binFrame, { binary: true });
+              continue;
+            }
+
+            const targetSock = io.sockets.sockets.get(sid);
+            if (!targetSock) continue;
+
+            if (room.riftDeltaSocketIds.has(sid)) {
+              const transport = (targetSock.conn as unknown as { transport?: { writable?: boolean } })
+                ?.transport;
+              if (transport && transport.writable === false) {
+                continue;
+              }
+              const { delta } = room.riftArena.getDeltaForPlayer(uid);
+              targetSock.emit('rift:delta', delta);
+            } else {
+              const snap = room.riftArena.getSnapshotForPlayer(uid);
+              targetSock.emit('rift:state', snap);
+            }
+          }
+        }
+        room.riftArena.clearPendingEvents();
+
+        // Drift-compensating 30Hz scheduler (reduces Windows 15.6ms setInterval timer jitter!)
+        const now = performance.now();
+        nextTickAt += RIFT_TICK_MS;
+        if (nextTickAt < now - RIFT_TICK_MS * 2) {
+          nextTickAt = now + RIFT_TICK_MS;
+        }
+        const delayMs = Math.max(1, Math.round(nextTickAt - now));
+        const nextTimer = setTimeout(runTick, delayMs);
+        nextTimer.unref?.();
+        room.riftTickTimer = nextTimer;
+      };
+
+      const firstTimer = setTimeout(runTick, RIFT_TICK_MS);
+      firstTimer.unref?.();
+      room.riftTickTimer = firstTimer;
+    }
+    return room.riftArena;
+  };
 
   const clearMusicAutoAdvanceTimer = (room: ServerRoomState) => {
     if (room.musicAutoAdvanceTimer) {
@@ -1182,6 +1534,7 @@ async function startServer() {
     type EditableKind = 'stroke' | 'text' | 'image' | 'shape' | 'barrier';
     let joinedRoomId: string | null = null;
     let activeUserId: string = authenticatedUser ? authenticatedUser.id : socket.id;
+    let socketDeviceId: string | null = null;
     let socketEditGrant: { kind: EditableKind; id: string } | null = null;
     const authenticatedPrivateRooms = new Set<string>();
     const socketIp = resolveSocketClientIp(socket);
@@ -1218,7 +1571,9 @@ async function startServer() {
       realActionCount: 0,
       warningSent: false,
       kickedForAfk: false,
+      superseded: false,
       joinedRoomId: null,
+      accountUserId: authenticatedUser?.id ?? null,
     };
     activeSessions.set(socket.id, session);
 
@@ -1238,13 +1593,48 @@ async function startServer() {
     const getQuotaOwnerKey = (): string =>
       authenticatedUser ? `acct:${authenticatedUser.id}` : `ip:${socketIp}`;
 
-    const buildDailyImageQuota = (user?: ChibiUser | null): DailyImageQuota => {
-      const unlimited = Boolean(isAdminSession() || user?.isNotri || user?.isNotriPro);
-      const used = unlimited ? 0 : accountDb.getDailyImageUploadCount(getQuotaOwnerKey());
+    const buildDailyImageQuota = (
+      user?: ChibiUser | null,
+      targetRoomId?: string | null
+    ): DailyImageQuota => {
+      const effectiveRoomId = targetRoomId ?? joinedRoomId;
+      const isPrivateRoom = Boolean(effectiveRoomId && !isPublicRoom(effectiveRoomId));
+      const policy = resolveImageQuotaPolicy({
+        isPrivateRoom,
+        isAdmin: isAdminSession(),
+        isAuthenticated: Boolean(authenticatedUser),
+        isNotri: Boolean(authenticatedUser?.isNotri || user?.isNotri),
+        isNotriPro: Boolean(authenticatedUser?.isNotriPro || user?.isNotriPro),
+      });
+      if (policy.unlimited) {
+        return {
+          used: 0,
+          limit: 0,
+          unlimited: true,
+          windowType: 'unlimited',
+          resetAt: null,
+          isPrivateRoom,
+        };
+      }
+      if (policy.windowType === '5h') {
+        const win = accountDb.getWindowImageUploadState(getQuotaOwnerKey());
+        return {
+          used: win.used,
+          limit: policy.limit,
+          unlimited: false,
+          windowType: '5h',
+          resetAt: win.resetAt,
+          isPrivateRoom: false,
+        };
+      }
+      const used = accountDb.getDailyImageUploadCount(getQuotaOwnerKey());
       return {
         used,
-        limit: REGULAR_DAILY_IMAGE_LIMIT,
-        unlimited,
+        limit: policy.limit,
+        unlimited: false,
+        windowType: 'daily',
+        resetAt: null,
+        isPrivateRoom: false,
       };
     };
 
@@ -1284,7 +1674,7 @@ async function startServer() {
         user.notriStyle = undefined;
       }
       user.customAvatarUrl = updated.customAvatarUrl ?? null;
-      socket.emit('image:quota-updated', buildDailyImageQuota(user));
+      socket.emit('image:quota-updated', buildDailyImageQuota(user, room.roomId));
       io.to(room.roomId).emit('avatar:updated', {
         user, hostId: room.hostId, firstUserId: room.firstUserId,
       });
@@ -1339,13 +1729,17 @@ async function startServer() {
       ) => {
         const nextToken = typeof payload?.token === 'string' ? payload.token.trim() : '';
         authenticatedUser = nextToken ? await resolveSocketAuthUser(nextToken) : null;
+        session.accountUserId = authenticatedUser?.id ?? null;
         emitMembership();
         emitNoticeHistory();
-        const nextUserId = authenticatedUser ? authenticatedUser.id : socket.id;
+        const nextUserId = authenticatedUser
+          ? authenticatedUser.id
+          : resolveGuestDeviceUserId(socketDeviceId, socketIp, guestIdSalt) || socket.id;
         const prevUserId = activeUserId;
         activeUserId = nextUserId;
 
         if (joinedRoomId) {
+          supersedeOtherSocketsForUser(nextUserId, socket.id, joinedRoomId);
           const room = rooms.get(joinedRoomId);
           if (room) {
             const currentUser = room.users.get(prevUserId);
@@ -1373,6 +1767,7 @@ async function startServer() {
                       ...entryUser,
                       id: nextUserId,
                       username: authenticatedUser?.username,
+                      xp: authenticatedUser?.xp ?? 0,
                       isAdmin: Boolean(authenticatedUser?.isAdmin),
                       isNotri: syncedIsNotri,
                       isNotriPro: syncedIsNotriPro,
@@ -1405,6 +1800,7 @@ async function startServer() {
               } else {
                 const syncedCustomAvatar = authenticatedUser?.customAvatarUrl ?? (syncedIsNotri ? currentUser.customAvatarUrl ?? null : null);
                 currentUser.username = authenticatedUser?.username;
+                currentUser.xp = authenticatedUser?.xp ?? 0;
                 currentUser.isAdmin = Boolean(authenticatedUser?.isAdmin);
                 currentUser.isNotri = syncedIsNotri;
                 currentUser.isNotriPro = syncedIsNotriPro;
@@ -1441,7 +1837,7 @@ async function startServer() {
                 selfId: nextUserId,
                 hasPassword:
                   !isPublicRoom(room.roomId) && accountDb.hasPrivateRoomPassword(room.roomId),
-                dailyImageQuota: buildDailyImageQuota(syncedUser),
+                dailyImageQuota: buildDailyImageQuota(syncedUser, room.roomId),
                 avatarUpdatedAt: accountDb.getAvatarUpdatedAt(getQuotaOwnerKey()),
                 snapshot: serializeRoom(room),
               });
@@ -1523,9 +1919,16 @@ async function startServer() {
         wasInInfoCenter = leavingUser ? isInsideInfoCenterAfkZone(leavingUser.x, leavingUser.y) : false;
         prevRoom.socketToUserId.delete(socket.id);
         prevRoom.socketCursorVisibility.delete(socket.id);
+        prevRoom.riftDeltaSocketIds.delete(socket.id);
+        closeRiftRawSocket(prevRoom, socket.id);
+        socket.leave(getRiftChannel(prevRoom.roomId));
         // Only remove user if no other active socket in this room owns the same userId
         const stillConnected = Array.from(prevRoom.socketToUserId.values()).includes(uid);
         if (!stillConnected) {
+          if (prevRoom.riftArena) {
+            prevRoom.riftArena.leavePlayer(uid);
+            stopRiftLoopIfEmpty(prevRoom);
+          }
           prevRoom.users.delete(uid);
           prevRoom.motionStates.delete(uid);
           prevRoom.dirtyPositions.delete(uid);
@@ -1614,11 +2017,46 @@ async function startServer() {
       return { wasInRoom: true, wasInInfoCenter };
     };
 
+    session.supersede = (incomingRoomId: string) => {
+      if (session.superseded) return;
+      session.superseded = true;
+      if (joinedRoomId) {
+        if (joinedRoomId === incomingRoomId) {
+          // Same room takeover: detach this old socket WITHOUT removing the character or emitting user:left
+          const prevRoom = rooms.get(joinedRoomId);
+          if (prevRoom) {
+            prevRoom.socketToUserId.delete(socket.id);
+            prevRoom.socketCursorVisibility.delete(socket.id);
+            prevRoom.riftDeltaSocketIds.delete(socket.id);
+            closeRiftRawSocket(prevRoom, socket.id);
+            socket.leave(getRiftChannel(prevRoom.roomId));
+          }
+          socket.leave(joinedRoomId);
+          joinedRoomId = null;
+          session.joinedRoomId = null;
+          socketEditGrant = null;
+        } else {
+          // Different room takeover: cleanly leave the old room so no ghost character remains there
+          leaveCurrentRoom();
+        }
+      }
+      socket.emit('server:session-replaced', {
+        reason: 'session_replaced',
+        message:
+          'Tài khoản hoặc phiên của bạn vừa được mở ở tab/thiết bị khác. Tab này đã tự ngắt kết nối để giữ 1 nhân vật duy nhất.',
+      });
+      const disconnectTimer = setTimeout(() => {
+        if (socket.connected) socket.disconnect(true);
+      }, 60);
+      disconnectTimer.unref?.();
+    };
+
     socket.on(
       'room:join',
       async (payload: {
         roomId: string;
         clientId?: string;
+        deviceId?: string;
         authToken?: string;
         password?: string;
         setPassword?: string;
@@ -1627,6 +2065,10 @@ async function startServer() {
         user: Omit<ChibiUser, 'id'>;
       }) => {
         if (!payload || typeof payload !== 'object' || !payload.user) return;
+        const normalizedDevice = normalizeClientDeviceId(payload.deviceId);
+        if (normalizedDevice) {
+          socketDeviceId = normalizedDevice;
+        }
         const cleanRoomId = sanitizeRoomId(payload.roomId);
         const pubRoom = isPublicRoom(cleanRoomId);
 
@@ -1636,11 +2078,13 @@ async function startServer() {
             authenticatedUser = verifiedFromJoin;
           }
         } else if (authenticatedUser) {
-          // Refresh live DB record (e.g. newly granted NÔTRI subscription or expiry)
+          // Refresh live DB record (e.g. newly granted NOTRI subscription or expiry)
           authenticatedUser = accountDb.getUserById(authenticatedUser.id) ?? authenticatedUser;
         }
 
-        const stableId = authenticatedUser ? authenticatedUser.id : socket.id;
+        const stableId = authenticatedUser
+          ? authenticatedUser.id
+          : resolveGuestDeviceUserId(socketDeviceId, socketIp, guestIdSalt) || socket.id;
         emitMembership();
 
         const joinCheck = antiBotGuard.evaluateRoomJoin(
@@ -1780,7 +2224,15 @@ async function startServer() {
           leaveCurrentRoom();
         }
 
+        supersedeOtherSocketsForUser(stableId, socket.id, room.roomId);
+        if (authenticatedUser && trackedAuthUserId !== authenticatedUser.id) {
+          unregisterUserSocket(trackedAuthUserId, socket.id);
+          trackedAuthUserId = authenticatedUser.id;
+          registerUserSocket(authenticatedUser.id, socket.id);
+        }
+
         activeUserId = stableId;
+        session.accountUserId = authenticatedUser?.id ?? null;
         joinedRoomId = room.roomId;
         session.joinedRoomId = room.roomId;
         session.lastActivityAt = Date.now();
@@ -1828,6 +2280,7 @@ async function startServer() {
           ...payload.user,
           id: activeUserId,
           username: authenticatedUser?.username,
+          xp: authenticatedUser?.xp ?? 0,
           isAdmin: Boolean(authenticatedUser?.isAdmin),
           isNotri,
           isNotriPro,
@@ -1864,7 +2317,7 @@ async function startServer() {
         socket.emit('room:state', {
           selfId: activeUserId,
           hasPassword: !pubRoom && accountDb.hasPrivateRoomPassword(room.roomId),
-          dailyImageQuota: buildDailyImageQuota(user),
+          dailyImageQuota: buildDailyImageQuota(user, room.roomId),
           avatarUpdatedAt: storedAvatarUpdatedAt,
           snapshot: serializeRoom(room),
         });
@@ -1964,6 +2417,77 @@ async function startServer() {
       if (typeof ack === 'function') {
         ack({ ok: true, serverTime: Date.now() });
       }
+    });
+
+    socket.on('reflux:state', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      socket.to(joinedRoomId).emit('reflux:state', payload);
+    });
+
+    socket.on('reflux:action', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      const room = rooms.get(joinedRoomId);
+      const uid = room ? getUserIdForSocket(room, socket.id) : socket.id;
+      const member = room && uid ? room.users.get(uid) : undefined;
+      socket.to(joinedRoomId).emit('reflux:action', {
+        ...(payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}),
+        sender: {
+          id: uid || socket.id,
+          name: member?.name || 'Member',
+          avatarId: member?.avatarId || 'nian',
+        },
+      });
+    });
+
+    socket.on('reflux:sync-request', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      const room = rooms.get(joinedRoomId);
+      const uid = room ? getUserIdForSocket(room, socket.id) : socket.id;
+      socket.to(joinedRoomId).emit('reflux:sync-request', {
+        ...(payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}),
+        requesterId: uid || socket.id,
+      });
+    });
+
+    socket.on('reflux:presence', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      socket.to(joinedRoomId).emit('reflux:presence', payload);
+    });
+
+    socket.on('reflux:cheer', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      const room = rooms.get(joinedRoomId);
+      const uid = room ? getUserIdForSocket(room, socket.id) : socket.id;
+      const member = room && uid ? room.users.get(uid) : undefined;
+      const raw = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+      const nowMs = Date.now();
+      io.to(joinedRoomId).emit('reflux:cheer', {
+        id: String(raw.id || `cheer_${nowMs}_${Math.random().toString(36).slice(2, 6)}`),
+        senderName: String(raw.senderName || member?.name || 'Spectator').slice(0, 48),
+        text: String(raw.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 80),
+        emoji: String(raw.emoji || '🍻').slice(0, 8),
+        createdAt: nowMs,
+      });
+    });
+
+    socket.on('reflux:chat', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      const room = rooms.get(joinedRoomId);
+      const uid = room ? getUserIdForSocket(room, socket.id) : socket.id;
+      const member = room && uid ? room.users.get(uid) : undefined;
+      const raw = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+      const text = String(raw.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 220);
+      if (!text) return;
+      const nowMs = Date.now();
+      io.to(joinedRoomId).emit('reflux:chat', {
+        id: String(raw.id || `rchat_${nowMs}_${Math.random().toString(36).slice(2, 6)}`),
+        senderId: uid || socket.id,
+        senderName: member?.name || 'Member',
+        avatarId: member?.avatarId || 'nian',
+        isSpectator: Boolean(raw.isSpectator),
+        text,
+        createdAt: nowMs,
+      });
     });
 
     socket.on(
@@ -2253,14 +2777,66 @@ async function startServer() {
       socket.to(joinedRoomId).emit('text:delete', id);
     });
 
+    socket.on(
+      'media:fetch',
+      (
+        payload: { mediaId?: string; preferAesGcm?: boolean },
+        ack?: (res: {
+          ok: boolean;
+          mode?: 'aes-gcm' | 'xstream';
+          nonceB64?: string;
+          salt?: string;
+          mimeType?: string;
+          body?: Buffer;
+          error?: string;
+        }) => void
+      ) => {
+        if (typeof ack !== 'function') return;
+        if (!joinedRoomId) {
+          ack({ ok: false, error: 'Chưa tham gia phòng.' });
+          return;
+        }
+        const mediaId = typeof payload?.mediaId === 'string' ? payload.mediaId.trim() : '';
+        const entry = mediaVault.getEntry(mediaId);
+        if (!entry) {
+          ack({ ok: false, error: 'Không tìm thấy dữ liệu hình ảnh.' });
+          return;
+        }
+        const preferAesGcm = payload?.preferAesGcm !== false;
+        const packet = mediaVault.encryptForTransport(mediaId, entry.payload, preferAesGcm);
+        ack({
+          ok: true,
+          mode: packet.mode,
+          nonceB64: packet.nonceB64,
+          salt: packet.salt,
+          mimeType: entry.mimeType,
+          body: packet.body,
+        });
+      }
+    );
+
     socket.on('image:upsert', async (item: BoardImageItem) => {
       if (!joinedRoomId) return;
       const room = rooms.get(joinedRoomId);
       if (!room) return;
       const uid = getUserIdForSocket(room, socket.id);
       const author = room.users.get(uid);
+      const rawId =
+        item && typeof item === 'object' ? sanitizeIdentifierId(item.id, 64) : '';
       const sanitized = sanitizeImageItemPayload(item, uid, author?.name || item?.authorName);
-      if (!sanitized) return;
+      if (!sanitized) {
+        console.warn(
+          `[media] image:upsert rejected (invalid payload) room=${room.roomId} id=${rawId} srcLen=${
+            typeof item?.src === 'string' ? item.src.length : 0
+          }`
+        );
+        socket.emit('image:rejected', {
+          rejectedId: rawId || undefined,
+          reason: 'invalid_payload',
+          message: 'Hình ảnh không hợp lệ hoặc vượt quá giới hạn dung lượng cho phép (tối đa 12MB).',
+        });
+        return;
+      }
       if (
         sanitized.src.toLowerCase().startsWith('data:image/') ||
         sanitized.src.startsWith('anva-media:v1:')
@@ -2294,10 +2870,27 @@ async function startServer() {
             }
           }
           const sealedUrl = mediaVault.sealDataImageOrEnvelope(sanitized.src, room.roomId);
-          if (sealedUrl) {
-            sanitized.src = sealedUrl;
+          if (!sealedUrl) {
+            console.warn(`[media] image:upsert failed to seal media room=${room.roomId} id=${sanitized.id}`);
+            socket.emit('image:rejected', {
+              rejectedId: sanitized.id,
+              reason: 'seal_failed',
+              message: 'Không thể mã hóa và lưu trữ hình ảnh lên máy chủ. Vui lòng thử lại.',
+            });
+            return;
           }
-        } catch {
+          sanitized.src = sealedUrl;
+        } catch (err) {
+          const errMsg =
+            err instanceof Error && err.message
+              ? err.message
+              : 'Kho lưu trữ hình ảnh tạm thời không khả dụng. Vui lòng thử lại sau.';
+          console.warn(`[media] image:upsert seal exception room=${room.roomId} id=${sanitized.id}:`, errMsg);
+          socket.emit('image:rejected', {
+            rejectedId: sanitized.id,
+            reason: 'vault_error',
+            message: errMsg,
+          });
           return;
         }
       }
@@ -2324,30 +2917,70 @@ async function startServer() {
         publicPersistence.scheduleSave(room);
         socket.to(joinedRoomId).emit('image:upsert', updated);
       } else {
-        if (room.images.length >= ANVA_CONFIG.security.maxImagesPerRoom) return;
+        if (room.images.length >= ANVA_CONFIG.security.maxImagesPerRoom) {
+          console.warn(`[media] image:upsert rejected (room full) room=${room.roomId} count=${room.images.length}`);
+          socket.emit('image:rejected', {
+            rejectedId: sanitized.id,
+            reason: 'room_full',
+            message: `Phòng đã đạt giới hạn tối đa ${ANVA_CONFIG.security.maxImagesPerRoom} hình ảnh. Hãy xóa bớt ảnh cũ trước khi thêm mới.`,
+          });
+          return;
+        }
         room.lastActiveAt = Date.now();
-        // Enforce 3 images/day limit for regular users (unlimited for Nôtri and Admin)
-        const hasUnlimitedImages = Boolean(
-          isAdminSession() || author?.isNotri || author?.isNotriPro || hasNotriAccess(author?.name)
-        );
-        if (!hasUnlimitedImages) {
+        // Enforce tiered Public room quotas (Private rooms & Admins are unlimited):
+        // Guest = 3/day, Logged-in = 5/5h, NOTRI = 50/5h, NOTRI PRO = 100/5h
+        const quota = buildDailyImageQuota(author, room.roomId);
+        if (!quota.unlimited) {
           const ownerKey = getQuotaOwnerKey();
-          const currentUsed = accountDb.getDailyImageUploadCount(ownerKey);
-          if (currentUsed >= REGULAR_DAILY_IMAGE_LIMIT) {
+          if (quota.used >= quota.limit) {
+            const isProAccount = Boolean(authenticatedUser?.isNotriPro || author?.isNotriPro);
+            const isNotriAccount = Boolean(authenticatedUser?.isNotri || author?.isNotri);
+            const remainingLabel =
+              quota.windowType === '5h' && quota.resetAt && quota.resetAt > Date.now()
+                ? ` (làm mới sau ${formatCooldownVietnamese(quota.resetAt - Date.now())})`
+                : '';
+            let limitMessage: string;
+            if (quota.windowType === 'daily') {
+              limitMessage = `Khách chưa đăng nhập chỉ được đăng tối đa ${REGULAR_DAILY_IMAGE_LIMIT} ảnh mỗi ngày ở phòng Public. Đăng nhập để nhận ${LOGGED_IN_PUBLIC_WINDOW_IMAGE_LIMIT} ảnh / 5 giờ hoặc nâng cấp NOTRI!`;
+            } else if (isProAccount) {
+              limitMessage = `Gói NOTRI PRO đã đạt hạn mức ${NOTRI_PRO_PUBLIC_WINDOW_IMAGE_LIMIT} ảnh / 5 giờ ở phòng Public${remainingLabel}. Bạn có thể tạo phòng riêng để đăng ảnh không giới hạn!`;
+            } else if (isNotriAccount) {
+              limitMessage = `Gói NOTRI đã đạt hạn mức ${NOTRI_PUBLIC_WINDOW_IMAGE_LIMIT} ảnh / 5 giờ ở phòng Public${remainingLabel}. Nâng cấp NOTRI PRO (${NOTRI_PRO_PUBLIC_WINDOW_IMAGE_LIMIT} ảnh / 5 giờ) hoặc tạo phòng riêng để đăng không giới hạn!`;
+            } else {
+              limitMessage = `Tài khoản thường chỉ được đăng tối đa ${LOGGED_IN_PUBLIC_WINDOW_IMAGE_LIMIT} ảnh / 5 giờ ở phòng Public${remainingLabel}. Nâng cấp NOTRI (${NOTRI_PUBLIC_WINDOW_IMAGE_LIMIT} ảnh / 5 giờ) hoặc tạo phòng riêng để đăng không giới hạn!`;
+            }
             socket.emit('image:daily-limit-reached', {
               rejectedId: sanitized.id,
-              used: currentUsed,
-              limit: REGULAR_DAILY_IMAGE_LIMIT,
-              message: `Người dùng thường chỉ được đăng tối đa ${REGULAR_DAILY_IMAGE_LIMIT} ảnh mỗi ngày. Nâng cấp NÔTRI để đăng ảnh không giới hạn!`,
+              used: quota.used,
+              limit: quota.limit,
+              windowType: quota.windowType,
+              resetAt: quota.resetAt ?? null,
+              canUpgrade: !isProAccount,
+              message: limitMessage,
             });
             return;
           }
-          const nextUsed = accountDb.incrementDailyImageUploadCount(ownerKey);
-          socket.emit('image:quota-updated', {
-            used: nextUsed,
-            limit: REGULAR_DAILY_IMAGE_LIMIT,
-            unlimited: false,
-          });
+          if (quota.windowType === '5h') {
+            const nextWin = accountDb.incrementWindowImageUploadCount(ownerKey);
+            socket.emit('image:quota-updated', {
+              used: nextWin.used,
+              limit: quota.limit,
+              unlimited: false,
+              windowType: '5h',
+              resetAt: nextWin.resetAt,
+              isPrivateRoom: false,
+            });
+          } else {
+            const nextUsed = accountDb.incrementDailyImageUploadCount(ownerKey);
+            socket.emit('image:quota-updated', {
+              used: nextUsed,
+              limit: quota.limit,
+              unlimited: false,
+              windowType: 'daily',
+              resetAt: null,
+              isPrivateRoom: false,
+            });
+          }
         }
         const authorHandle = authenticatedUser
           ? `@${authenticatedUser.username}`
@@ -2691,7 +3324,7 @@ async function startServer() {
         publicPersistence.scheduleSave(room);
         socket.to(joinedRoomId).emit('barrier:upsert', updated);
       } else {
-        // Barrier creation is temporarily locked to Nôtri / Nôtri Pro users
+        // Barrier creation is temporarily locked to NOTRI / NOTRI Pro users
         socket.emit('barrier:locked', {
           rejectedId: sanitized.id,
           message: BARRIER_LOCKED_MESSAGE,
@@ -2842,6 +3475,12 @@ async function startServer() {
           .slice(0, ANVA_CONFIG.security.maxBarriersPerRoom)
           .map((b) => sanitizeBarrierItemPayload(b, b?.authorId || uid, b?.authorName || authorName))
           .filter((x): x is BarrierZoneItem => Boolean(x));
+
+        room.title = cleanTitle;
+        room.strokes = cleanStrokes;
+        room.texts = cleanTexts;
+        room.images = cleanImages;
+        pruneOrphanImageInteractions(room);
         const cleanInfoCenter =
           'infoCenter' in payload
             ? sanitizeInfoCenterNotice(payload.infoCenter, {
@@ -2849,12 +3488,6 @@ async function startServer() {
                 updatedAt: Date.now(),
               })
             : room.infoCenter;
-
-        room.title = cleanTitle;
-        room.strokes = cleanStrokes;
-        room.texts = cleanTexts;
-        room.images = cleanImages;
-        pruneOrphanImageInteractions(room);
         room.shapes = cleanShapes;
         room.barriers = cleanBarriers;
         room.infoCenter = cleanInfoCenter;
@@ -3007,6 +3640,10 @@ async function startServer() {
 
       for (const peerSocketId of room.socketToUserId.keys()) {
         if (peerSocketId === socket.id) continue;
+        // Skip players currently in Spatial Rift so whiteboard cursors never cause link bufferbloat
+        if (room.riftDeltaSocketIds.has(peerSocketId) || room.riftRawSockets.has(peerSocketId)) {
+          continue;
+        }
         const recipientMode =
           room.socketCursorVisibility.get(peerSocketId) ??
           ANVA_CONFIG.roomTools.defaultCursorVisibility;
@@ -3066,6 +3703,7 @@ async function startServer() {
         ...patch,
         id: uid,
         username: authenticatedUser?.username ?? current.username,
+        xp: authenticatedUser?.xp ?? current.xp ?? 0,
         isAdmin: Boolean(authenticatedUser?.isAdmin),
         isNotri: nextIsNotri,
         isNotriPro: nextIsNotriPro,
@@ -3097,7 +3735,7 @@ async function startServer() {
         y: nextY,
       };
       room.users.set(uid, updated);
-      socket.emit('image:quota-updated', buildDailyImageQuota(updated));
+      socket.emit('image:quota-updated', buildDailyImageQuota(updated, room.roomId));
       if (updated.name !== current.name) {
         accountDb.updateImageHeartUserName(room.roomId, uid, updated.name);
         for (const rec of room.imageInteractions.values()) {
@@ -3117,7 +3755,7 @@ async function startServer() {
       });
     });
 
-    // NÔTRI Premium Customization & Custom Avatar Upload (strict image magic-bytes, <=2MB, <=2000x2000, unlimited for NÔTRI)
+    // NOTRI Premium Customization & Custom Avatar Upload (strict image magic-bytes, <=2MB, <=2000x2000, unlimited for NOTRI)
     socket.on(
       'notri:update-style',
       async (
@@ -3153,7 +3791,7 @@ async function startServer() {
         const uid = getUserIdForSocket(room, socket.id);
         const current = room.users.get(uid);
         if (!current || !hasNotriAccess(current.name, { isNotri: current.isNotri, isNotriPro: current.isNotriPro })) {
-          reply({ ok: false, error: 'Chỉ dành cho người dùng có Nôtri hoặc Nôtri Pro' });
+          reply({ ok: false, error: 'Chỉ dành cho người dùng có NOTRI hoặc NOTRI Pro' });
           return;
         }
 
@@ -3162,7 +3800,7 @@ async function startServer() {
         let nextAvatarUpdatedAt: number | null = accountDb.getAvatarUpdatedAt(ownerKey);
 
         if (payload?.newAvatarDataUrl !== undefined) {
-          // Unlimited avatar changes for all NÔTRI & NÔTRI Pro members
+          // Unlimited avatar changes for all NOTRI & NOTRI Pro members
           if (payload.newAvatarDataUrl === null) {
             nextAvatarUrl = null;
             nextAvatarUpdatedAt = Date.now();
@@ -3225,33 +3863,389 @@ async function startServer() {
       }
     );
 
-    // Live Pro Drawing status, real-time cursor/tool status, viewer tracking & ephemeral session chat
-    socket.on('pro:status', (payload: { active?: boolean; canvasWidth?: number; canvasHeight?: number }) => {
+    // Live Anva Studio / Anva Design status, real-time cursor/tool status, viewer tracking & ephemeral session chat
+    socket.on(
+      'pro:status',
+      (payload: { active?: boolean; mode?: ProActivityMode; canvasWidth?: number; canvasHeight?: number }) => {
+        if (!joinedRoomId) return;
+        const room = rooms.get(joinedRoomId);
+        if (!room) return;
+        const uid = getUserIdForSocket(room, socket.id);
+        const current = room.users.get(uid);
+        if (!current) return;
+        const active = Boolean(payload?.active);
+        const mode: ProActivityMode = payload?.mode === 'design' ? 'design' : 'studio';
+        current.isProDrawing = active;
+        current.proActivityMode = active ? mode : undefined;
+        if (active) {
+          const liveSession = getOrCreateProSession(room, uid);
+          if (payload?.canvasWidth) {
+            liveSession.canvasWidth = sanitizeFiniteNumber(payload.canvasWidth, 1280, 256, 4096);
+          }
+          if (payload?.canvasHeight) {
+            liveSession.canvasHeight = sanitizeFiniteNumber(payload.canvasHeight, 800, 256, 4096);
+          }
+        } else {
+          endArtistProSession(room, uid);
+        }
+        io.to(joinedRoomId).emit('avatar:updated', {
+          user: current,
+          hostId: room.hostId,
+          firstUserId: room.firstUserId,
+        });
+        io.to(joinedRoomId).emit('pro:status-changed', {
+          userId: uid,
+          active,
+          mode: active ? mode : undefined,
+        });
+      }
+    );
+
+    // Secret Spatial Rift Mini-Game (Cloud Run offloaded when RIFT_CLOUD_WS_URL is configured;
+    // player always remains online in Public Room earning normal +1 XP/min, and results persist to SQLite on exit!)
+    socket.on(
+      'rift:join',
+      (
+        arg1?:
+          | { delta?: boolean; preferCloud?: boolean; customAvatarUrl?: string | null }
+          | ((res: {
+              ok: boolean;
+              mode?: 'cloud' | 'local';
+              selfId?: string;
+              snapshot?: ReturnType<RiftArenaEngine['getSnapshot']>;
+              deltaMode?: boolean;
+              tickMs?: number;
+              wsTicket?: string;
+              cloudWsUrl?: string;
+              cloudTicket?: string;
+              error?: string;
+            }) => void),
+        arg2?: (res: {
+          ok: boolean;
+          mode?: 'cloud' | 'local';
+          selfId?: string;
+          snapshot?: ReturnType<RiftArenaEngine['getSnapshot']>;
+          deltaMode?: boolean;
+          tickMs?: number;
+          wsTicket?: string;
+          cloudWsUrl?: string;
+          cloudTicket?: string;
+          error?: string;
+        }) => void
+      ) => {
+        const opts = typeof arg1 === 'object' && arg1 !== null ? arg1 : undefined;
+        const ack = typeof arg1 === 'function' ? arg1 : arg2;
+        const reply = (res: {
+          ok: boolean;
+          mode?: 'cloud' | 'local';
+          selfId?: string;
+          snapshot?: ReturnType<RiftArenaEngine['getSnapshot']>;
+          deltaMode?: boolean;
+          tickMs?: number;
+          wsTicket?: string;
+          cloudWsUrl?: string;
+          cloudTicket?: string;
+          error?: string;
+        }) => {
+          if (typeof ack === 'function') ack(res);
+        };
+        if (!joinedRoomId) {
+          reply({ ok: false, error: 'Chưa kết nối vào phòng.' });
+          return;
+        }
+        const room = rooms.get(joinedRoomId);
+        if (!room || !isPublicRoom(room.roomId)) {
+          reply({ ok: false, error: 'Khe nứt không gian chỉ mở tại các phòng Public.' });
+          return;
+        }
+        const uid = getUserIdForSocket(room, socket.id);
+        const current = room.users.get(uid);
+        if (!current) {
+          reply({ ok: false, error: 'Không tìm thấy nhân vật trong phòng.' });
+          return;
+        }
+
+        // Sync real player avatar cleanly (fresh DB account avatar -> live room avatar -> safe Google photo fallback)
+        const freshAccount = authenticatedUser ? accountDb.getUserById(authenticatedUser.id) : null;
+        let resolvedCustomAvatar: string | null =
+          freshAccount?.customAvatarUrl ?? current.customAvatarUrl ?? null;
+        if (!resolvedCustomAvatar && typeof opts?.customAvatarUrl === 'string') {
+          const candidate = opts.customAvatarUrl.trim();
+          if (
+            /^https:\/\/[a-z0-9.-]*googleusercontent\.com\/[^\s<>"']{4,512}$/i.test(candidate)
+          ) {
+            resolvedCustomAvatar = candidate;
+          }
+        }
+        if (resolvedCustomAvatar !== (current.customAvatarUrl ?? null)) {
+          current.customAvatarUrl = resolvedCustomAvatar;
+        }
+
+        // Stay online in Public Room (normal +1 XP/min, never Pro drawing +2 XP/min)
+        if (current.isProDrawing) {
+          current.isProDrawing = false;
+          current.proActivityMode = undefined;
+          endArtistProSession(room, uid);
+          io.to(room.roomId).emit('pro:status-changed', {
+            userId: uid,
+            active: false,
+            mode: undefined,
+          });
+        }
+        current.inRift = true;
+        current.isMoving = false;
+
+        // Always join rift channel to suppress heavy room whiteboard broadcasts (bufferbloat protection)
+        socket.join(getRiftChannel(room.roomId));
+        io.to(room.roomId).emit('avatar:updated', {
+          user: current,
+          hostId: room.hostId,
+          firstUserId: room.firstUserId,
+        });
+
+        // CLOUD RUN MODE: offload 100% of Rift game state, physics & 30Hz ticks to Google Cloud Run!
+        if (isRiftCloudEnabled && opts?.preferCloud !== false) {
+          const nowMs = Date.now();
+          const cloudTicket = signRiftCloudTicket(
+            {
+              sid: createRiftSessionId(),
+              uid,
+              roomId: room.roomId,
+              name: current.name,
+              avatarId: current.avatarId,
+              customAvatarUrl: resolvedCustomAvatar,
+              color: current.color,
+              isNotri: Boolean(current.isNotri),
+              isNotriPro: Boolean(current.isNotriPro),
+              notriStyle: current.notriStyle ?? null,
+              isAccount: Boolean(authenticatedUser),
+              iat: nowMs,
+              exp: nowMs + 45_000,
+            },
+            riftCloudSecret
+          );
+          reply({
+            ok: true,
+            mode: 'cloud',
+            selfId: uid,
+            cloudWsUrl: riftCloudWsUrl,
+            cloudTicket,
+            deltaMode: true,
+            tickMs: RIFT_TICK_MS,
+          });
+          return;
+        }
+
+        // LOCAL VPS FALLBACK MODE (dev / when RIFT_CLOUD_WS_URL is unset)
+        const arena = ensureRiftArenaRunning(room);
+        arena.joinPlayer({
+          id: uid,
+          name: current.name,
+          avatarId: current.avatarId,
+          customAvatarUrl: resolvedCustomAvatar,
+          color: current.color,
+          isNotri: Boolean(current.isNotri),
+          isNotriPro: Boolean(current.isNotriPro),
+          notriStyle: current.notriStyle,
+        });
+
+        const useDelta = Boolean(opts?.delta);
+        if (useDelta) {
+          room.riftDeltaSocketIds.add(socket.id);
+        } else {
+          room.riftDeltaSocketIds.delete(socket.id);
+        }
+
+        const snapshot = arena.getSnapshotForPlayer(uid, useDelta);
+        let wsTicket: string | undefined;
+        if (useDelta) {
+          const nowTs = Date.now();
+          if (riftWsTickets.size > 64) {
+            for (const [k, v] of riftWsTickets.entries()) {
+              if (v.expiresAt < nowTs) riftWsTickets.delete(k);
+            }
+          }
+          wsTicket = crypto.randomBytes(18).toString('base64url');
+          riftWsTickets.set(wsTicket, {
+            roomId: room.roomId,
+            userId: uid,
+            socketId: socket.id,
+            expiresAt: nowTs + 30_000,
+          });
+        }
+        reply({
+          ok: true,
+          mode: 'local',
+          selfId: uid,
+          snapshot,
+          deltaMode: useDelta,
+          tickMs: RIFT_TICK_MS,
+          wsTicket,
+        });
+      }
+    );
+
+    socket.on(
+      'rift:leave',
+      (
+        payload?: { returnX?: number; returnY?: number; signedResult?: string },
+        ack?: (res: { ok: boolean; x?: number; y?: number; savedResult?: boolean }) => void
+      ) => {
+        const reply = (res: { ok: boolean; x?: number; y?: number; savedResult?: boolean }) => {
+          if (typeof ack === 'function') ack(res);
+        };
+        if (!joinedRoomId) {
+          reply({ ok: false });
+          return;
+        }
+        const room = rooms.get(joinedRoomId);
+        if (!room) {
+          reply({ ok: false });
+          return;
+        }
+        const uid = getUserIdForSocket(room, socket.id);
+        room.riftDeltaSocketIds.delete(socket.id);
+        closeRiftRawSocket(room, socket.id);
+        socket.leave(getRiftChannel(room.roomId));
+
+        let savedResult = false;
+        // 1. Verify & persist Cloud Run signed receipt if relayed by client (idempotent with webhook!)
+        if (typeof payload?.signedResult === 'string' && riftCloudSecret.length >= 16) {
+          const verified = verifyRiftResultReceipt(payload.signedResult, riftCloudSecret);
+          if (verified && verified.uid === uid) {
+            accountDb.recordRiftSessionResult(verified);
+            savedResult = true;
+          }
+        }
+
+        // 2. If local Rift was active, also persist its session result cleanly before removing player
+        if (room.riftArena) {
+          if (!savedResult) {
+            const localStats = room.riftArena.getPlayerSessionStats(uid);
+            if (localStats) {
+              accountDb.recordRiftSessionResult({
+                sid: createRiftSessionId(),
+                uid,
+                roomId: room.roomId,
+                playerName: localStats.playerName,
+                peakMass: localStats.peakMass,
+                finalMass: localStats.finalMass,
+                gameXp: localStats.gameXp,
+                gameTier: localStats.gameTier,
+                kills: localStats.kills,
+                deaths: localStats.deaths,
+                durationSec: localStats.durationSec,
+                endedAt: Date.now(),
+              });
+              savedResult = true;
+            }
+          }
+          room.riftArena.leavePlayer(uid);
+          stopRiftLoopIfEmpty(room);
+        }
+
+        const current = room.users.get(uid);
+        if (current) {
+          const reqX =
+            typeof payload?.returnX === 'number' && Number.isFinite(payload.returnX)
+              ? Math.max(RIFT_RETURN_MIN_X, Math.min(RIFT_RETURN_MAX_X, payload.returnX))
+              : RIFT_RETURN_DEFAULT_X;
+          const reqY =
+            typeof payload?.returnY === 'number' && Number.isFinite(payload.returnY)
+              ? Math.max(RIFT_RETURN_MIN_Y, Math.min(RIFT_RETURN_MAX_Y, payload.returnY))
+              : RIFT_RETURN_DEFAULT_Y;
+          const safeReturn = findNearestWalkablePoint(reqX, reqY, INFO_CENTER_OBSTACLES);
+          current.inRift = false;
+          current.x = safeReturn.x;
+          current.y = safeReturn.y;
+          current.isMoving = false;
+
+          const motion = room.motionStates.get(uid);
+          if (motion) {
+            motion.x = safeReturn.x;
+            motion.y = safeReturn.y;
+            motion.kind = 'idle';
+          }
+          io.to(room.roomId).emit('avatar:updated', {
+            user: current,
+            hostId: room.hostId,
+            firstUserId: room.firstUserId,
+          });
+          reply({ ok: true, x: safeReturn.x, y: safeReturn.y, savedResult });
+          return;
+        }
+        reply({ ok: true, savedResult });
+      }
+    );
+
+    const parseRiftCoords = (
+      payload?: { x?: number; y?: number } | [number, number]
+    ): [number, number] | null => {
+      if (Array.isArray(payload) && payload.length >= 2) {
+        const x = payload[0];
+        const y = payload[1];
+        if (typeof x === 'number' && typeof y === 'number') return [x, y];
+      } else if (payload && typeof payload === 'object') {
+        const { x, y } = payload as { x?: number; y?: number };
+        if (typeof x === 'number' && typeof y === 'number') return [x, y];
+      }
+      return null;
+    };
+
+    socket.on('rift:input', (payload?: { x?: number; y?: number } | [number, number]) => {
       if (!joinedRoomId) return;
       const room = rooms.get(joinedRoomId);
-      if (!room) return;
+      if (!room?.riftArena) return;
       const uid = getUserIdForSocket(room, socket.id);
-      const current = room.users.get(uid);
-      if (!current) return;
-      const active = Boolean(payload?.active);
-      current.isProDrawing = active;
-      if (active) {
-        const liveSession = getOrCreateProSession(room, uid);
-        if (payload?.canvasWidth) {
-          liveSession.canvasWidth = sanitizeFiniteNumber(payload.canvasWidth, 1280, 256, 4096);
-        }
-        if (payload?.canvasHeight) {
-          liveSession.canvasHeight = sanitizeFiniteNumber(payload.canvasHeight, 800, 256, 4096);
-        }
-      } else {
-        endArtistProSession(room, uid);
+      const coords = parseRiftCoords(payload);
+      if (coords) {
+        room.riftArena.setPlayerInput(uid, coords[0], coords[1]);
       }
-      io.to(joinedRoomId).emit('avatar:updated', {
-        user: current,
-        hostId: room.hostId,
-        firstUserId: room.firstUserId,
-      });
-      io.to(joinedRoomId).emit('pro:status-changed', { userId: uid, active });
+    });
+
+    socket.on('rift:split', (payload?: { x?: number; y?: number } | [number, number]) => {
+      if (!joinedRoomId) return;
+      const room = rooms.get(joinedRoomId);
+      if (!room?.riftArena) return;
+      const uid = getUserIdForSocket(room, socket.id);
+      const coords = parseRiftCoords(payload);
+      if (coords) {
+        room.riftArena.setPlayerInput(uid, coords[0], coords[1]);
+      }
+      room.riftArena.splitPlayer(uid);
+    });
+
+    socket.on('rift:eject', (payload?: { x?: number; y?: number } | [number, number]) => {
+      if (!joinedRoomId) return;
+      const room = rooms.get(joinedRoomId);
+      if (!room?.riftArena) return;
+      const uid = getUserIdForSocket(room, socket.id);
+      const coords = parseRiftCoords(payload);
+      if (coords) {
+        room.riftArena.setPlayerInput(uid, coords[0], coords[1]);
+      }
+      room.riftArena.ejectPlayerMass(uid);
+    });
+
+    socket.on('rift:ping', (_clientTs?: number, ack?: (serverTs: number) => void) => {
+      if (typeof ack === 'function') ack(Date.now());
+    });
+
+    socket.on('rift:respawn', (ack?: (res: { ok: boolean }) => void) => {
+      const reply = (ok: boolean) => {
+        if (typeof ack === 'function') ack({ ok });
+      };
+      if (!joinedRoomId) {
+        reply(false);
+        return;
+      }
+      const room = rooms.get(joinedRoomId);
+      if (!room?.riftArena) {
+        reply(false);
+        return;
+      }
+      const uid = getUserIdForSocket(room, socket.id);
+      reply(room.riftArena.respawnPlayer(uid));
     });
 
     socket.on(
@@ -3287,7 +4281,8 @@ async function startServer() {
         liveSession.canvasWidth = canvasWidth;
         liveSession.canvasHeight = canvasHeight;
         room.proPreviews.set(uid, { dataUrl: safeUrl, updatedAt, canvasWidth, canvasHeight });
-        socket.to(joinedRoomId).emit('pro:preview', {
+        // Exclude Rift players from heavy 100–650KB Pro Live preview frames to prevent ISP/tunnel bufferbloat
+        socket.to(joinedRoomId).except(getRiftChannel(joinedRoomId)).emit('pro:preview', {
           userId: uid,
           dataUrl: safeUrl,
           updatedAt,
@@ -3336,7 +4331,7 @@ async function startServer() {
         toolStatus: toolStatus ?? liveSession.toolStatus ?? undefined,
       };
       liveSession.cursor = packet;
-      socket.to(joinedRoomId).emit('pro:cursor', packet);
+      socket.to(joinedRoomId).except(getRiftChannel(joinedRoomId)).emit('pro:cursor', packet);
     });
 
     socket.on(
@@ -3392,12 +4387,35 @@ async function startServer() {
         if (target?.isProDrawing) {
           liveSession = getOrCreateProSession(room, targetId);
           if (viewerUid !== targetId && viewerUser) {
+            const wasAlreadyViewing = liveSession.viewers.has(viewerUid);
             liveSession.viewers.set(viewerUid, {
               userId: viewerUid,
+              username: viewerUser.username,
               name: viewerUser.name,
               avatarId: viewerUser.avatarId,
             });
             emitProViewersUpdated(room, targetId, liveSession);
+            if (!wasAlreadyViewing) {
+              const viewerHandle = viewerUser.username
+                ? `@${viewerUser.username}`
+                : `@${viewerUser.name.replace(/^@+/, '')}`;
+              const joinMsg: ProLiveChatMessage = {
+                id: `plive_join_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                artistId: targetId,
+                userId: viewerUid,
+                userName: viewerUser.name,
+                senderHandle: viewerHandle,
+                avatarId: viewerUser.avatarId,
+                text: `${viewerHandle} vừa vào phòng xem live vẽ`,
+                createdAt: Date.now(),
+                isSystem: true,
+              };
+              liveSession.messages.push(joinMsg);
+              if (liveSession.messages.length > 80) {
+                liveSession.messages = liveSession.messages.slice(-80);
+              }
+              io.to(joinedRoomId).emit('pro:live-chat-message', joinMsg);
+            }
           }
         }
 
@@ -3449,6 +4467,12 @@ async function startServer() {
       if (!cleanText) return;
 
       const liveSession = getOrCreateProSession(room, artistId);
+      const senderIsNotri = Boolean(
+        sender && hasNotriAccess(sender.name, { isNotri: sender.isNotri, isNotriPro: sender.isNotriPro })
+      );
+      const senderHandle = sender?.username
+        ? `@${sender.username}`
+        : `@${(sender?.name || 'Khách').replace(/^@+/, '')}`;
       const msg: ProLiveChatMessage = {
         id:
           sanitizeIdentifierId(payload.id, 64) ||
@@ -3456,10 +4480,13 @@ async function startServer() {
         artistId,
         userId: uid,
         userName: sender?.name || 'Thành viên',
+        senderHandle,
         avatarId: sender?.avatarId || 'nian',
         text: cleanText,
         createdAt: Date.now(),
         isArtist: uid === artistId,
+        isNotri: senderIsNotri,
+        notriStyle: senderIsNotri ? sender?.notriStyle : undefined,
       };
       liveSession.messages.push(msg);
       if (liveSession.messages.length > 80) {
@@ -3688,6 +4715,114 @@ async function startServer() {
       const cleanText = sanitizeChatText(payload?.text);
       if (!cleanText) return;
 
+      const easterCmd = parseEasterChatCommand(cleanText);
+      if (easterCmd.isCommand) {
+        if (!authenticatedUser) {
+          socket.emit('easter:feedback', {
+            ok: false,
+            outcome: 'auth-required',
+            message: 'Vui lòng đăng nhập tài khoản Anva để dùng mã bí mật.',
+          });
+          return;
+        }
+        if (!easterCmd.code) {
+          socket.emit('easter:feedback', {
+            ok: false,
+            outcome: 'invalid',
+            message: 'Cú pháp: /code MÃ-BÍ-MẬT (ví dụ: /code ANVA-7K2Q).',
+          });
+          return;
+        }
+        const redeemRes = accountDb.easterEggs.redeem(authenticatedUser.id, easterCmd.code);
+        if (redeemRes.outcome === 'redeemed') {
+          const freshAccount = accountDb.getUserById(authenticatedUser.id) ?? authenticatedUser;
+          authenticatedUser = freshAccount;
+          if (sender) sender.xp = freshAccount.xp;
+          const egg = getEasterEgg(redeemRes.eggId);
+          const eggName = egg ? `${egg.icon} ${egg.nameVi}` : redeemRes.eggId;
+          const xpText = redeemRes.xpReward > 0 ? ` (+${redeemRes.xpReward} XP)` : '';
+
+          io.to(joinedRoomId).emit('user:xp-updated', {
+            userId: freshAccount.id,
+            xp: freshAccount.xp,
+          });
+          socket.emit('easter:feedback', {
+            ok: true,
+            outcome: 'redeemed',
+            eggId: redeemRes.eggId,
+            xpReward: redeemRes.xpReward,
+            xp: freshAccount.xp,
+            unlockedEggIds: redeemRes.unlockedEggIds,
+            message: `Bạn vừa mở khóa bí mật ${eggName}${xpText}!`,
+          });
+          io.to(joinedRoomId).emit('easter:unlocked', {
+            userId: uid,
+            accountId: freshAccount.id,
+            username: freshAccount.username,
+            displayName: sender?.name || freshAccount.displayName,
+            eggId: redeemRes.eggId,
+            xpReward: redeemRes.xpReward,
+            unlockedCount: redeemRes.unlockedEggIds.length,
+            totalCount: EASTER_EGG_TOTAL,
+          });
+          const senderIsNotri = Boolean(
+            sender && hasNotriAccess(sender.name, { isNotri: sender.isNotri, isNotriPro: sender.isNotriPro })
+          );
+          const announceMsg: ChatMessage = {
+            id: `chat_easter_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            userId: uid,
+            userName: sender?.name || freshAccount.displayName,
+            avatarId: sender?.avatarId || freshAccount.avatarId || 'nian',
+            customAvatarUrl: sender?.customAvatarUrl ?? freshAccount.customAvatarUrl ?? null,
+            isAdmin: Boolean(sender?.isAdmin || freshAccount.isAdmin),
+            isNotri: senderIsNotri,
+            notriStyle: senderIsNotri ? sender?.notriStyle : undefined,
+            text: `@${freshAccount.username} vừa tìm ra bí mật ${eggName}${xpText}! (${redeemRes.unlockedEggIds.length}/${EASTER_EGG_TOTAL})`,
+            createdAt: Date.now(),
+            easterEggAnnouncement: {
+              eggId: redeemRes.eggId,
+              username: freshAccount.username,
+              xpReward: redeemRes.xpReward,
+              unlockedCount: redeemRes.unlockedEggIds.length,
+              totalCount: EASTER_EGG_TOTAL,
+            },
+          };
+          room.chatMessages.push(announceMsg);
+          if (room.chatMessages.length > 100) {
+            room.chatMessages = room.chatMessages.slice(-100);
+          }
+          io.to(joinedRoomId).emit('chat:message', announceMsg);
+          publishNotice(
+            freshAccount.id,
+            'system',
+            `Bạn vừa mở khóa bí mật ${eggName}${xpText} (${redeemRes.unlockedEggIds.length}/${EASTER_EGG_TOTAL}).`
+          );
+          return;
+        }
+
+        const feedbackMessage =
+          redeemRes.outcome === 'rate-limited'
+            ? `Bạn nhập sai quá nhiều lần. Vui lòng thử lại sau ${Math.max(1, Math.ceil(redeemRes.retryAfterMs / 60000))} phút.`
+            : redeemRes.outcome === 'inactive'
+            ? 'Mã bí mật này hiện đang bị tắt.'
+            : redeemRes.outcome === 'expired'
+            ? 'Mã bí mật này đã hết hạn.'
+            : redeemRes.outcome === 'exhausted'
+            ? 'Mã bí mật này đã hết lượt sử dụng.'
+            : redeemRes.outcome === 'already-used'
+            ? 'Tài khoản của bạn đã sử dụng mã này rồi.'
+            : redeemRes.outcome === 'already-owned'
+            ? 'Bạn đã mở khóa bí mật này rồi.'
+            : 'Mã bí mật không hợp lệ hoặc không tồn tại.';
+
+        socket.emit('easter:feedback', {
+          ok: false,
+          outcome: redeemRes.outcome,
+          message: feedbackMessage,
+        });
+        return;
+      }
+
       const senderIsNotri = Boolean(
         sender && hasNotriAccess(sender.name, { isNotri: sender.isNotri, isNotriPro: sender.isNotriPro })
       );
@@ -3744,7 +4879,7 @@ async function startServer() {
         if (!sender || !senderIsNotri) {
           reply({
             ok: false,
-            error: 'Chỉ thành viên NÔTRI hoặc NÔTRI Pro mới có thể thêm nhạc YouTube/Spotify/SoundCloud.',
+            error: 'Chỉ thành viên NOTRI hoặc NOTRI Pro mới có thể thêm nhạc YouTube/Spotify/SoundCloud.',
           });
           return;
         }
@@ -3784,7 +4919,9 @@ async function startServer() {
 
         const isSpotifyCollection =
           parsed.platform === 'spotify' &&
-          (parsed.spotifyKind === 'playlist' || parsed.spotifyKind === 'album');
+          (parsed.spotifyKind === 'playlist' ||
+            parsed.spotifyKind === 'album' ||
+            parsed.spotifyKind === 'artist');
         const isSoundCloudCollection =
           parsed.platform === 'soundcloud' && parsed.soundcloudKind === 'playlist';
         const requestedPlayMode: PlaylistPlayMode =
@@ -3793,12 +4930,12 @@ async function startServer() {
         let track: RoomMusicTrack;
         let playlistRuntime: ServerPlaylistRuntime | null = null;
 
-        if (
-          (isSpotifyCollection && (parsed.spotifyKind === 'playlist' || parsed.spotifyKind === 'album')) ||
-          isSoundCloudCollection
-        ) {
+        if (isSpotifyCollection || isSoundCloudCollection) {
           const playlist = isSpotifyCollection
-            ? await fetchSpotifyPlaylist(parsed.spotifyKind as 'playlist' | 'album', parsed.sourceId)
+            ? await fetchSpotifyPlaylist(
+                parsed.spotifyKind as 'playlist' | 'album' | 'artist',
+                parsed.sourceId
+              )
             : await fetchSoundCloudPlaylist(parsed.canonicalUrl);
           const liveRoomCheck = rooms.get(activeRoomId);
           if (!liveRoomCheck) {
@@ -4130,7 +5267,7 @@ async function startServer() {
 
     socket.on('disconnect', () => {
       const { wasInRoom, wasInInfoCenter } = leaveCurrentRoom();
-      if (wasInRoom && wasInInfoCenter && !session.kickedForAfk) {
+      if (wasInRoom && wasInInfoCenter && !session.kickedForAfk && !session.superseded) {
         antiBotGuard.recordIdleViolation(
           socketIp,
           session.realActionCount,
@@ -4236,7 +5373,8 @@ async function startServer() {
       if (room.dirtyPositions.size === 0) continue;
       const batch = Array.from(room.dirtyPositions.values());
       room.dirtyPositions.clear();
-      io.to(room.roomId).emit('world:positions', buildWorldPositionsPacket(batch));
+      // Exclude Rift players from high-frequency board character ticks to eliminate tunnel bufferbloat
+      io.to(room.roomId).except(getRiftChannel(room.roomId)).emit('world:positions', buildWorldPositionsPacket(batch));
     }
   }, SERVER_POSITION_TICK_MS);
 
@@ -4289,6 +5427,44 @@ async function startServer() {
     }
   }, guestImageSweepMs).unref?.();
 
+  // Periodic 1-minute server-authoritative XP reward for logged-in members in the world
+  // (+1 XP/min normal, +2 XP/min Pro drawing; x1.5 NOTRI, x2 NOTRI PRO)
+  const xpTickMs = (() => {
+    const raw = Number(process.env.ANVA_XP_TICK_MS);
+    return Number.isFinite(raw) && raw >= 50 ? Math.floor(raw) : 60 * 1000;
+  })();
+  setInterval(() => {
+    const rewardedAccounts = new Set<string>();
+    for (const session of Array.from(activeSessions.values())) {
+      if (session.kickedForAfk || !session.joinedRoomId || !session.accountUserId) continue;
+      if (rewardedAccounts.has(session.accountUserId)) continue;
+      const room = rooms.get(session.joinedRoomId);
+      if (!room) continue;
+      const uid = getUserIdForSocket(room, session.socket.id);
+      const roomUser = room.users.get(uid);
+      if (!roomUser) continue;
+      const liveAccount = accountDb.getUserById(session.accountUserId);
+      if (!liveAccount) continue;
+      rewardedAccounts.add(liveAccount.id);
+
+      const xpGain = getXpGainPerMinute({
+        isProDrawing: Boolean(roomUser.isProDrawing),
+        isNotri: Boolean(liveAccount.isNotri),
+        isNotriPro: Boolean(liveAccount.isNotriPro),
+      });
+      const updatedAccount = accountDb.addUserXp(liveAccount.id, xpGain);
+      if (!updatedAccount) continue;
+
+      roomUser.xp = updatedAccount.xp;
+      const payload = { userId: updatedAccount.id, xp: updatedAccount.xp };
+      if (roomUser.isProDrawing) {
+        io.to(room.roomId).emit('user:xp-updated', payload);
+      } else {
+        session.socket.emit('user:xp-updated', payload);
+      }
+    }
+  }, xpTickMs).unref?.();
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -4312,7 +5488,14 @@ async function startServer() {
   const HOST = (process.env.HOST || '127.0.0.1').trim() || '127.0.0.1';
   httpServer.listen(PORT, HOST, () => {
     console.log(`Anva World server listening on http://${HOST}:${PORT}`);
+    void warmupNsfwModels();
   });
+
+  const cleanShutdown = () => {
+    void disposeNsfwWorker().finally(() => process.exit(0));
+  };
+  process.once('SIGTERM', cleanShutdown);
+  process.once('SIGINT', cleanShutdown);
 }
 
 startServer().catch((err) => {

@@ -1,14 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Crosshair, Mic, Paintbrush } from 'lucide-react';
+import { Crosshair, LayoutTemplate, Mic, Paintbrush } from 'lucide-react';
 import {
   getCharacterSpriteForIdle,
   getCharacterDisplayScale,
   getChibiById,
-  getReactionOptionById,
   shouldFlipSprite,
 } from '../data/chibiRoster';
-import { getShizukuEmoteForReaction } from '../data/shizukuEmotes';
-import { getUsagiLadyEmoteForReaction } from '../data/usagiLadyEmotes';
+import { getReactionOptionById } from '../data/reactions';
+import { getEasterEgg } from '../data/easterEggs';
 import { ChatMessage, ChibiUser, IdleAnimationKind, ReactionBurst } from '../types/board';
 import {
   buildGradientTextInlineStyle,
@@ -17,7 +16,7 @@ import {
   getNotriNameFontFamily,
 } from '../utils/notriLogic';
 import { AdminBadge } from './RoleBadges';
-import { getAngryAnimationForCharacter, getIdleMeta } from '../utils/chibiIdleMachine';
+import { getAngryAnimationForCharacter, getIdleMeta, getReactionIdle, getIdleVariantsForCharacter } from '../utils/chibiIdleMachine';
 import { ActiveCoupleEvent, getCoupleInteractionMeta } from '../utils/coupleInteractions';
 import { getCachedTransparentSpriteUrl, getTransparentSpriteUrl } from '../utils/spriteCutout';
 import {
@@ -37,6 +36,10 @@ import { WalkSprite, walkDurationSeconds } from './WalkSprite';
 import { getHighestSpriteVisualTopPx, getSpriteVisualTopPx } from '../utils/spriteVisualTop';
 
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
+const NAMEPLATE_LIFTING_POSES = new Set<IdleAnimationKind>([
+  'joyHop', 'usagiYaha', 'mikuExcited', 'herstamFairy', 'v1Robot', 'larvaGasp',
+  'rukiaIceDance', 'kick',
+]);
 function subscribeToReducedMotion(callback: () => void): () => void {
   if (typeof window === 'undefined' || !window.matchMedia) return () => {};
   const media = window.matchMedia(reducedMotionQuery);
@@ -64,6 +67,7 @@ interface ChibiAnimeActorProps {
   canTeacherTarget?: boolean;
   isTeleporting?: boolean;
   isCastingSummon?: boolean;
+  easterCelebration?: { eggId: string; xpReward: number; at: number } | null;
   activeChatBubble?: ChatMessage | null;
   activeCoupleEvent?: ActiveCoupleEvent | null;
   couplePartnerX?: number | null;
@@ -74,7 +78,7 @@ interface ChibiAnimeActorProps {
 
 /**
  * Hand-drawn thick-ink SVG anime comic emotes inspired by Arknights & Blue Archive dorm chibis.
- * Displayed only when the user explicitly selects an idle pose (suppressed for quiet ambient idles).
+ * Mark motion-only states without duplicating character artwork.
  */
 const AnimeIdleEmote: React.FC<{
   idleKind: IdleAnimationKind;
@@ -122,6 +126,7 @@ const AnimeIdleEmote: React.FC<{
         </div>
       );
 
+    case 'kick':
     case 'stretchYawn':
       return (
         <div
@@ -414,6 +419,7 @@ const AnimeIdleEmote: React.FC<{
         </div>
       );
 
+    case 'rage':
     case 'angry':
       return (
         <div
@@ -833,6 +839,7 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
   canTeacherTarget = false,
   isTeleporting = false,
   isCastingSummon = false,
+  easterCelebration = null,
   activeChatBubble = null,
   activeCoupleEvent = null,
   couplePartnerX = null,
@@ -859,8 +866,7 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
   }, [spatialStore, user.id]);
 
   const character = getChibiById(user.avatarId);
-  const idleKind: IdleAnimationKind = user.idleVariant ?? 'calmBreathe';
-  const idleMeta = getIdleMeta(idleKind);
+  const idleKind = getIdleVariantsForCharacter(character.id).find(v => v.id === user.idleVariant)?.id ?? 'calmBreathe';
   const drunkLevel = user.drunkLevel ?? 0;
 
   const latestReaction = userReactions.length > 0 ? userReactions[userReactions.length - 1] : null;
@@ -869,8 +875,9 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
     : null;
 
   const effectivePoseIdle: IdleAnimationKind = activeReactionOption
-    ? activeReactionOption.linkedIdle
+    ? getReactionIdle(character.id, activeReactionOption)
     : idleKind;
+  const idleMeta = getIdleMeta(effectivePoseIdle);
 
   const isMoving = liveMotion.isMoving;
   const facing = liveMotion.facing;
@@ -940,13 +947,6 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
     ? character.walkSpriteSheet : undefined;
   const walkSheet = isMoving ? sheetUrl : undefined;
   const walkDuration = walkDurationSeconds(character);
-  const reactionPoseSrc = activeReactionOption
-    ? character.id === 'shizuku'
-      ? getShizukuEmoteForReaction(activeReactionOption.id)?.image
-      : character.id === 'usagi_lady'
-      ? getUsagiLadyEmoteForReaction(activeReactionOption.id)
-      : undefined
-    : undefined;
   useEffect(() => {
     if (useOwlWalk && !reducedMotion) preloadOwlBlackCatWalk();
   }, [useOwlWalk, reducedMotion]);
@@ -1060,30 +1060,32 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
       : null;
 
   const characterDisplayScale = getCharacterDisplayScale(character);
-  const walkRenderScale = character.kind === 'humanoid' ? 1 : character.walkDisplayScale ?? 1.14;
-  const renderedSpriteSources = reactionPoseSrc
-    ? [reactionPoseSrc]
-    : isMoving && activeWalkFrames && !reduceWalkMotion
+  const walkRenderScale = character.walkDisplayScale ?? 1;
+  const renderedSpriteSources = isMoving && activeWalkFrames && !reduceWalkMotion
     ? activeWalkFrames
     : [spriteSrc];
   const nameplateSpriteKey = renderedSpriteSources.join('|');
   const [spriteVisibleTopPx, setSpriteVisibleTopPx] = useState(0);
   useEffect(() => {
     let active = true;
-    const measure = reactionPoseSrc
-      ? getSpriteVisualTopPx(reactionPoseSrc)
-      : walkSheet
+    setSpriteVisibleTopPx(0);
+    const measure = walkSheet
       ? getSpriteVisualTopPx(walkSheet, character.walkFrameCount ?? 8)
       : getHighestSpriteVisualTopPx(renderedSpriteSources);
     measure.then((top) => { if (active) setSpriteVisibleTopPx(top); });
     return () => { active = false; };
-  }, [nameplateSpriteKey, reactionPoseSrc, walkSheet, character.walkFrameCount]);
+  }, [nameplateSpriteKey, walkSheet, character.walkFrameCount]);
   const nameplateScale = characterDisplayScale * (
-    !reactionPoseSrc && isMoving && activeWalkFrames && !reduceWalkMotion ? walkRenderScale : 1
+    isMoving && activeWalkFrames && !reduceWalkMotion ? walkRenderScale : 1
   );
   const spriteTopFromAnchor = 112 - (112 - spriteVisibleTopPx) * nameplateScale;
-  const nameplateClearance = character.kind === 'humanoid' ? 18 : character.kind === 'chibi' ? 8 : 10;
-  const nameplateLiftPx = Math.max(-34, Math.min(24, nameplateClearance - spriteTopFromAnchor));
+  const poseLiftClearance = NAMEPLATE_LIFTING_POSES.has(effectivePoseIdle) ? 12 : 0;
+  const nameplateClearance = (character.kind === 'humanoid' ? 14 : character.kind === 'chibi' ? 8 : 10) + poseLiftClearance;
+  const maxNameplateLift = character.kind === 'humanoid' ? 96 : 36;
+  const nameplateLiftPx = Math.max(
+    -34,
+    Math.min(maxNameplateLift, Math.round(nameplateClearance - spriteTopFromAnchor))
+  );
 
   useEffect(() => {
     if (!isMoving || !activeWalkFrames || reduceWalkMotion || walkSheet) {
@@ -1125,7 +1127,7 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
     ? 'animate-v1-belly-sleep'
     : isV1StandHips
     ? 'animate-v1-stand-hips'
-    : activeReactionOption
+    : activeReactionOption && !character.poseSprites?.[effectivePoseIdle] && activeReactionOption.linkedIdle === effectivePoseIdle
     ? activeReactionOption.animationClass
     : idleMeta.cssClass;
 
@@ -1145,7 +1147,7 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
     transform: `translate3d(${character.shadowConfig.castShiftX}px, 2px, 0) skewX(${character.shadowConfig.castSkewDeg}deg) scaleY(${character.shadowConfig.castScaleY}) scaleX(${effectiveFlipSprite ? -1 : 1}) scale(${characterDisplayScale})`,
   };
 
-  // Show comic anime emote for active reaction, drunk/drinking state, OR explicitly selected manual idle pose
+  // Motion-only states need their visual cue even in automatic mode.
   const isDrinkingOrDrunkPose =
     effectivePoseIdle === 'sipDrink' ||
     effectivePoseIdle === 'tipsySway' ||
@@ -1153,7 +1155,7 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
   const showIdleEmote =
     !isInCoupleInteraction &&
     (isDrunkWalking ||
-      (!isMoving && (Boolean(activeReactionOption) || !user.isAutoIdle || isDrinkingOrDrunkPose)));
+      (!isMoving && (Boolean(activeReactionOption) || !user.isAutoIdle || !character.poseSprites?.[effectivePoseIdle] || isDrinkingOrDrunkPose)));
 
   const emoteToDisplay: IdleAnimationKind = isDrunkWalking ? 'drunkStagger' : effectivePoseIdle;
 
@@ -1178,6 +1180,7 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
           ? `reaction:${activeReactionOption.id}`
           : idleKind
       }
+      data-pose={effectivePoseIdle}
       data-character-id={character.id}
       data-character-kind={character.kind}
       data-drunk-level={drunkLevel}
@@ -1331,6 +1334,34 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
         </div>
       )}
 
+      {/* Secret Easter Egg Unlock Celebration Aura & Floating Badge */}
+      {easterCelebration && (() => {
+        const egg = getEasterEgg(easterCelebration.eggId);
+        return (
+          <>
+            <div
+              data-testid={`easter-aura-${isSelf ? 'self' : user.id}`}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 bottom-0 z-[2] -translate-x-1/2 translate-y-1/3 w-36 h-12 rounded-full border-2 border-[#FACC15] bg-[#FEFCE8]/45 shadow-[0_0_24px_rgba(250,204,21,0.55)] animate-pulse"
+            />
+            <div
+              key={`${easterCelebration.eggId}_${easterCelebration.at}`}
+              data-testid={`easter-banner-${isSelf ? 'self' : user.id}`}
+              aria-hidden="true"
+              className="animate-couple-fx-float pointer-events-none absolute bottom-full mb-4 left-1/2 -translate-x-1/2 z-50 whitespace-nowrap bg-white/95 border border-[#FACC15] px-2.5 py-1 shadow-md flex items-center gap-1.5"
+            >
+              <span className="text-base leading-none">{egg?.icon ?? '🥚'}</span>
+              <span className="text-[11px] font-extrabold text-[#111827]">{egg?.nameVi ?? 'Bí mật mới!'}</span>
+              {easterCelebration.xpReward > 0 && (
+                <span className="font-mono-tech text-[10px] font-bold text-[#2563EB] bg-[#EFF6FF] border border-[#93C5FD] px-1 py-0.5 tabular-nums">
+                  +{easterCelebration.xpReward} XP
+                </span>
+              )}
+            </div>
+          </>
+        );
+      })()}
+
       {/* Billboarded Upright Anime Chibi Container */}
       <div
         className="relative flex flex-col items-center origin-bottom"
@@ -1352,36 +1383,10 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
             />
           </div>
         )}
-        {/* Floating Reaction Bursts (Bespoke Character Emoji Stickers or Crisp Halo Text) */}
+        {/* Shared reaction labels. Character art belongs to the actor only. */}
         {userReactions.map((rx) => {
           const rxMeta = getReactionOptionById(rx.reactionId);
-          if (rxMeta.emojiImage) {
-            return (
-              <div
-                key={rx.id}
-                data-testid={`reaction-burst-${rx.reactionId}`}
-                className={'animate-miku-sticker-float absolute left-1/2 z-40 flex flex-col items-center pointer-events-none ' + (character.kind === 'humanoid' ? '-top-20' : '-top-14')}
-              >
-                <img
-                  src={rxMeta.emojiImage}
-                  alt={rx.label}
-                  referrerPolicy="no-referrer"
-                  className={'animate-miku-sticker-pop object-contain drop-shadow-[0_4px_10px_rgba(15,23,42,0.28)] ' + (character.kind === 'humanoid' ? 'h-24 w-24' : 'h-16 w-16')}
-                  draggable={false}
-                />
-                <span
-                  className={'-mt-0.5 whitespace-nowrap font-display font-extrabold tracking-tight ' + (character.kind === 'humanoid' ? 'text-sm' : 'text-[11.5px]')}
-                  style={{
-                    color: rxMeta.color,
-                    textShadow:
-                      '0 1px 0 #FFFFFF, 0 -1px 0 #FFFFFF, 1px 0 0 #FFFFFF, -1px 0 0 #FFFFFF, 0 2px 5px rgba(255,255,255,0.95)',
-                  }}
-                >
-                  {rx.label}
-                </span>
-              </div>
-            );
-          }
+          if (!rxMeta) return null;
           return (
             <div
               key={rx.id}
@@ -1424,7 +1429,7 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
           </div>
         )}
 
-        {/* Live Pro Drawing Indicator Badge — Clickable by anyone in the room to spectate */}
+        {/* Live Anva Studio / Anva Design Indicator Badge — Clickable by anyone in the room to spectate */}
         {user.isProDrawing && (
           <div
             data-board-interactive="true"
@@ -1439,20 +1444,32 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
                 onSpectateProUser?.(user.id);
               }}
               title={
-                isSelf
-                  ? 'Bạn đang ở chế độ Vẽ Chuyên Nghiệp'
-                  : `Bấm để xem ${user.name} đang vẽ Chuyên nghiệp`
+                user.proActivityMode === 'design'
+                  ? isSelf
+                    ? 'Bạn đang thiết kế bằng Anva Design'
+                    : `Bấm để xem ${user.name} đang thiết kế bằng Anva Design`
+                  : isSelf
+                  ? 'Bạn đang vẽ bằng Anva Studio'
+                  : `Bấm để xem ${user.name} đang vẽ bằng Anva Studio`
               }
               className="h-5 px-2 bg-white/95 hover:bg-[#EFF6FF] border border-[#2563EB]/70 shadow-sm flex items-center gap-1 text-[10px] font-semibold text-[#1D4ED8] whitespace-nowrap transition-colors cursor-pointer"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-[#2563EB] animate-pulse shrink-0" />
-              <Paintbrush className="h-2.5 w-2.5 shrink-0" />
-              <span>Đang vẽ Pro</span>
+              {user.proActivityMode === 'design' ? (
+                <LayoutTemplate className="h-2.5 w-2.5 shrink-0" />
+              ) : (
+                <Paintbrush className="h-2.5 w-2.5 shrink-0" />
+              )}
+              <span>
+                {user.proActivityMode === 'design'
+                  ? 'Đang thiết kế bằng Anva Design'
+                  : 'Đang vẽ bằng Anva Studio'}
+              </span>
             </button>
           </div>
         )}
 
-        {/* Overhead Nameplate (Admin badge + NÔTRI gradient name only; lifted dynamically above tall/scaled characters) */}
+        {/* Overhead Nameplate (Admin badge + NOTRI gradient name only; lifted dynamically above tall/scaled characters) */}
         {(() => {
           const actorIsNotri = Boolean(
             user.isNotri || user.isNotriPro || hasNotriAccess(user.name)
@@ -1595,9 +1612,9 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
                   'radial-gradient(ellipse at 50% 50%, rgba(15, 23, 42, 0.24) 0%, rgba(15, 23, 42, 0.11) 52%, rgba(15, 23, 42, 0) 78%)',
               }}
             />
-            {(!walkSheet || reactionPoseSrc) && (
+            {!walkSheet && (
               <img
-                src={reactionPoseSrc ?? spriteSrc}
+                src={spriteSrc}
                 alt=""
                 aria-hidden="true"
                 draggable={false}
@@ -1612,7 +1629,7 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
             style={{ backfaceVisibility: hasDedicatedWalk ? undefined : 'hidden' }}
           >
             <div className="relative w-full h-full flex items-end justify-center">
-              {walkSheet && !reactionPoseSrc ? (
+              {walkSheet ? (
                 <WalkSprite
                   src={walkSheet}
                   frameCount={character.walkFrameCount}
@@ -1627,9 +1644,7 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
                 />
               ) : <img
                 src={
-                  reactionPoseSrc
-                    ? reactionPoseSrc
-                    : isMoving && activeWalkFrames && !reduceWalkMotion
+                  isMoving && activeWalkFrames && !reduceWalkMotion
                     ? activeWalkFrames[walkFrameIdx % activeWalkFrames.length]
                     : spriteSrc
                 }
@@ -1644,8 +1659,8 @@ export const ChibiAnimeActor: React.FC<ChibiAnimeActorProps> = React.memo(({
                 style={{
                   transformOrigin: 'center bottom',
                   transform:
-                    !reactionPoseSrc && isMoving && activeWalkFrames && !reduceWalkMotion
-                      ? `scaleX(${effectiveFlipSprite ? -1 : 1}) scale(${(character.kind === 'humanoid' ? 1 : useOwlWalk || hasDedicatedWalk ? walkRenderScale : 1.14) * characterDisplayScale})`
+                    isMoving && activeWalkFrames && !reduceWalkMotion
+                      ? `scaleX(${effectiveFlipSprite ? -1 : 1}) scale(${walkRenderScale * characterDisplayScale})`
                       : effectiveFlipSprite
                       ? `scaleX(-1) scale(${characterDisplayScale})`
                       : `scaleX(1) scale(${characterDisplayScale})`,

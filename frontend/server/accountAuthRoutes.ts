@@ -28,6 +28,11 @@ import {
   AccountDatabase,
   type AccountUserRecord,
 } from './accountDatabase.ts';
+import {
+  isPasswordResetMailConfigured,
+  sendPasswordResetEmail,
+  type PasswordResetMailSenderFn,
+} from './mailService.ts';
 
 interface AuthenticatedRequest extends Request {
   accountUser?: AccountUserRecord;
@@ -38,10 +43,12 @@ interface AuthenticatedRequest extends Request {
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const RATE_MAX_ATTEMPTS = 30;
 const LOGIN_IDENTIFIER_MAX_ATTEMPTS = 10;
+const PASSWORD_RESET_EMAIL_MAX_ATTEMPTS = 5;
 const USER_MUTATION_MAX_ATTEMPTS = 60;
 const MAX_RATE_ENTRIES = 5000;
 const authAttempts = new Map<string, { count: number; resetAt: number }>();
 const identifierAttempts = new Map<string, { count: number; resetAt: number }>();
+const passwordResetEmailAttempts = new Map<string, { count: number; resetAt: number }>();
 const userMutationAttempts = new Map<string, { count: number; resetAt: number }>();
 
 function consumeRateBucket(
@@ -142,7 +149,8 @@ export function createAccountApiRouter(
   verifyFirebaseToken: FirebaseTokenVerifierFn = verifyFirebaseIdToken,
   privateRoomCaptcha?: PrivateRoomCaptchaManager,
   publish: PublishNotice = (recipient, kind, message) => db.addNotification(recipient, kind, message),
-  gmailReceipts?: NotriGmailReceiptService
+  gmailReceipts?: NotriGmailReceiptService,
+  mailSender?: PasswordResetMailSenderFn
 ): express.Router {
   const router = express.Router();
   const allowedOrigins = parseAllowedOrigins();
@@ -213,9 +221,9 @@ export function createAccountApiRouter(
     if (!bank) return void res.status(503).json({ error: 'Thanh toán ngân hàng chưa được mở.' });
     if (!checkUserMutationRateLimit(userId, res)) return;
     const tier = req.body?.plan === 'notri_pro' ? 'notri_pro' : req.body?.plan === undefined || req.body?.plan === 'notri' ? 'notri' : null;
-    if (!tier) return void res.status(400).json({ error: 'Gói NÔTRI không hợp lệ.' });
+    if (!tier) return void res.status(400).json({ error: 'Gói NOTRI không hợp lệ.' });
     const order = db.notriPayments.create(userId, bank, Date.now(), tier);
-    if (!order) return void res.status(409).json({ error: 'Bạn đang dùng NÔTRI PRO.' });
+    if (!order) return void res.status(409).json({ error: 'Bạn đang dùng NOTRI PRO.' });
     res.json(order);
   });
 
@@ -226,15 +234,16 @@ export function createAccountApiRouter(
     const result = db.notriCoupons.redeem(user.id, req.body?.code);
     if (result.outcome === 'redeemed') {
       const until = new Date(result.validUntil).toLocaleDateString('vi-VN');
-      publish(user.id, 'notri', `Mã ưu đãi NÔTRI PRO đã được áp dụng. Có hiệu lực đến ${until}.`);
+      const tierLabel = result.tier === 'notri_pro' ? 'NOTRI PRO' : 'NOTRI';
+      publish(user.id, 'notri', `Mã ưu đãi ${tierLabel} (${result.durationDays} ngày) đã được áp dụng. Có hiệu lực đến ${until}.`);
       for (const adminId of db.notriCoupons.adminUserIds()) {
-        publish(adminId, 'notri', `${user.displayName} (@${user.username}) đã đổi mã ${String(req.body?.code).trim().toUpperCase()} và được kích hoạt NÔTRI PRO đến ${until}.`);
+        publish(adminId, 'notri', `${user.displayName} (@${user.username}) đã đổi mã ${String(req.body?.code).trim().toUpperCase()} và được kích hoạt ${tierLabel} (${result.durationDays} ngày) đến ${until}.`);
       }
-      return void res.json({ tier: 'notri_pro', validUntil: result.validUntil });
+      return void res.json({ tier: result.tier, durationDays: result.durationDays, validUntil: result.validUntil });
     }
     const errors = {
       invalid: [400, 'Mã giảm giá không hợp lệ.'], inactive: [409, 'Mã giảm giá hiện không hoạt động.'],
-      exhausted: [409, 'Mã giảm giá đã hết lượt sử dụng.'], 'already-used': [409, 'Tài khoản này đã sử dụng mã giảm giá.'], 'already-pro': [409, 'Tài khoản đang có NÔTRI PRO.'],
+      exhausted: [409, 'Mã giảm giá đã hết lượt sử dụng.'], 'already-used': [409, 'Tài khoản này đã sử dụng mã giảm giá.'], 'already-pro': [409, 'Tài khoản đang có NOTRI PRO.'],
     } as const;
     const [status, message] = errors[result.outcome];
     res.status(status).json({ error: message });
@@ -252,17 +261,42 @@ export function createAccountApiRouter(
 
   router.get('/admin/notri/gmail/callback', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
+    const escapeHtml = (value: string) =>
+      value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     const state = typeof req.query.state === 'string' ? req.query.state : '';
     const code = typeof req.query.code === 'string' ? req.query.code : '';
     const oauthError = typeof req.query.error === 'string' ? req.query.error : '';
     if (!gmailReceipts || oauthError || !state || !code) {
-      return void res.status(400).type('html').send('<!doctype html><meta charset="utf-8"><title>Anva World</title><p>Không kết nối được Gmail. Hãy quay lại Anva World và thử lại.</p>');
+      const reason = oauthError
+        ? `Google trả về lỗi: ${escapeHtml(oauthError.slice(0, 80))}.`
+        : 'Thiếu tham số xác thực từ Google.';
+      return void res.status(400).type('html').send(`<!doctype html><meta charset="utf-8"><title>Anva World</title><p>Không kết nối được Gmail. ${reason} Hãy quay lại Anva World và thử lại.</p>`);
     }
     void gmailReceipts.completeAuthorization(state, code).then(({ email, adminId }) => {
-      publish(adminId, 'notri', `Đã kết nối hộp thư VCB ${email}. Anva sẽ kiểm tra thư mỗi phút.`);
+      publish(adminId, 'notri', `Đã kết nối hộp thư nhận biên lai ${email}. Anva sẽ chỉ quét Gmail khi có đơn thanh toán đang chờ.`);
       res.status(200).type('html').send('<!doctype html><meta charset="utf-8"><title>Anva World</title><p>Đã kết nối Gmail. Bạn có thể đóng tab này và quay lại Anva World.</p>');
-    }).catch(() => {
-      res.status(400).type('html').send('<!doctype html><meta charset="utf-8"><title>Anva World</title><p>Không kết nối được Gmail. Hãy kiểm tra tài khoản được chọn và thử lại.</p>');
+    }).catch((err: unknown) => {
+      const detail = err instanceof Error && err.message
+        ? err.message.slice(0, 240)
+        : 'Hãy kiểm tra tài khoản được chọn và thử lại.';
+      console.error(`[notri-gmail] callback failed: ${detail}`);
+      res.status(400).type('html').send(`<!doctype html><meta charset="utf-8"><title>Anva World</title><p>Không kết nối được Gmail: ${escapeHtml(detail)}</p>`);
+    });
+  });
+
+  router.post('/admin/notri/gmail/poll', smallJsonParser, requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const admin = req.accountUser!;
+    if (!admin.isAdmin) return void res.status(403).json({ error: 'Không có quyền truy cập.' });
+    if (!checkUserMutationRateLimit(admin.id, res)) return;
+    if (!gmailReceipts) return void res.status(503).json({ error: 'Tính năng đọc Gmail chưa được cấu hình.' });
+    const { scanned, throttled } = await gmailReceipts.pollNowIfStale(3_000);
+    res.json({
+      ok: true,
+      scanned,
+      throttled,
+      gmail: gmailReceipts.status(),
+      gmailReceipts: db.notriGmail.pending(),
     });
   });
 
@@ -285,15 +319,15 @@ export function createAccountApiRouter(
     if (typeof approve !== 'boolean' || !messageId || messageId.length > 256) return void res.sendStatus(400);
     const result = gmailReceipts.review(messageId, approve);
     if (result.outcome === 'paid' && result.user) {
-      publish(result.user.id, 'notri', 'Thanh toán NÔTRI đã được admin xác nhận. Quyền hội viên đã kích hoạt.');
+      publish(result.user.id, 'notri', 'Thanh toán NOTRI đã được admin xác nhận. Quyền hội viên đã kích hoạt.');
     }
     const status = ['paid', 'duplicate', 'dismissed'].includes(result.outcome) ? 200
       : result.outcome === 'missing' ? 404 : result.outcome === 'disabled' ? 503 : 409;
     const errors: Record<string, string> = {
-      'receipt-mismatch': 'Số tiền trong biên lai không khớp với đơn NÔTRI.',
+      'receipt-mismatch': 'Số tiền trong biên lai không khớp với đơn NOTRI.',
       'outside-window': 'Giao dịch nằm ngoài thời hạn của đơn. Hãy đối chiếu thủ công.',
       'already-paid': 'Đơn này đã được thanh toán.',
-      pro: 'Tài khoản đang có NÔTRI PRO nên đơn thường không thể được cấp.',
+      pro: 'Tài khoản đang có NOTRI PRO nên đơn thường không thể được cấp.',
       invalid: 'Dữ liệu biên lai không hợp lệ.',
     };
     res.status(status).json({ outcome: result.outcome, ...(status >= 400 ? { error: errors[result.outcome] ?? 'Không xử lý được biên lai.' } : {}) });
@@ -303,7 +337,7 @@ export function createAccountApiRouter(
     res.setHeader('Cache-Control', 'no-store');
     if (!req.accountUser?.isAdmin) return void res.status(403).json({ error: 'Không có quyền truy cập.' });
     res.json({ ...db.notriCoupons.adminOverview(),
-      gmail: gmailReceipts?.status() ?? { configured: false, connected: false, email: null, lastCheckedAt: null, pollIntervalSeconds: 60, state: 'disconnected' },
+      gmail: gmailReceipts?.status() ?? { configured: false, connected: false, email: null, lastCheckedAt: null, pollIntervalSeconds: 60, autoApprove: false, lastPollSummary: null, state: 'disconnected' },
       gmailReceipts: gmailReceipts ? db.notriGmail.pending() : [],
     });
   });
@@ -312,7 +346,7 @@ export function createAccountApiRouter(
     const user = req.accountUser!;
     if (!user.isAdmin) return void res.status(403).json({ error: 'Không có quyền truy cập.' });
     if (!checkUserMutationRateLimit(user.id, res)) return;
-    const result = db.notriCoupons.create(req.body?.code, user.id, req.body?.maxRedemptions);
+    const result = db.notriCoupons.create(req.body?.code, user.id, req.body?.maxRedemptions, req.body?.tier, req.body?.durationDays);
     if (result.outcome === 'created') return void res.status(201).json({ ok: true });
     res.status(result.outcome === 'exists' ? 409 : 400).json({ error: result.outcome === 'exists' ? 'Mã này đã tồn tại.' : 'Mã giảm giá không hợp lệ.' });
   });
@@ -335,16 +369,90 @@ export function createAccountApiRouter(
     const memberId = String(req.params.id || '');
     if (!db.notriCoupons.revokeMembership(memberId)) return void res.status(404).json({ error: 'Không tìm thấy hội viên đang hoạt động.' });
     const member = db.getUserById(memberId);
-    if (member) publish(memberId, 'notri', 'Quyền NÔTRI đã được quản trị viên gỡ. Vui lòng liên hệ hỗ trợ nếu bạn cần kiểm tra lại.');
+    if (member) publish(memberId, 'notri', 'Quyền NOTRI đã được quản trị viên gỡ. Vui lòng liên hệ hỗ trợ nếu bạn cần kiểm tra lại.');
     res.json({ ok: true });
   });
 
-  router.get('/notri/orders/:code', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  router.get('/admin/easter-eggs', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!req.accountUser?.isAdmin) return void res.status(403).json({ error: 'Không có quyền truy cập.' });
+    res.json(db.easterEggs.adminOverview());
+  });
+
+  router.post('/admin/easter-eggs/codes', smallJsonParser, requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const admin = req.accountUser!;
+    if (!admin.isAdmin) return void res.status(403).json({ error: 'Không có quyền truy cập.' });
+    if (!checkUserMutationRateLimit(admin.id, res)) return;
+    const result = db.easterEggs.create(req.body ?? {}, admin.id);
+    if (result.outcome === 'created') return void res.status(201).json({ ok: true, code: result.code });
+    res
+      .status(result.outcome === 'exists' ? 409 : 400)
+      .json({ error: result.outcome === 'exists' ? 'Mã này đã tồn tại.' : 'Thông tin mã bí mật không hợp lệ.' });
+  });
+
+  router.patch('/admin/easter-eggs/codes/:code', smallJsonParser, requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const admin = req.accountUser!;
+    if (!admin.isAdmin) return void res.status(403).json({ error: 'Không có quyền truy cập.' });
+    if (!checkUserMutationRateLimit(admin.id, res)) return;
+    const updated = Number.isInteger(req.body?.maxRedemptions)
+      ? db.easterEggs.setMaxRedemptions(req.params.code, req.body.maxRedemptions)
+      : db.easterEggs.setActive(req.params.code, req.body?.active);
+    if (!updated) return void res.status(404).json({ error: 'Không tìm thấy mã hoặc dữ liệu không hợp lệ.' });
+    res.json({ ok: true });
+  });
+
+  router.post('/easter-eggs/redeem', smallJsonParser, requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = req.accountUser!;
+    if (!checkUserMutationRateLimit(user.id, res)) return;
+    const result = db.easterEggs.redeem(user.id, req.body?.code);
+    if (result.outcome === 'redeemed') {
+      const fresh = db.getUserById(user.id);
+      return void res.json({
+        ok: true,
+        eggId: result.eggId,
+        xpReward: result.xpReward,
+        xp: fresh?.xp ?? user.xp,
+        unlockedEggIds: result.unlockedEggIds,
+      });
+    }
+    if (result.outcome === 'rate-limited') {
+      const mins = Math.max(1, Math.ceil(result.retryAfterMs / 60000));
+      return void res.status(429).json({ error: `Bạn nhập sai quá nhiều lần. Thử lại sau ${mins} phút.` });
+    }
+    const errors = {
+      invalid: [400, 'Mã bí mật không hợp lệ.'],
+      inactive: [409, 'Mã bí mật này hiện đang bị tắt.'],
+      expired: [409, 'Mã bí mật này đã hết hạn.'],
+      exhausted: [409, 'Mã bí mật này đã hết lượt sử dụng.'],
+      'already-used': [409, 'Tài khoản của bạn đã dùng mã này rồi.'],
+      'already-owned': [409, 'Bạn đã sở hữu bí mật này rồi.'],
+    } as const;
+    const [status, error] = errors[result.outcome];
+    res.status(status).json({ error });
+  });
+
+  router.get('/notri/orders/:code', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!bank) return void res.status(503).json({ error: 'Thanh toán ngân hàng chưa được mở.' });
-    const order = db.notriPayments.find(req.accountUser!.id, String(req.params.code), bank);
+    const code = String(req.params.code);
+    let order = db.notriPayments.find(req.accountUser!.id, code, bank);
     if (!order) return void res.status(404).json({ error: 'Không tìm thấy đơn.' });
+    if (order.status === 'pending' && gmailReceipts?.status().connected) {
+      const minIntervalMs = req.query.check === '1' ? 5_000 : 10_000;
+      try {
+        await gmailReceipts.pollNowIfStale(minIntervalMs);
+        order = db.notriPayments.find(req.accountUser!.id, code, bank) ?? order;
+      } catch {
+        // Keep returning the current pending order even if Gmail polling transiently fails.
+      }
+    }
     res.json(order);
+  });
+
+  const withAccountExtras = (user: AccountUserRecord) => ({
+    ...user,
+    easterEggIds: db.easterEggs.listUserEggIds(user.id),
   });
 
   const publicFriendProfile = (user: AccountUserRecord) => ({
@@ -359,6 +467,8 @@ export function createAccountApiRouter(
     profileBannerColor: user.profileBannerColor,
     profileBorderId: user.profileBorderId,
     notriStyle: user.isNotri || user.isNotriPro ? user.notriStyle : null,
+    xp: user.xp,
+    easterEggIds: db.easterEggs.listUserEggIds(user.id),
     createdAt: user.createdAt,
     isNotri: user.isNotri,
     isNotriPro: user.isNotriPro,
@@ -374,7 +484,7 @@ export function createAccountApiRouter(
       res.status(400).json({ error: 'Khung không hợp lệ.' }); return;
     }
     if (id !== null && !user.isNotri && !user.isNotriPro && !user.isAdmin) {
-      res.status(403).json({ error: 'Khung dành cho thành viên NÔTRI.' }); return;
+      res.status(403).json({ error: 'Khung dành cho thành viên NOTRI.' }); return;
     }
     db.setProfileDecoration(user.id, id);
     res.json({ decorationId: id });
@@ -496,7 +606,7 @@ export function createAccountApiRouter(
             : undefined,
       });
 
-      res.json({ user });
+      res.json({ user: withAccountExtras(user) });
     } catch {
       res.status(500).json({ error: 'Đăng nhập thất bại. Vui lòng thử lại.' });
     }
@@ -507,10 +617,15 @@ export function createAccountApiRouter(
     if (!checkAuthRateLimit(req, res)) return;
     try {
       const body = req.body ?? {};
-      const { user, token } = db.registerUser({
+      const password = String(body.password ?? '');
+      if (body.confirmPassword !== undefined && String(body.confirmPassword) !== password) {
+        res.status(400).json({ error: 'Mật khẩu xác nhận không khớp.' });
+        return;
+      }
+      const { user, token, rememberToken } = db.registerUser({
         username: String(body.username ?? ''),
         email: String(body.email ?? ''),
-        password: String(body.password ?? ''),
+        password,
         displayName:
           typeof body.displayName === 'string'
             ? sanitizeDisplayName(body.displayName)
@@ -519,8 +634,13 @@ export function createAccountApiRouter(
           typeof body.avatarId === 'string'
             ? sanitizeIdentifierId(body.avatarId, 40)
             : undefined,
+        rememberMe: Boolean(body.rememberMe),
       });
-      res.status(201).json({ user, token });
+      res.status(201).json(
+        rememberToken
+          ? { user: withAccountExtras(user), token, rememberToken }
+          : { user: withAccountExtras(user), token }
+      );
     } catch {
       res.status(400).json({ error: 'Không thể tạo tài khoản. Vui lòng kiểm tra lại thông tin.' });
     }
@@ -533,20 +653,171 @@ export function createAccountApiRouter(
     const identifier = String(body.identifier ?? '');
     if (!checkIdentifierLoginRateLimit(identifier, res)) return;
     try {
-      const { user, token } = db.loginUser({
+      const { user, token, rememberToken } = db.loginUser({
         identifier,
         password: String(body.password ?? ''),
+        rememberMe: Boolean(body.rememberMe),
       });
       identifierAttempts.delete(identifier.trim().toLowerCase().slice(0, 120));
-      res.json({ user, token });
+      res.json(
+        rememberToken
+          ? { user: withAccountExtras(user), token, rememberToken }
+          : { user: withAccountExtras(user), token }
+      );
     } catch {
       res.status(401).json({ error: 'Thông tin đăng nhập không chính xác.' });
     }
   });
 
+  // Quick re-login using a revocable rotating remember-me token
+  router.post('/auth/quick-login', smallJsonParser, (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkAuthRateLimit(req, res)) return;
+    const rawRemember = typeof req.body?.rememberToken === 'string' ? req.body.rememberToken.trim() : '';
+    if (!rawRemember || rawRemember.length > 256) {
+      res.status(401).json({ error: 'Thông tin lưu đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' });
+      return;
+    }
+    const exchanged = db.exchangeRememberToken(rawRemember);
+    if (!exchanged) {
+      res.status(401).json({ error: 'Thông tin lưu đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.' });
+      return;
+    }
+    res.json({ ...exchanged, user: withAccountExtras(exchanged.user) });
+  });
+
+  // Explicitly forget / revoke a saved remember-me token
+  router.post('/auth/remember-forget', smallJsonParser, (req: Request, res: Response) => {
+    const rawRemember = typeof req.body?.rememberToken === 'string' ? req.body.rememberToken.trim() : '';
+    if (rawRemember && rawRemember.length <= 256) {
+      db.revokeRememberToken(rawRemember);
+    }
+    res.json({ ok: true });
+  });
+
+  // Change password for logged-in account (revokes other sessions & old remember tokens)
+  router.post('/auth/change-password', smallJsonParser, requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = req.accountUser!;
+    if (!checkUserMutationRateLimit(user.id, res)) return;
+    const body = req.body ?? {};
+    const newPassword = String(body.newPassword ?? '');
+    if (body.confirmPassword !== undefined && String(body.confirmPassword) !== newPassword) {
+      res.status(400).json({ error: 'Mật khẩu xác nhận không khớp.' });
+      return;
+    }
+    const result = db.changeUserPassword({
+      userId: user.id,
+      currentPassword: typeof body.currentPassword === 'string' ? body.currentPassword : undefined,
+      newPassword,
+      keepSessionToken: req.authKind === 'local' ? req.accountToken ?? null : null,
+    });
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    const freshRememberToken = body.keepRememberMe ? db.createRememberToken(user.id) : undefined;
+    res.json(
+      freshRememberToken
+        ? { ok: true, user: result.user, rememberToken: freshRememberToken }
+        : { ok: true, user: result.user }
+    );
+  });
+
+  // Request a 6-digit password reset code sent to the account's registered email
+  router.post('/auth/forgot-password', smallJsonParser, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkAuthRateLimit(req, res)) return;
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!rawEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) || rawEmail.length > 120) {
+      res.status(400).json({ error: 'Vui lòng nhập địa chỉ email hợp lệ.' });
+      return;
+    }
+    if (
+      !consumeRateBucket(
+        passwordResetEmailAttempts,
+        rawEmail,
+        PASSWORD_RESET_EMAIL_MAX_ATTEMPTS,
+        RATE_WINDOW_MS
+      )
+    ) {
+      res.status(429).json({
+        error: 'Bạn đã gửi quá nhiều yêu cầu khôi phục cho email này. Vui lòng thử lại sau ít phút.',
+      });
+      return;
+    }
+
+    const effectiveSender = mailSender ?? sendPasswordResetEmail;
+    if (!mailSender && !isPasswordResetMailConfigured()) {
+      console.warn('[auth] Forgot-password requested but SMTP / RESEND_API_KEY is not configured.');
+      res.status(503).json({
+        error: 'Hệ thống gửi email khôi phục mật khẩu chưa được cấu hình SMTP trên máy chủ. Vui lòng liên hệ quản trị viên.',
+      });
+      return;
+    }
+
+    const created = db.createPasswordResetCode(rawEmail);
+    if (created) {
+      try {
+        const delivery = await effectiveSender({
+          to: created.email,
+          username: created.username,
+          code: created.code,
+          expiresMinutes: created.expiresMinutes,
+        });
+        if (!delivery.sent) {
+          res.status(503).json({
+            error: 'Hệ thống gửi email khôi phục mật khẩu chưa sẵn sàng. Vui lòng thử lại sau.',
+          });
+          return;
+        }
+      } catch (err) {
+        console.error(
+          '[auth] Failed to send password reset email:',
+          err instanceof Error ? err.message : String(err)
+        );
+        res.status(502).json({
+          error: 'Không thể gửi email khôi phục lúc này. Vui lòng kiểm tra kết nối hoặc thử lại sau.',
+        });
+        return;
+      }
+    }
+
+    // Neutral response prevents account/email enumeration
+    res.json({
+      ok: true,
+      expiresMinutes: 15,
+      message:
+        'Nếu email tồn tại trong hệ thống, mã xác nhận 6 chữ số đã được gửi tới hộp thư của bạn (hiệu lực 15 phút).',
+    });
+  });
+
+  // Verify 6-digit email OTP code and set a new password
+  router.post('/auth/reset-password', smallJsonParser, (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkAuthRateLimit(req, res)) return;
+    const body = req.body ?? {};
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    const newPassword = String(body.newPassword ?? '');
+    if (body.confirmPassword !== undefined && String(body.confirmPassword) !== newPassword) {
+      res.status(400).json({ error: 'Mật khẩu xác nhận không khớp.' });
+      return;
+    }
+    const result = db.resetPasswordWithCode({ email, code, newPassword });
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      message: 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới ngay bây giờ.',
+    });
+  });
+
   // Verify current Bearer session
   router.get('/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-    res.json({ user: req.accountUser });
+    res.json({ user: withAccountExtras(req.accountUser!) });
   });
 
   // Logout & revoke local session token
@@ -557,7 +828,7 @@ export function createAccountApiRouter(
     res.json({ ok: true });
   });
 
-  // Update personal Discord-style profile & avatar (self-only; 5h avatar cooldown for non-NÔTRI, unlimited for NÔTRI)
+  // Update personal Discord-style profile & avatar (self-only; 5h avatar cooldown for non-NOTRI, unlimited for NOTRI)
   router.put('/auth/profile', profileJsonParser, requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.accountUser!;
     if (!checkUserMutationRateLimit(user.id, res)) return;
@@ -589,7 +860,7 @@ export function createAccountApiRouter(
             res.status(429).json({
               code: 'AVATAR_COOLDOWN',
               remainingMs,
-              error: `Bạn chỉ có thể đổi ảnh đại diện lại sau ${formatCooldownVietnamese(remainingMs)}. Nâng cấp NÔTRI để thay đổi không giới hạn!`,
+              error: `Bạn chỉ có thể đổi ảnh đại diện lại sau ${formatCooldownVietnamese(remainingMs)}. Nâng cấp NOTRI để thay đổi không giới hạn!`,
             });
             return;
           }
@@ -698,7 +969,7 @@ export function createAccountApiRouter(
       res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
       return;
     }
-    res.json({ user: updated });
+    res.json({ user: withAccountExtras(updated) });
   });
 
   router.get('/boards', requireAuth, (req: AuthenticatedRequest, res: Response) => {

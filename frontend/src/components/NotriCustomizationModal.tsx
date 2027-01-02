@@ -1,12 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Crown,
   ImagePlus,
+  Music2,
   Palette,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
   Upload,
   X,
+  Zap,
 } from 'lucide-react';
 import { getChibiById } from '../data/chibiRoster';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -14,20 +18,28 @@ import type { NotriStyleConfig } from '../types/board';
 import {
   buildGradientTextInlineStyle,
   DEFAULT_NOTRI_STYLE,
+  isHexColorDark,
   normalizeNotriStyle,
   NOTRI_AVATAR_MAX_BYTES,
   NOTRI_AVATAR_MAX_DIMENSION,
+  NOTRI_CHAT_BG_PRESETS,
   NOTRI_GRADIENT_PRESETS,
   NOTRI_NAME_FONT_PRESETS,
+  NOTRI_PRO_PUBLIC_WINDOW_IMAGE_LIMIT,
+  NOTRI_PRO_VOTE_WEIGHT,
+  NOTRI_PUBLIC_WINDOW_IMAGE_LIMIT,
+  NOTRI_VOTE_WEIGHT,
   getNotriNameFontFamily,
   validateAvatarDataUrl,
 } from '../utils/notriLogic';
+
+export type NotriStudioTab = 'benefits' | 'style' | 'avatar';
 
 interface NotriCustomizationModalProps {
   open: boolean;
   onRenew?: () => void;
   validUntil?: string | null;
-  initialTab?: 'style' | 'avatar';
+  initialTab?: NotriStudioTab;
   displayName: string;
   chibiAvatarId: string;
   currentStyle: NotriStyleConfig;
@@ -44,7 +56,7 @@ export const NotriCustomizationModal: React.FC<NotriCustomizationModalProps> = (
   open,
   onRenew,
   validUntil,
-  initialTab = 'style',
+  initialTab = 'benefits',
   displayName,
   chibiAvatarId,
   currentStyle,
@@ -53,7 +65,7 @@ export const NotriCustomizationModal: React.FC<NotriCustomizationModalProps> = (
   onClose,
 }) => {
   const { t } = useLanguage();
-  const [activeTab, setActiveTab] = useState<'style' | 'avatar'>(initialTab);
+  const [activeTab, setActiveTab] = useState<NotriStudioTab>(initialTab);
   const [draft, setDraft] = useState<NotriStyleConfig>(() => normalizeNotriStyle(currentStyle));
   const [pendingAvatarUrl, setPendingAvatarUrl] = useState<string | null | undefined>(undefined);
   const [avatarError, setAvatarError] = useState<string | null>(null);
@@ -153,7 +165,7 @@ export const NotriCustomizationModal: React.FC<NotriCustomizationModalProps> = (
       };
       const res = await onSave(nextStyle, pendingAvatarUrl);
       if (!res.ok) {
-        setSaveError(res.error || 'Không thể lưu tùy biến NÔTRI lúc này.');
+        setSaveError(res.error || 'Không thể lưu tùy biến NOTRI lúc này.');
         return;
       }
       onClose();
@@ -181,15 +193,15 @@ export const NotriCustomizationModal: React.FC<NotriCustomizationModalProps> = (
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div>
             <span className="font-mono-tech text-[10px] font-bold uppercase tracking-widest text-[#2563EB]">
-              ANVA WORLD // NÔTRI STUDIO
+              {isPro ? 'ANVA WORLD // NOTRI PRO STUDIO' : 'ANVA WORLD // NOTRI STUDIO'}
             </span>
             <h2 id="notri-custom-title" className="font-display text-base font-extrabold text-[#111827]">
-              {t('Tùy biến NÔTRI', 'NÔTRI Customization')}
+              {t('Quyền lợi & Tùy biến NOTRI', 'NOTRI Benefits & Studio')}
             </h2>
             <p className="text-[11px] text-slate-500">
               {t(
-                'Đổi màu tên Gradient động & đổi ảnh đại diện không giới hạn',
-                'Customize animated name gradient & unlimited profile avatar'
+                'Xem đầy đủ quyền lợi hội viên, đổi màu tên Gradient, nền bong bóng chat & avatar',
+                'View active membership perks, customize gradient name, chat bubble & avatar'
               )}
             </p>
           </div>
@@ -197,7 +209,7 @@ export const NotriCustomizationModal: React.FC<NotriCustomizationModalProps> = (
             type="button"
             data-testid="notri-custom-close-btn"
             onClick={onClose}
-            aria-label={t('Đóng tùy biến Nôtri', 'Close Nôtri customization')}
+            aria-label={t('Đóng tùy biến NOTRI', 'Close NOTRI customization')}
             className="h-8 w-8 border border-slate-200 hover:border-[#111827] flex items-center justify-center text-slate-500 hover:text-[#111827] transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -208,7 +220,7 @@ export const NotriCustomizationModal: React.FC<NotriCustomizationModalProps> = (
           <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-6 py-2 text-xs">
             <span>{t('Có hiệu lực đến ', 'Active until ')}{new Date(validUntil).toLocaleDateString('vi-VN')}</span>
             <button type="button" onClick={onRenew} className="text-blue-700 font-bold cursor-pointer py-1">
-              {t('Gia hạn NÔTRI', 'Renew NÔTRI')}
+              {t('Gia hạn NOTRI', 'Renew NOTRI')}
             </button>
           </div>
         )}
@@ -247,49 +259,248 @@ export const NotriCustomizationModal: React.FC<NotriCustomizationModalProps> = (
               </div>
             </div>
 
-            {/* Clean standard black-bordered chat bubble preview */}
-            <div
-              data-testid="notri-preview-chat-bubble"
-              className="px-3 py-1.5 text-xs bg-[#111827] text-white border border-[#111827]"
-            >
-              <span>Xin chào Anva World!</span>
-            </div>
+            {/* Anva World standard light-bordered chat bubble preview (with optional NOTRI custom bg) */}
+            {(() => {
+              const previewBg = draft.chatBubbleBgColor ?? null;
+              const previewDark = previewBg ? isHexColorDark(previewBg) : false;
+              return (
+                <div
+                  data-testid="notri-preview-chat-bubble"
+                  style={
+                    previewBg
+                      ? {
+                          backgroundColor: previewBg,
+                          borderColor: previewDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1',
+                          color: previewDark ? '#FFFFFF' : '#111827',
+                        }
+                      : undefined
+                  }
+                  className={`px-3 py-1.5 text-xs border ${
+                    previewBg ? '' : 'bg-white text-[#111827] border-slate-300'
+                  }`}
+                >
+                  <span>Xin chào Anva World!</span>
+                </div>
+              );
+            })()}
           </div>
         </div>
 
         {/* Section Tabs */}
-        <div className="px-6 pt-3 border-b border-slate-200 bg-white flex items-center gap-2 shrink-0">
+        <div className="px-6 pt-3 border-b border-slate-200 bg-white flex items-center gap-1.5 sm:gap-2 overflow-x-auto shrink-0">
+          <button
+            type="button"
+            data-testid="notri-tab-benefits"
+            onClick={() => setActiveTab('benefits')}
+            className={`px-3 sm:px-3.5 py-2 text-xs font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+              activeTab === 'benefits'
+                ? 'border-[#2563EB] text-[#2563EB]'
+                : 'border-transparent text-slate-500 hover:text-[#111827]'
+            }`}
+          >
+            {isPro ? <Crown className="h-3.5 w-3.5 text-amber-500" /> : <Zap className="h-3.5 w-3.5" />}
+            <span>{t('Quyền lợi NOTRI', 'NOTRI Benefits')}</span>
+          </button>
           <button
             type="button"
             data-testid="notri-tab-style"
             onClick={() => setActiveTab('style')}
-            className={`px-3.5 py-2 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
+            className={`px-3 sm:px-3.5 py-2 text-xs font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
               activeTab === 'style'
                 ? 'border-[#2563EB] text-[#2563EB]'
                 : 'border-transparent text-slate-500 hover:text-[#111827]'
             }`}
           >
             <Palette className="h-3.5 w-3.5" />
-            <span>{t('Màu tên Gradient', 'Name Gradient')}</span>
+            <span>{t('Màu tên & Chat', 'Name & Chat')}</span>
           </button>
           <button
             type="button"
             data-testid="notri-tab-avatar"
             onClick={() => setActiveTab('avatar')}
-            className={`px-3.5 py-2 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
+            className={`px-3 sm:px-3.5 py-2 text-xs font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
               activeTab === 'avatar'
                 ? 'border-[#2563EB] text-[#2563EB]'
                 : 'border-transparent text-slate-500 hover:text-[#111827]'
             }`}
           >
             <ImagePlus className="h-3.5 w-3.5" />
-            <span>{t('Ảnh đại diện (Avatar)', 'Custom Avatar')}</span>
+            <span>{t('Ảnh đại diện', 'Avatar')}</span>
           </button>
         </div>
 
         {/* Body Content */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
-          {activeTab === 'style' ? (
+          {activeTab === 'benefits' ? (
+            <div data-testid="notri-benefits-panel" className="space-y-4">
+              {/* Active Plan Status Banner */}
+              <div className="p-4 border border-[#93C5FD] bg-[#EFF6FF]/75 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 border border-[#2563EB] bg-white flex items-center justify-center shrink-0">
+                    {isPro ? (
+                      <Crown className="h-5 w-5 text-amber-500" />
+                    ) : (
+                      <Zap className="h-5 w-5 text-[#2563EB] fill-[#2563EB]" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-display text-sm font-extrabold text-[#111827]">
+                        {isPro ? 'NOTRI PRO' : 'NOTRI'}
+                      </span>
+                      <span className="px-1.5 py-0.5 border border-emerald-300 bg-emerald-50 font-mono-tech text-[9.5px] font-bold uppercase tracking-wider text-emerald-700">
+                        {t('ĐANG KÍCH HOẠT', 'ACTIVE')}
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] text-slate-600 mt-0.5">
+                      {validUntil
+                        ? t(
+                            `Hiệu lực đến ngày ${new Date(validUntil).toLocaleDateString('vi-VN')}`,
+                            `Active until ${new Date(validUntil).toLocaleDateString('en-US')}`
+                          )
+                        : t('Tài khoản đang kích hoạt đặc quyền hội viên NOTRI', 'Active NOTRI membership privileges')}
+                    </p>
+                  </div>
+                </div>
+                {onRenew && !isPro && (
+                  <button
+                    type="button"
+                    data-testid="notri-benefits-upgrade-pro-btn"
+                    onClick={onRenew}
+                    className="h-8 px-3 border border-[#1D4ED8] bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold shadow-[2px_2px_0_#FACC15] transition-colors cursor-pointer"
+                  >
+                    {t('Nâng cấp NOTRI PRO', 'Upgrade to PRO')}
+                  </button>
+                )}
+              </div>
+
+              {/* Active Perks Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3.5 border border-slate-200 bg-white space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-[#2563EB]" />
+                      <span>{t('Nhân tốc độ EXP', 'EXP Multiplier')}</span>
+                    </span>
+                    <span className="font-mono-tech text-[11px] font-bold px-1.5 py-0.5 border border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8] tabular-nums">
+                      {isPro ? '×2 EXP' : '×1.5 EXP'}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                    {t(
+                      `Nhận ${isPro ? '×2' : '×1.5'} điểm kinh nghiệm khi hoạt động trong thế giới và khi vẽ ở chế độ Pro.`,
+                      `Earn ${isPro ? '×2' : '×1.5'} XP while active in the world and while drawing in Pro mode.`
+                    )}
+                  </p>
+                </div>
+
+                <div className="p-3.5 border border-slate-200 bg-white space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
+                      <ImagePlus className="h-3.5 w-3.5 text-[#2563EB]" />
+                      <span>{t('Hạn mức đăng ảnh', 'Image Upload Quota')}</span>
+                    </span>
+                    <span className="font-mono-tech text-[11px] font-bold px-1.5 py-0.5 border border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8] tabular-nums">
+                      {isPro
+                        ? `${NOTRI_PRO_PUBLIC_WINDOW_IMAGE_LIMIT}/5H`
+                        : `${NOTRI_PUBLIC_WINDOW_IMAGE_LIMIT}/5H`}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                    {t(
+                      `Đăng tối đa ${isPro ? NOTRI_PRO_PUBLIC_WINDOW_IMAGE_LIMIT : NOTRI_PUBLIC_WINDOW_IMAGE_LIMIT} ảnh mỗi 5 giờ ở phòng Public (tự động reset sau 5h) và không giới hạn ở phòng riêng.`,
+                      `Upload up to ${isPro ? NOTRI_PRO_PUBLIC_WINDOW_IMAGE_LIMIT : NOTRI_PUBLIC_WINDOW_IMAGE_LIMIT} images per 5 hours in Public rooms and unlimited in Private rooms.`
+                    )}
+                  </p>
+                </div>
+
+                <div className="p-3.5 border border-slate-200 bg-white space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
+                      <ShieldCheck className="h-3.5 w-3.5 text-[#2563EB]" />
+                      <span>{t('Trọng số phiếu bầu', 'Vote Weight')}</span>
+                    </span>
+                    <span className="font-mono-tech text-[11px] font-bold px-1.5 py-0.5 border border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8] tabular-nums">
+                      ×{isPro ? NOTRI_PRO_VOTE_WEIGHT : NOTRI_VOTE_WEIGHT}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                    {t(
+                      `Mỗi lượt vote skip nhạc, xóa ảnh hoặc xóa nhóm nét vẽ của bạn được tính bằng ${isPro ? NOTRI_PRO_VOTE_WEIGHT : NOTRI_VOTE_WEIGHT} lượt.`,
+                      `Your votes for skipping music, removing images, and stroke groups count as ${isPro ? NOTRI_PRO_VOTE_WEIGHT : NOTRI_VOTE_WEIGHT} votes.`
+                    )}
+                  </p>
+                </div>
+
+                <div className="p-3.5 border border-slate-200 bg-white space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
+                      <Music2 className="h-3.5 w-3.5 text-[#2563EB]" />
+                      <span>{t('Nhạc phòng đa nền tảng', 'Multi-Platform Room Music')}</span>
+                    </span>
+                    <span className="font-mono-tech text-[10px] font-bold px-1.5 py-0.5 border border-slate-200 bg-slate-50 text-slate-600">
+                      YT · SP · SC
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                    {t(
+                      'Thêm bài hát & cả playlist từ YouTube, Spotify (phát full) và SoundCloud trực tiếp vào phòng.',
+                      'Queue tracks & full playlists from YouTube, Spotify (full audio), and SoundCloud.'
+                    )}
+                  </p>
+                </div>
+
+                <div className="p-3.5 border border-slate-200 bg-white space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
+                      <Palette className="h-3.5 w-3.5 text-[#2563EB]" />
+                      <span>{t('Tùy biến tên & bong bóng chat', 'Name & Chat Style')}</span>
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                    {isPro
+                      ? t(
+                          'Tên Gradient động, tùy chỉnh màu nền bong bóng chat và chọn kiểu chữ tên riêng độc quyền PRO.',
+                          'Animated gradient name, custom chat bubble background, and exclusive PRO name fonts.'
+                        )
+                      : t(
+                          'Tên Gradient động nổi bật và tùy chỉnh màu nền bong bóng chat trong phòng & Pro Live.',
+                          'Animated gradient display name and custom chat bubble backgrounds.'
+                        )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('style')}
+                    className="text-[11px] font-bold text-[#2563EB] hover:underline cursor-pointer"
+                  >
+                    {t('Mở tùy chỉnh màu tên & chat →', 'Customize name & chat →')}
+                  </button>
+                </div>
+
+                <div className="p-3.5 border border-slate-200 bg-white space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
+                      <Upload className="h-3.5 w-3.5 text-[#2563EB]" />
+                      <span>{t('Đổi Avatar không giới hạn', 'Unlimited Avatar Changes')}</span>
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                    {t(
+                      'Tải ảnh đại diện PNG, JPG, WEBP hoặc GIF (tối đa 2MB) bất kỳ lúc nào mà không cần chờ 5 giờ.',
+                      'Upload PNG, JPG, WEBP, or GIF avatars anytime with zero 5-hour cooldown.'
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('avatar')}
+                    className="text-[11px] font-bold text-[#2563EB] hover:underline cursor-pointer"
+                  >
+                    {t('Đổi ảnh đại diện ngay →', 'Change avatar now →')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : activeTab === 'style' ? (
             <>
               {/* Curated Gradient Presets */}
               <div>
@@ -385,6 +596,83 @@ export const NotriCustomizationModal: React.FC<NotriCustomizationModalProps> = (
                 </div>
               </div>
 
+              {/* Custom Chat Bubble Background Color (NOTRI) */}
+              <div className="p-4 border border-slate-200 bg-slate-50/60 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
+                    <Palette className="h-3.5 w-3.5 text-[#2563EB]" />
+                    <span>{t('Màu nền bong bóng chat', 'Chat Bubble Background')}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        chatBubbleBgColor: null,
+                      }))
+                    }
+                    className="text-[11px] font-medium text-slate-500 hover:text-[#2563EB] flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>{t('Mặc định Anva', 'Anva Default')}</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {NOTRI_CHAT_BG_PRESETS.map((preset) => {
+                    const active =
+                      (draft.chatBubbleBgColor ?? null) === preset.hex;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-testid={`notri-chat-bg-${preset.id}`}
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            chatBubbleBgColor: preset.hex,
+                          }))
+                        }
+                        className={`px-2 py-1.5 border text-left flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[#2563EB] bg-blue-50/60'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <span
+                          className="h-4 w-4 shrink-0 border border-slate-300"
+                          style={{ backgroundColor: preset.hex ?? '#FFFFFF' }}
+                        />
+                        <span className="text-[10.5px] font-semibold text-slate-700 truncate">
+                          {t(preset.labelVi, preset.labelEn)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <label className="flex items-center justify-between gap-2 bg-white border border-slate-200 px-3 py-2 text-xs">
+                  <span className="text-slate-600 font-medium">
+                    {t('Chọn màu tùy ý', 'Custom Hex Color')}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-tech text-[11px] text-slate-500">
+                      {draft.chatBubbleBgColor || 'Mặc định'}
+                    </span>
+                    <input
+                      type="color"
+                      data-testid="notri-chat-bg-picker"
+                      value={draft.chatBubbleBgColor || '#EFF6FF'}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          chatBubbleBgColor: e.target.value.toUpperCase(),
+                        }))
+                      }
+                      className="h-6 w-10 cursor-pointer border-0 bg-transparent"
+                    />
+                  </div>
+                </label>
+              </div>
+
               {isPro && <section className="border border-[#111827] bg-white p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -393,7 +681,7 @@ export const NotriCustomizationModal: React.FC<NotriCustomizationModalProps> = (
                   </div>
                   <span className="border border-[#2563EB] bg-blue-50 px-2 py-1 font-mono-tech text-[9px] font-bold tracking-wider text-[#1D4ED8]">PRO TYPE LAB</span>
                 </div>
-                <div role="group" aria-label={t('Chọn kiểu chữ tên NÔTRI PRO', 'Choose a NÔTRI PRO name font')} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div role="group" aria-label={t('Chọn kiểu chữ tên NOTRI PRO', 'Choose a NOTRI PRO name font')} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {NOTRI_NAME_FONT_PRESETS.map(font => {
                     const active = draft.nameFontFamily === font.id;
                     return <button key={font.id} type="button" data-testid={`notri-name-font-${font.id}`}
@@ -409,7 +697,7 @@ export const NotriCustomizationModal: React.FC<NotriCustomizationModalProps> = (
               </section>}
             </>
           ) : (
-            /* Tab 2: Unlimited Custom Avatar Upload for NÔTRI & NÔTRI Pro */
+            /* Tab 2: Unlimited Custom Avatar Upload for NOTRI & NOTRI Pro */
             <div className="space-y-4">
               <div className="p-4 border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row items-center gap-4">
                 <div className="h-24 w-24 border-2 border-[#111827] bg-white overflow-hidden flex items-center justify-center shrink-0">
@@ -435,7 +723,7 @@ export const NotriCustomizationModal: React.FC<NotriCustomizationModalProps> = (
                       • Tối đa <strong>2MB</strong> · Kích thước tối đa <strong>2000 × 2000 px</strong>
                     </li>
                     <li>
-                      • <strong>Đổi avatar không giới hạn</strong> bất kỳ lúc nào (NÔTRI &amp; NÔTRI Pro)
+                      • <strong>Đổi avatar không giới hạn</strong> bất kỳ lúc nào (NOTRI &amp; NOTRI Pro)
                     </li>
                   </ul>
 
@@ -510,23 +798,35 @@ export const NotriCustomizationModal: React.FC<NotriCustomizationModalProps> = (
 
         {/* Footer */}
         <div className="px-6 py-3.5 border-t border-slate-200 bg-white flex items-center justify-end gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-9 px-4 text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
-          >
-            {t('Hủy', 'Cancel')}
-          </button>
-          <button
-            type="button"
-            data-testid="notri-save-btn"
-            disabled={saving}
-            onClick={() => void handleSubmit()}
-            className="h-9 px-5 bg-[#111827] hover:bg-[#2563EB] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <Check className="h-3.5 w-3.5 text-[#FACC15]" />
-            <span>{saving ? t('Đang lưu...', 'Saving...') : t('Áp dụng tùy biến', 'Save Customization')}</span>
-          </button>
+          {activeTab === 'benefits' ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 px-5 bg-[#111827] hover:bg-[#2563EB] text-white text-xs font-bold transition-colors cursor-pointer"
+            >
+              {t('Đóng', 'Close')}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-9 px-4 text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+              >
+                {t('Hủy', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                data-testid="notri-save-btn"
+                disabled={saving}
+                onClick={() => void handleSubmit()}
+                className="h-9 px-5 bg-[#111827] hover:bg-[#2563EB] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Check className="h-3.5 w-3.5 text-[#FACC15]" />
+                <span>{saving ? t('Đang lưu...', 'Saving...') : t('Áp dụng tùy biến', 'Save Customization')}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

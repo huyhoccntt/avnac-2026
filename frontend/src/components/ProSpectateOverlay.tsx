@@ -4,6 +4,8 @@ import {
   ChevronUp,
   Eraser,
   Eye,
+  EyeOff,
+  LayoutTemplate,
   MessageCircle,
   Paintbrush,
   Send,
@@ -18,6 +20,12 @@ import {
   ProLiveToolStatus,
   ProLiveViewer,
 } from '../types/board';
+import { computeLevelProgress } from '../utils/levelSystem';
+import {
+  buildGradientTextInlineStyle,
+  getNotriNameFontFamily,
+  isHexColorDark,
+} from '../utils/notriLogic';
 import { ProtectedImageCanvas } from './ProtectedImageCanvas';
 
 interface ProSpectateOverlayProps {
@@ -52,6 +60,7 @@ export const ProSpectateOverlay: React.FC<ProSpectateOverlayProps> = ({
 }) => {
   const [draft, setDraft] = useState('');
   const [chatExpanded, setChatExpanded] = useState(true);
+  const [chatHidden, setChatHidden] = useState(false);
   const [showViewersPopover, setShowViewersPopover] = useState(false);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -66,6 +75,7 @@ export const ProSpectateOverlay: React.FC<ProSpectateOverlayProps> = ({
   if (!artist) return null;
 
   const character = getChibiById(artist.avatarId);
+  const artistLevel = artist.username ? computeLevelProgress(artist.xp ?? 0).level : null;
   const updatedLabel = preview?.updatedAt
     ? new Date(preview.updatedAt).toLocaleTimeString([], {
         hour: '2-digit',
@@ -122,9 +132,23 @@ export const ProSpectateOverlay: React.FC<ProSpectateOverlayProps> = ({
                 <span className="text-xs font-display font-bold text-[#111827] truncate">
                   {artist.name}
                 </span>
+                {artistLevel !== null && (
+                  <span
+                    data-testid="pro-spectate-artist-level"
+                    className="inline-flex items-center px-1.5 py-0.5 font-mono-tech text-[10px] font-bold text-[#111827] bg-slate-100 border border-slate-300 shrink-0"
+                  >
+                    LV.{artistLevel}
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 shrink-0">
-                  <Paintbrush className="h-3 w-3" />
-                  Đang vẽ Pro
+                  {artist.proActivityMode === 'design' ? (
+                    <LayoutTemplate className="h-3 w-3" />
+                  ) : (
+                    <Paintbrush className="h-3 w-3" />
+                  )}
+                  {artist.proActivityMode === 'design'
+                    ? 'Đang thiết kế bằng Anva Design'
+                    : 'Đang vẽ bằng Anva Studio'}
                 </span>
               </div>
               <p className="text-[10.5px] text-slate-500 flex items-center gap-1.5 truncate">
@@ -192,6 +216,9 @@ export const ProSpectateOverlay: React.FC<ProSpectateOverlayProps> = ({
                             />
                             <span className="text-[11px] font-medium text-[#111827] truncate">
                               {viewer.name}
+                              {viewer.username ? (
+                                <span className="text-[10px] text-slate-400 font-normal"> @{viewer.username}</span>
+                              ) : null}
                               {viewer.userId === selfId ? ' (Bạn)' : ''}
                             </span>
                           </li>
@@ -323,10 +350,6 @@ export const ProSpectateOverlay: React.FC<ProSpectateOverlayProps> = ({
                         : cursor.color || '#2563EB',
                     }}
                   />
-                  {/* Compact Artist Cursor Tag */}
-                  <div className="absolute left-full top-1/2 -translate-y-1/2 ml-1.5 px-1.5 py-0.5 bg-[#111827]/90 text-white text-[9.5px] font-medium whitespace-nowrap shadow-sm">
-                    {artist.name}
-                  </div>
                 </div>
               )}
             </div>
@@ -342,12 +365,29 @@ export const ProSpectateOverlay: React.FC<ProSpectateOverlayProps> = ({
                 Đang chờ nét vẽ mới từ {artist.name}
               </p>
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                Khung vẽ, con trỏ cọ và trạng thái công cụ sẽ hiển thị theo thời gian thực ngay khi nghệ sĩ đặt nét.
+                Khung vẽ, con trỏ cọ và trạng thái công cụ sẽ hiển thị theo thời gian thực ngay khi Artist đặt nét.
               </p>
             </div>
           )}
 
           {/* Embedded Ephemeral Live Chat Bubbles Inside the Live Spectate Viewport */}
+          {chatHidden ? (
+            <button
+              type="button"
+              data-testid="pro-spectate-show-chat-btn"
+              onClick={() => setChatHidden(false)}
+              className="absolute bottom-3 left-3 z-20 h-8 px-2.5 flex items-center gap-1.5 bg-white/95 hover:bg-slate-50 backdrop-blur-sm border border-slate-300 shadow-md text-xs font-semibold text-[#111827] transition-colors cursor-pointer"
+              title="Hiện bong bóng chat live"
+            >
+              <MessageCircle className="h-3.5 w-3.5 text-[#2563EB]" />
+              <span>Hiện chat</span>
+              {messages.length > 0 && (
+                <span className="font-mono-tech text-[10px] px-1 py-0.2 bg-slate-100 border border-slate-200 text-slate-600 tabular-nums">
+                  {messages.length}
+                </span>
+              )}
+            </button>
+          ) : (
           <div
             data-testid="pro-spectate-live-chat"
             className="absolute bottom-3 left-3 z-20 w-[min(320px,calc(100%-24px))] flex flex-col gap-1.5"
@@ -359,12 +399,28 @@ export const ProSpectateOverlay: React.FC<ProSpectateOverlayProps> = ({
               >
                 {visibleMessages.length === 0 ? (
                   <div className="px-2.5 py-1.5 bg-white/90 backdrop-blur-sm border border-slate-200 text-[11px] text-slate-500 shadow-sm">
-                    Tin nhắn phiên vẽ trực tiếp sẽ tự động dọn khi nghệ sĩ tắt chế độ Pro.
+                    {artist.proActivityMode === 'design'
+                      ? 'Tin nhắn phiên thiết kế trực tiếp sẽ tự động dọn khi Designer thoát Anva Design.'
+                      : 'Tin nhắn phiên vẽ trực tiếp sẽ tự động dọn khi Artist thoát Anva Studio.'}
                   </div>
                 ) : (
                   visibleMessages.map((msg) => {
+                    if (msg.isSystem) {
+                      return (
+                        <div
+                          key={msg.id}
+                          data-testid="pro-live-chat-system"
+                          className="px-2.5 py-1 bg-white/90 backdrop-blur-sm border border-slate-200 text-[11px] text-slate-600 shadow-xs flex items-center gap-1.5"
+                        >
+                          <Eye className="h-3 w-3 text-[#2563EB] shrink-0" />
+                          <span className="truncate font-medium">{msg.text}</span>
+                        </div>
+                      );
+                    }
                     const isSelf = msg.userId === selfId;
                     const isArtistMsg = msg.userId === artist.id;
+                    const customBg = msg.isNotri ? msg.notriStyle?.chatBubbleBgColor ?? null : null;
+                    const customDark = customBg ? isHexColorDark(customBg) : false;
                     const timeStr = new Date(msg.createdAt).toLocaleTimeString([], {
                       hour: '2-digit',
                       minute: '2-digit',
@@ -373,30 +429,62 @@ export const ProSpectateOverlay: React.FC<ProSpectateOverlayProps> = ({
                       <div
                         key={msg.id}
                         data-testid="pro-live-chat-bubble"
+                        style={
+                          customBg
+                            ? {
+                                backgroundColor: customBg,
+                                borderColor: customDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1',
+                                color: customDark ? '#FFFFFF' : '#111827',
+                              }
+                            : undefined
+                        }
                         className={`px-2.5 py-1.5 border shadow-sm backdrop-blur-sm text-xs ${
-                          isArtistMsg
+                          customBg
+                            ? ''
+                            : isArtistMsg
                             ? 'bg-[#EFF6FF]/95 border-[#93C5FD] text-[#111827]'
                             : isSelf
-                            ? 'bg-[#111827]/92 border-[#111827] text-white'
+                            ? 'bg-[#F8FAFC]/95 border-[#BFDBFE] text-[#111827]'
                             : 'bg-white/95 border-slate-200 text-[#111827]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 mb-0.5">
                           <span
                             className={`text-[10.5px] font-bold truncate ${
-                              isArtistMsg
+                              msg.isNotri && msg.notriStyle
+                                ? 'anva-gradient-text-flow'
+                                : isArtistMsg
                                 ? 'text-[#1D4ED8]'
                                 : isSelf
-                                ? 'text-blue-200'
+                                ? customDark
+                                  ? 'text-blue-200'
+                                  : 'text-[#2563EB]'
+                                : customDark
+                                ? 'text-slate-100'
                                 : 'text-[#111827]'
                             }`}
+                            style={
+                              msg.isNotri && msg.notriStyle
+                                ? {
+                                    ...buildGradientTextInlineStyle(
+                                      msg.notriStyle.nameGradientFrom,
+                                      msg.notriStyle.nameGradientTo
+                                    ),
+                                    fontFamily: getNotriNameFontFamily(msg.notriStyle.nameFontFamily),
+                                  }
+                                : undefined
+                            }
                           >
                             {msg.userName}
-                            {isArtistMsg ? ' · Nghệ sĩ' : ''}
+                            {isArtistMsg
+                              ? artist.proActivityMode === 'design'
+                                ? ' · Designer'
+                                : ' · Artist'
+                              : ''}
                           </span>
                           <span
                             className={`text-[9.5px] font-mono-tech tabular-nums shrink-0 ${
-                              isSelf ? 'text-slate-300' : 'text-slate-400'
+                              customDark ? 'text-slate-300' : 'text-slate-400'
                             }`}
                           >
                             {timeStr}
@@ -418,8 +506,8 @@ export const ProSpectateOverlay: React.FC<ProSpectateOverlayProps> = ({
                 type="button"
                 onClick={() => setChatExpanded((v) => !v)}
                 aria-label={chatExpanded ? 'Thu gọn bong bóng chat live' : 'Mở bong bóng chat live'}
-                title="Bong bóng chat phiên live"
-                className="h-7 px-1.5 flex items-center gap-1 text-slate-600 hover:bg-slate-100 transition-colors shrink-0"
+                title="Thu gọn / mở danh sách tin nhắn"
+                className="h-7 px-1.5 flex items-center gap-1 text-slate-600 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
               >
                 <MessageCircle className="h-3.5 w-3.5 text-[#2563EB]" />
                 <span className="font-mono-tech text-[10px] tabular-nums">
@@ -430,6 +518,17 @@ export const ProSpectateOverlay: React.FC<ProSpectateOverlayProps> = ({
                 ) : (
                   <ChevronUp className="h-3 w-3" />
                 )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="pro-spectate-hide-chat-btn"
+                onClick={() => setChatHidden(true)}
+                aria-label="Ẩn khung chat live"
+                title="Ẩn chat live"
+                className="h-7 w-7 flex items-center justify-center text-slate-500 hover:text-[#111827] hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
+              >
+                <EyeOff className="h-3.5 w-3.5" />
               </button>
 
               <input
@@ -458,12 +557,15 @@ export const ProSpectateOverlay: React.FC<ProSpectateOverlayProps> = ({
               </button>
             </form>
           </div>
+          )}
         </div>
 
         {/* Footer Hint */}
         <footer className="h-8 shrink-0 bg-white border-t border-slate-200 px-3.5 flex items-center justify-between text-[11px] text-slate-500">
           <span className="truncate">
-            Chat trực tiếp chỉ tồn tại trong phiên vẽ này và tự động xóa khi nghệ sĩ thoát chế độ Pro
+            {artist.proActivityMode === 'design'
+              ? 'Chat trực tiếp chỉ tồn tại trong phiên thiết kế này và tự động xóa khi Designer thoát Anva Design'
+              : 'Chat trực tiếp chỉ tồn tại trong phiên vẽ này và tự động xóa khi Artist thoát Anva Studio'}
           </span>
           <span className="font-mono-tech text-[10px] text-slate-400 shrink-0 ml-2">
             LIVE SPECTATE

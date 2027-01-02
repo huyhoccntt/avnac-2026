@@ -271,6 +271,7 @@ export function parseSpotifyEmbedPlaylistHtml(html: string): ResolvedSpotifyPlay
           state?: {
             data?: {
               entity?: {
+                type?: unknown;
                 name?: unknown;
                 title?: unknown;
                 trackList?: Array<{
@@ -297,12 +298,15 @@ export function parseSpotifyEmbedPlaylistHtml(html: string): ResolvedSpotifyPlay
       'Spotify Playlist';
     const playlistName = sanitizePlainText(rawPlaylistName.replace(/\u00a0/g, ' '), 90);
 
+    const isArtistEntity =
+      typeof entity.type === 'string' && entity.type.toLowerCase() === 'artist';
     const tracks: PlaylistTrackEntry[] = [];
     for (const item of entity.trackList) {
       const rawTitle = typeof item?.title === 'string' ? item.title.replace(/\u00a0/g, ' ').trim() : '';
       if (!rawTitle) continue;
       const rawArtist =
-        typeof item?.subtitle === 'string' ? item.subtitle.replace(/\u00a0/g, ' ').trim() : '';
+        (typeof item?.subtitle === 'string' ? item.subtitle.replace(/\u00a0/g, ' ').trim() : '') ||
+        (isArtistEntity ? playlistName : '');
       const rawUri = typeof item?.uri === 'string' ? item.uri.trim() : '';
       const uriMatch = rawUri.match(/^spotify:track:([A-Za-z0-9]{22})$/);
       const rawDur =
@@ -432,7 +436,7 @@ export async function resolvePlaylistTrackStream(
  * flood upfront; individual tracks are resolved lazily on play + 1-ahead prewarm).
  */
 export async function fetchSpotifyPlaylist(
-  spotifyKind: 'playlist' | 'album',
+  spotifyKind: 'playlist' | 'album' | 'artist',
   sourceId: string
 ): Promise<ResolvedSpotifyPlaylist | null> {
   const embedUrl = `https://open.spotify.com/embed/${spotifyKind}/${sourceId}`;

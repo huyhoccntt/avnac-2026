@@ -313,27 +313,39 @@ export const StudioLayersPanel: React.FC<StudioLayersPanelProps> = ({
             </div>
           )}
 
+          {/* Stack order header */}
+          <div className={`px-2 py-1 border-b ${border} flex items-center justify-between text-[9.5px] font-mono-tech uppercase tracking-wider ${muted}`}>
+            <span>Trên cùng ↓ che lớp dưới</span>
+            <span>{layers.length} lớp</span>
+          </div>
+
           {/* Layer Stack (Top-most first) */}
           <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
-            {[...layers].reverse().map((layer) => {
+            {[...layers].reverse().map((layer, revIdx) => {
+              const stackNumber = layers.length - revIdx;
               const isActive = layer.id === activeLayerId;
               const fxCount = (layerFilters[layer.id] ?? []).filter((f) => f.enabled).length;
               return (
                 <div
                   key={layer.id}
+                  data-testid={`studio-layer-row-${layer.id}`}
+                  data-layer-active={isActive ? 'true' : 'false'}
+                  data-layer-visible={layer.visible ? 'true' : 'false'}
                   onClick={() => onSelectLayer(layer.id)}
                   className={`group flex items-center gap-1.5 px-1.5 py-1.5 rounded-lg border cursor-pointer transition-all ${
                     isActive
                       ? darkTheme
-                        ? 'bg-[#2563EB]/25 border-[#3B82F6]'
-                        : 'bg-[#DBEAFE]/75 border-[#3B82F6]'
+                        ? 'bg-[#2563EB]/25 border-[#3B82F6] border-l-[3px] border-l-[#3B82F6]'
+                        : 'bg-[#DBEAFE]/80 border-[#3B82F6] border-l-[3px] border-l-[#2563EB]'
                       : darkTheme
                       ? 'bg-slate-800/45 border-slate-700/60 hover:bg-slate-800'
                       : 'bg-white border-slate-200/80 hover:bg-slate-50'
-                  }`}
+                  } ${!layer.visible ? 'opacity-55' : ''}`}
                 >
                   <button
                     type="button"
+                    aria-label={layer.visible ? `Ẩn ${layer.name}` : `Hiện ${layer.name}`}
+                    title={layer.visible ? 'Đang hiện — bấm để ẩn lớp' : 'Đang ẩn — bấm để hiện lớp'}
                     onClick={(e) => {
                       e.stopPropagation();
                       onUpdateLayerMeta(layer.id, { visible: !layer.visible }, true);
@@ -347,7 +359,7 @@ export const StudioLayersPanel: React.FC<StudioLayersPanelProps> = ({
 
                   {layer.clipped && <CornerDownRight className="h-3 w-3 text-[#2563EB] shrink-0 -ml-1" />}
 
-                  {/* Thumbnail */}
+                  {/* Larger Thumbnail */}
                   <div
                     style={{
                       backgroundImage:
@@ -355,7 +367,9 @@ export const StudioLayersPanel: React.FC<StudioLayersPanelProps> = ({
                       backgroundSize: '8px 8px',
                       backgroundPosition: '0 0, 4px 4px',
                     }}
-                    className="h-8 w-11 rounded border border-slate-300/80 overflow-hidden shrink-0"
+                    className={`h-10 w-14 rounded border overflow-hidden shrink-0 ${
+                      isActive ? 'border-[#2563EB]/70' : 'border-slate-300/80'
+                    }`}
                   >
                     {thumbnails[layer.id] && (
                       <img
@@ -396,12 +410,33 @@ export const StudioLayersPanel: React.FC<StudioLayersPanelProps> = ({
                           setRenamingId(layer.id);
                           setRenamingVal(layer.name);
                         }}
-                        className="text-[11px] font-semibold truncate"
+                        title="Đúp chuột để đổi tên lớp"
+                        className={`text-[11px] font-semibold truncate flex items-center gap-1 ${
+                          !layer.visible ? 'line-through text-slate-500' : ''
+                        }`}
                       >
-                        {layer.name}
+                        <span className="font-mono-tech text-[9.5px] text-slate-400 shrink-0">
+                          #{stackNumber}
+                        </span>
+                        <span className="truncate">{layer.name}</span>
                       </div>
                     )}
-                    <div className="flex items-center gap-1 text-[9.5px] text-slate-400">
+                    <div className="flex flex-wrap items-center gap-1 text-[9.5px] text-slate-400 mt-0.5">
+                      {isActive && (
+                        <span className="px-1 rounded bg-[#2563EB] text-white font-bold tracking-wide">
+                          ĐANG VẼ
+                        </span>
+                      )}
+                      {!layer.visible && (
+                        <span className="px-1 rounded bg-slate-200 text-slate-600 font-bold">
+                          Đang ẩn
+                        </span>
+                      )}
+                      {layer.locked && (
+                        <span className="px-1 rounded bg-rose-500/15 text-rose-600 font-bold">
+                          Khóa
+                        </span>
+                      )}
                       <span>{Math.round(layer.opacity * 100)}%</span>
                       {layer.blendMode !== 'source-over' && (
                         <span className="text-[#2563EB] font-semibold">{layer.blendMode}</span>

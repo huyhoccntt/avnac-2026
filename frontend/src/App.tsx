@@ -8,27 +8,29 @@ import { io, Socket } from 'socket.io-client';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
-  Camera,
   Check,
-  Coffee,
   Download,
   LogIn,
   LogOut,
   Menu,
   Settings,
   Settings2,
-  Sparkles,
   Store,
+  UserRound,
   UserRoundCheck,
   Redo2,
   Undo2,
   Upload,
   Users,
+  X,
+  Camera,
+  Coffee,
+  Sparkles,
   Wifi,
   WifiOff,
-  X,
+  Wine,
 } from 'lucide-react';
-import { AnvaLogo } from './components/AnvaLogo';
+import { AnvaModeSwitcher, type AnvaWorkspaceMode } from './components/AnvaModeSwitcher';
 import { BottomControlDock } from './components/BottomControlDock';
 import {
   CanvaObjectToolbar,
@@ -47,11 +49,8 @@ import { PRESENCE_META } from './components/DiscordProfileCard';
 import type { DecorationId } from './components/DecorationFrame';
 import { DriveDrawer } from './components/DriveDrawer';
 import { GeminiAssistantPanel } from './components/GeminiAssistantPanel';
-import { ImageReportModal } from './components/ImageReportModal';
 import { InfoCenterEditorModal } from './components/InfoCenterEditorModal';
-import { LeavePrivateRoomModal } from './components/LeavePrivateRoomModal';
 import { NetworkTestModal } from './components/NetworkTestModal';
-import { NotriCustomizationModal } from './components/NotriCustomizationModal';
 import {
   applyAppSettingsToDom,
   loadAppSettings,
@@ -61,14 +60,28 @@ import {
 import { StudyChillWidget } from './components/StudyChillWidget';
 import { TrendHubModal } from './components/TrendHubModal';
 import { WorldMinimap } from './components/WorldMinimap';
+import { DrunkenRefluxArena } from './components/DrunkenRefluxArena';
+import { buildLiveSummary } from './game/drunkenRefluxEngine';
+import type {
+  RefluxEntryIntent,
+  RefluxLiveSummary,
+  RefluxMatchState,
+} from './game/drunkenRefluxTypes';
 import { createSupabaseRealtimeSocket } from './services/realtimeSocket';
 import { isSupabaseConfigured, SUPABASE_PROJECT_URL } from './services/supabaseClient';
 import { assetUrl } from './utils/assetUrl';
+import { sanitizeInfoCenterNotice } from './utils/infoCenter';
 import {
   evaluateNetworkQuality,
   probeSocketPing,
   type NetworkQualityGrade,
 } from './utils/networkDiagnostics';
+import { ImageReportModal } from './components/ImageReportModal';
+import { LeavePrivateRoomModal } from './components/LeavePrivateRoomModal';
+import {
+  NotriCustomizationModal,
+  type NotriStudioTab,
+} from './components/NotriCustomizationModal';
 import { NotriUpgradeModal } from './components/NotriUpgradeModal';
 import { NotriAdminModal } from './components/NotriAdminModal';
 import { NotificationBell } from './components/NotificationBell';
@@ -76,25 +89,59 @@ import { createInbox } from './utils/notifications';
 import type { NoticeDelivery } from './types/notification';
 import { ProSpectateOverlay } from './components/ProSpectateOverlay';
 import { ProStudioWorkspace } from './components/ProStudioWorkspace';
+import { AnvaDesignWorkspace } from './components/design/AnvaDesignWorkspace';
+import { DesignConfirmModal } from './components/design/DesignConfirmModal';
 import { AdminBadge } from './components/RoleBadges';
 import {
   clampBgmVolume,
+  DEFAULT_BGM_VOLUME,
   EndfieldAudioToggle,
   EndfieldMusicAddButton,
   GetNotriButton,
-  OPENING_BGM_SRC,
-  readSavedBgmMuted,
-  readSavedBgmVolume,
-  saveBgmMuted,
-  saveBgmVolume,
+  readSavedUserBgmMuted,
+  readSavedUserBgmVolume,
+  saveUserBgmMuted,
+  saveUserBgmVolume,
 } from './components/HeaderAudioAndNotri';
+import { NowPlayingToast, type NowPlayingInfo } from './components/NowPlayingToast';
+import {
+  DEFAULT_WORLD_PLAYLIST,
+  pickRandomDefaultWorldTrack,
+  type DefaultWorldTrack,
+} from './utils/roomMusicLogic';
 import { RoomMusicPlayer, RoomMusicPopover } from './components/RoomMusicPopover';
 import { PRESET_PUBLIC_ROOMS, RoomPanel, SwitchRoomOptions } from './components/RoomPanel';
 import { RoomPasswordModal, RoomPasswordPromptState } from './components/RoomPasswordModal';
 import { SplashLoaderScreen } from './components/SplashLoaderScreen';
 import { ToolRail } from './components/ToolRail';
 import { AccountAuthModal } from './components/AccountAuthModal';
+import { RiftArenaCanvas } from './components/RiftArenaCanvas';
+import { RiftTransitionOverlay } from './components/RiftTransitionOverlay';
 import { SelectedObjectRef, WhiteboardStage } from './components/WhiteboardStage';
+import {
+  RIFT_BIN_OP_DELTA,
+  RIFT_BIN_OP_EJECT,
+  RIFT_BIN_OP_INPUT,
+  RIFT_BIN_OP_LEAVE,
+  RIFT_BIN_OP_PING,
+  RIFT_BIN_OP_RESPAWN,
+  RIFT_BIN_OP_SPLIT,
+  RIFT_RETURN_DEFAULT_X,
+  RIFT_RETURN_DEFAULT_Y,
+  RIFT_RETURN_MAX_X,
+  RIFT_RETURN_MAX_Y,
+  RIFT_RETURN_MIN_X,
+  RIFT_RETURN_MIN_Y,
+  type RiftDeltaPacket,
+  type RiftStateSnapshot,
+} from './types/rift';
+import { decodeRiftDeltaBinary } from './utils/riftBinaryCodec';
+import {
+  ensureAnvaFontLoaded,
+  isAnvaCustomFontId,
+  loadAnvaFontCatalog,
+  subscribeAnvaFonts,
+} from './services/anvaFonts';
 import {
   ANVA_CONFIG,
   DEFAULT_PUBLIC_ROOM_ID as SHARED_DEFAULT_PUBLIC_ROOM_ID,
@@ -106,8 +153,8 @@ import {
   CHIBI_ROSTER,
   getAllCharacterSpriteUrls,
   getChibiById,
-  getReactionOptionById,
 } from './data/chibiRoster';
+import { getReactionOptionById } from './data/reactions';
 import { useVoiceChat } from './hooks/useVoiceChat';
 import { useLanguage } from './i18n/LanguageContext';
 import {
@@ -138,12 +185,13 @@ import {
   type AccountUser,
 } from './services/accountAuth';
 import {
+  aliasLocalProtectedMedia,
   decodeImageDimensionsSafe,
   resolveProtectedMediaToBitmap,
   sealImageToVault,
+  setProtectedMediaSocketFetcher,
 } from './utils/protectedImageCodec';
 import { getTransparentSpriteUrl } from './utils/spriteCutout';
-import { sanitizeInfoCenterNotice } from './utils/infoCenter';
 import {
   AuthorBoardSlice,
   BarrierZoneItem,
@@ -222,7 +270,8 @@ import {
 import { getCustomShapePoints } from './utils/customShapes';
 import {
   cycleNextIdleVariant,
-  pickWeightedAmbientIdle,
+  getReactionIdle,
+  pickAmbientIdle,
 } from './utils/chibiIdleMachine';
 import {
   computeFollowTarget,
@@ -241,6 +290,7 @@ import {
 import {
   buildGradientTextInlineStyle,
   DEFAULT_NOTRI_STYLE,
+  formatCooldownVietnamese,
   getNotriNameFontFamily,
   hasNotriAccess,
   normalizeNotriStyle,
@@ -254,10 +304,14 @@ import {
 } from './utils/stylusEngine';
 import { computeBoundaryGlitchIntensity, INFO_CENTER_OBSTACLES } from './utils/worldCollision';
 import { WorldSpatialStore } from './utils/worldSpatialStore';
+import {
+  claimActiveWorldTab,
+  createTabInstanceId,
+  getOrCreateBrowserDeviceId,
+} from './utils/singleTabSession';
 
 export const DEFAULT_PUBLIC_ROOM_ID = SHARED_DEFAULT_PUBLIC_ROOM_ID;
 const PROFILE_STORAGE_KEY = 'anva_self_profile_v1';
-const CLIENT_ID_STORAGE_KEY = 'anva_tab_client_id_v1';
 const NOTRI_STYLE_STORAGE_KEY = 'anva_notri_style_v1';
 const BARRIER_LOCKED_NOTICE = 'Tính năng kết giới hiện đang tạm khóa.';
 const DISCORD_INVITE_URL = 'https://discord.gg/k3FMzEPQCx';
@@ -286,18 +340,6 @@ interface SavedProfile {
   name: string;
   role: UserRole;
   avatarId: string;
-}
-
-function getOrCreateStableClientId(): string {
-  try {
-    const existing = window.sessionStorage.getItem(CLIENT_ID_STORAGE_KEY);
-    if (existing && existing.length >= 6) return existing;
-    const created = `u_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    window.sessionStorage.setItem(CLIENT_ID_STORAGE_KEY, created);
-    return created;
-  } catch {
-    return `u_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-  }
 }
 
 function loadSavedProfile(): SavedProfile {
@@ -366,11 +408,15 @@ export default function App() {
   const [worldLoadSessionKey, setWorldLoadSessionKey] = useState(0);
   const mapPreloadGenRef = useRef(0);
 
-  // Opening / Background Music & Volume Controller (persists mute + volume in localStorage)
-  const [isBgmMuted, setIsBgmMuted] = useState<boolean>(() => readSavedBgmMuted());
+  // Opening / Background Music & Volume Controller:
+  // Always starts ON on entry; mute preference persists ONLY for logged-in users.
+  const [isBgmMuted, setIsBgmMuted] = useState<boolean>(false);
   const isBgmMutedRef = useRef(isBgmMuted);
   isBgmMutedRef.current = isBgmMuted;
-  const [bgmVolume, setBgmVolume] = useState<number>(() => readSavedBgmVolume());
+  const accountUserIdRef = useRef<string | null>(null);
+  const [nowPlayingToast, setNowPlayingToast] = useState<NowPlayingInfo | null>(null);
+  const lastAnnouncedTrackKeyRef = useRef<string>('');
+  const [bgmVolume, setBgmVolume] = useState<number>(DEFAULT_BGM_VOLUME);
   const bgmVolumeRef = useRef(bgmVolume);
   bgmVolumeRef.current = bgmVolume;
   const [isBgmPlaying, setIsBgmPlaying] = useState(false);
@@ -379,6 +425,12 @@ export default function App() {
   const [showMusicPopover, setShowMusicPopover] = useState(false);
   const hasActiveRoomTrackRef = useRef(false);
   hasActiveRoomTrackRef.current = Boolean(roomMusicState?.currentTrack);
+
+  const [activeDefaultTrack, setActiveDefaultTrack] = useState<DefaultWorldTrack>(() =>
+    pickRandomDefaultWorldTrack()
+  );
+  const activeDefaultTrackRef = useRef<DefaultWorldTrack>(activeDefaultTrack);
+  activeDefaultTrackRef.current = activeDefaultTrack;
 
   const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
   const bgmFadeRafRef = useRef<number | null>(null);
@@ -390,18 +442,42 @@ export default function App() {
     }
   }, []);
 
+  const advanceDefaultBgmTrack = useCallback((shouldPlay: boolean) => {
+    const nextTrack = pickRandomDefaultWorldTrack(activeDefaultTrackRef.current.id);
+    activeDefaultTrackRef.current = nextTrack;
+    setActiveDefaultTrack(nextTrack);
+    const audio = bgmAudioRef.current;
+    if (!audio) return;
+    audio.src = nextTrack.src;
+    audio.currentTime = 0;
+    if (shouldPlay && !isBgmMutedRef.current && bgmVolumeRef.current > 0 && !hasActiveRoomTrackRef.current) {
+      audio.volume = clampBgmVolume(bgmVolumeRef.current);
+      audio.muted = false;
+      void audio.play().catch(() => {
+        setIsBgmPlaying(false);
+      });
+    }
+  }, []);
+
   const ensureBgmAudio = useCallback((): HTMLAudioElement => {
     if (bgmAudioRef.current) return bgmAudioRef.current;
-    const audio = new Audio(OPENING_BGM_SRC);
-    audio.loop = true;
+    const initialTrack = activeDefaultTrackRef.current;
+    const audio = new Audio(initialTrack.src);
+    audio.loop = DEFAULT_WORLD_PLAYLIST.length <= 1;
     audio.preload = 'auto';
     audio.volume = 0;
     audio.addEventListener('play', () => setIsBgmPlaying(true));
     audio.addEventListener('pause', () => setIsBgmPlaying(false));
-    audio.addEventListener('ended', () => setIsBgmPlaying(false));
+    audio.addEventListener('ended', () => {
+      if (DEFAULT_WORLD_PLAYLIST.length > 1) {
+        advanceDefaultBgmTrack(true);
+      } else {
+        setIsBgmPlaying(false);
+      }
+    });
     bgmAudioRef.current = audio;
     return audio;
-  }, []);
+  }, [advanceDefaultBgmTrack]);
 
   const startOpeningBgm = useCallback(() => {
     if (isBgmMutedRef.current || bgmVolumeRef.current <= 0 || hasActiveRoomTrackRef.current) {
@@ -465,7 +541,7 @@ export default function App() {
     const nextMuted = !isBgmMutedRef.current;
     isBgmMutedRef.current = nextMuted;
     setIsBgmMuted(nextMuted);
-    saveBgmMuted(nextMuted);
+    saveUserBgmMuted(accountUserIdRef.current, nextMuted);
 
     if (nextMuted) {
       stopBgmFade();
@@ -477,10 +553,10 @@ export default function App() {
       setIsBgmPlaying(false);
     } else {
       if (bgmVolumeRef.current <= 0) {
-        const restored = 0.42;
+        const restored = DEFAULT_BGM_VOLUME;
         bgmVolumeRef.current = restored;
         setBgmVolume(restored);
-        saveBgmVolume(restored);
+        saveUserBgmVolume(accountUserIdRef.current, restored);
       }
       if (!hasActiveRoomTrackRef.current) {
         startOpeningBgm();
@@ -493,13 +569,13 @@ export default function App() {
       const nextVol = clampBgmVolume(rawVolume);
       bgmVolumeRef.current = nextVol;
       setBgmVolume(nextVol);
-      saveBgmVolume(nextVol);
+      saveUserBgmVolume(accountUserIdRef.current, nextVol);
 
       if (nextVol <= 0) {
         if (!isBgmMutedRef.current) {
           isBgmMutedRef.current = true;
           setIsBgmMuted(true);
-          saveBgmMuted(true);
+          saveUserBgmMuted(accountUserIdRef.current, true);
         }
         stopBgmFade();
         const audio = bgmAudioRef.current;
@@ -515,7 +591,7 @@ export default function App() {
       if (isBgmMutedRef.current) {
         isBgmMutedRef.current = false;
         setIsBgmMuted(false);
-        saveBgmMuted(false);
+        saveUserBgmMuted(accountUserIdRef.current, false);
       }
 
       const audio = bgmAudioRef.current;
@@ -533,7 +609,7 @@ export default function App() {
     [startOpeningBgm, stopBgmFade]
   );
 
-  // Switch cleanly between default Anva World BGM loop and NÔTRI Room Music tracks
+  // Switch cleanly between default Anva World BGM loop and NOTRI Room Music tracks
   useEffect(() => {
     const hasRoomTrack = Boolean(roomMusicState?.currentTrack);
     if (hasRoomTrack) {
@@ -605,6 +681,105 @@ export default function App() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
 
   const [accountUser, setAccountUser] = useState<AccountUser | null>(null);
+  accountUserIdRef.current = accountUser?.id ?? null;
+  const prevAccountUserIdRef = useRef<string | null>(null);
+
+  // Apply persisted BGM volume & mute preferences strictly for logged-in accounts;
+  // guests always start at 40% (DEFAULT_BGM_VOLUME) with music unmuted.
+  useEffect(() => {
+    const uid = accountUser?.id ?? null;
+    if (uid) {
+      const savedVol = readSavedUserBgmVolume(uid);
+      bgmVolumeRef.current = savedVol;
+      setBgmVolume(savedVol);
+
+      const savedMuted = readSavedUserBgmMuted(uid);
+      const audio = bgmAudioRef.current;
+      if (savedMuted || savedVol <= 0) {
+        isBgmMutedRef.current = true;
+        setIsBgmMuted(true);
+        stopBgmFade();
+        if (audio) {
+          audio.volume = savedVol <= 0 ? 0 : savedVol;
+          audio.muted = true;
+          audio.pause();
+        }
+        setIsBgmPlaying(false);
+      } else {
+        isBgmMutedRef.current = false;
+        setIsBgmMuted(false);
+        if (audio && !hasActiveRoomTrackRef.current) {
+          audio.muted = false;
+          audio.volume = savedVol;
+        }
+        if (!hasActiveRoomTrackRef.current) {
+          startOpeningBgm();
+        }
+      }
+    } else if (prevAccountUserIdRef.current) {
+      // Logged out: reset back to default guest 40% volume & unmuted state
+      bgmVolumeRef.current = DEFAULT_BGM_VOLUME;
+      setBgmVolume(DEFAULT_BGM_VOLUME);
+      isBgmMutedRef.current = false;
+      setIsBgmMuted(false);
+      const audio = bgmAudioRef.current;
+      if (audio && !hasActiveRoomTrackRef.current) {
+        audio.muted = false;
+        audio.volume = DEFAULT_BGM_VOLUME;
+      }
+      if (!hasActiveRoomTrackRef.current) {
+        startOpeningBgm();
+      }
+    }
+    prevAccountUserIdRef.current = uid;
+  }, [accountUser?.id, startOpeningBgm, stopBgmFade]);
+
+  // Trigger Spotify-style bottom-left NOW PLAYING toast when a track starts or changes
+  useEffect(() => {
+    if (isBgmMuted) {
+      lastAnnouncedTrackKeyRef.current = '';
+      setNowPlayingToast(null);
+      return;
+    }
+    const ct = roomMusicState?.currentTrack;
+    if (ct) {
+      const key = `room:${ct.id}:${ct.activeSongId ?? ''}`;
+      if (key !== lastAnnouncedTrackKeyRef.current) {
+        lastAnnouncedTrackKeyRef.current = key;
+        setNowPlayingToast({
+          trackKey: `${key}:${Date.now()}`,
+          title: ct.title,
+          artist: ct.artist || (ct.addedByName ? `Phát bởi ${ct.addedByName}` : 'Nhạc phòng chung'),
+          sourceLabel: ct.platform.toUpperCase(),
+        });
+      }
+      return;
+    }
+    if (isBgmPlaying) {
+      const key = `ost:${activeDefaultTrack.id}`;
+      if (key !== lastAnnouncedTrackKeyRef.current) {
+        lastAnnouncedTrackKeyRef.current = key;
+        setNowPlayingToast({
+          trackKey: `${key}:${Date.now()}`,
+          title: activeDefaultTrack.title,
+          artist: activeDefaultTrack.artist,
+          sourceLabel: 'ANVA OST',
+        });
+      }
+    }
+  }, [
+    isBgmMuted,
+    isBgmPlaying,
+    activeDefaultTrack.id,
+    activeDefaultTrack.title,
+    activeDefaultTrack.artist,
+    roomMusicState?.currentTrack?.id,
+    roomMusicState?.currentTrack?.title,
+    roomMusicState?.currentTrack?.artist,
+    roomMusicState?.currentTrack?.addedByName,
+    roomMusicState?.currentTrack?.platform,
+    roomMusicState?.currentTrack?.activeSongId,
+  ]);
   const inbox = useMemo(() => createInbox(accountUser?.id ?? null), [accountUser?.id]);
   const inboxRef = useRef(inbox);
   inboxRef.current = inbox;
@@ -699,6 +874,12 @@ export default function App() {
     fontWeight: 'bold',
     fontStyle: 'normal',
     align: 'left',
+    background: 'none',
+    backgroundColor: undefined,
+    borderEnabled: false,
+    borderColor: '#FFFFFF',
+    borderWidth: 2,
+    shadowEnabled: false,
   });
   const [shapeDefaults, setShapeDefaults] = useState<ShapeToolDefaults>({
     fillMode: 'solid',
@@ -735,8 +916,9 @@ export default function App() {
   const [reportingImage, setReportingImage] = useState<BoardImageItem | null>(null);
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
 
-  // Stable Tab Identity + Persistent Chibi Profile (never resets after idle reconnects!)
-  const stableClientIdRef = useRef<string>(getOrCreateStableClientId());
+  // Stable Browser Identity + Per-Tab Instance ID (enforces strictly 1 active character across tabs)
+  const stableClientIdRef = useRef<string>(getOrCreateBrowserDeviceId());
+  const tabInstanceIdRef = useRef<string>(createTabInstanceId());
   const [selfId, setSelfId] = useState<string>(() => stableClientIdRef.current);
   const [selfProfile, setSelfProfile] = useState<SavedProfile>(() => loadSavedProfile());
   const selfProfileRef = useRef<SavedProfile>(selfProfile);
@@ -758,9 +940,31 @@ export default function App() {
   const [showNotriAdminModal, setShowNotriAdminModal] = useState(false);
   const [notriUpgradeReason, setNotriUpgradeReason] = useState<string | null>(null);
   const [showNotriCustomModal, setShowNotriCustomModal] = useState(false);
-  const [notriCustomTab, setNotriCustomTab] = useState<'style' | 'avatar'>('style');
+  const [notriCustomTab, setNotriCustomTab] = useState<NotriStudioTab>('benefits');
   const [showUserProfileModal, setShowUserProfileModal] = useState(false);
+  const [userProfileInitialTab, setUserProfileInitialTab] = useState<'profile' | 'account'>('profile');
+  const [showAvatarMenu, setShowAvatarMenu] = useState(false);
+  const avatarMenuRef = useRef<HTMLDivElement | null>(null);
   const [showMobileHeaderMenu, setShowMobileHeaderMenu] = useState(false);
+
+  useEffect(() => {
+    if (!showAvatarMenu) return;
+    const onOutsideMouseDown = (ev: MouseEvent) => {
+      const target = ev.target as Node | null;
+      if (avatarMenuRef.current && target && !avatarMenuRef.current.contains(target)) {
+        setShowAvatarMenu(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setShowAvatarMenu(false);
+    };
+    window.addEventListener('mousedown', onOutsideMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onOutsideMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showAvatarMenu]);
   const [selfDecorationId, setSelfDecorationId] = useState<DecorationId | null>(null);
   const isNotriSelf = hasNotriAccess(selfProfile.name, {
     isNotri: Boolean(accountUser?.isNotri),
@@ -789,11 +993,14 @@ export default function App() {
   const selfIdleVariantRef = useRef<IdleAnimationKind>(selfIdleVariant);
   selfIdleVariantRef.current = selfIdleVariant;
   const isManualIdleLockRef = useRef(false);
-  const reactionResetTimerRef = useRef<number | null>(null);
+
   const [targetedUserId, setTargetedUserId] = useState<string | null>(null);
   const [selectedActorId, setSelectedActorId] = useState<string | null>(null);
   const [teleportingIds, setTeleportingIds] = useState<Set<string>>(() => new Set());
   const [castingSummonIds, setCastingSummonIds] = useState<Set<string>>(() => new Set());
+  const [easterCelebrations, setEasterCelebrations] = useState<
+    Record<string, { eggId: string; xpReward: number; at: number }>
+  >({});
   const [pendingSummon, setPendingSummon] = useState<SummonRequestPayload | null>(null);
   const [summonCooldownUntil, setSummonCooldownUntil] = useState(0);
   const [teleportCooldownUntil, setTeleportCooldownUntil] = useState(0);
@@ -828,6 +1035,9 @@ export default function App() {
     ];
   });
   const [reactions, setReactions] = useState<ReactionBurst[]>([]);
+  const ownBurst = reactions.filter(rx => rx.userId === selfId).at(-1);
+  const ownReaction = ownBurst && getReactionOptionById(ownBurst.reactionId);
+  const displayedIdle = ownReaction ? getReactionIdle(selfProfile.avatarId, ownReaction) : selfIdleVariant;
   const [walkTarget, setWalkTarget] = useState<{ x: number; y: number; id: number } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -890,6 +1100,44 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [isFollowTrainActive, roomHostId]);
   const [isProStudioOpen, setIsProStudioOpen] = useState(false);
+  const [isDesignModeOpen, setIsDesignModeOpen] = useState(false);
+  const [showDesignConfirmModal, setShowDesignConfirmModal] = useState(false);
+  const isDesignModeOpenRef = useRef(false);
+  isDesignModeOpenRef.current = isDesignModeOpen;
+  const [inSpatialRift, setInSpatialRift] = useState(false);
+  const inSpatialRiftRef = useRef(false);
+  inSpatialRiftRef.current = inSpatialRift;
+  const [riftInitialSnapshot, setRiftInitialSnapshot] = useState<RiftStateSnapshot | null>(null);
+  const riftStreamListenersRef = useRef<{
+    onFull?: (snap: RiftStateSnapshot) => void;
+    onDelta?: (delta: RiftDeltaPacket) => void;
+  }>({});
+  const riftRawWsRef = useRef<WebSocket | null>(null);
+  const riftCloudModeRef = useRef(false);
+  const riftPendingResultRef = useRef<((receipt: string | null) => void) | null>(null);
+  const riftPingSeqRef = useRef(1);
+  const riftPendingPingsRef = useRef<
+    Map<
+      number,
+      {
+        started: number;
+        timer: number;
+        resolve: (res: { rttMs: number; transport: string } | null) => void;
+      }
+    >
+  >(new Map());
+  const [riftTransition, setRiftTransition] = useState<{
+    direction: 'enter' | 'exit';
+    progress: number;
+    ready: boolean;
+    statusText: string;
+  } | null>(null);
+  const riftTransitionRef = useRef(riftTransition);
+  riftTransitionRef.current = riftTransition;
+  const riftReturnPosRef = useRef<{ x: number; y: number }>({
+    x: RIFT_RETURN_DEFAULT_X,
+    y: RIFT_RETURN_DEFAULT_Y,
+  });
   const [editingProArtwork, setEditingProArtwork] = useState<BoardImageItem | null>(null);
   const [spectatingUserId, setSpectatingUserId] = useState<string | null>(null);
   const [proPreviewsByUser, setProPreviewsByUser] = useState<
@@ -902,7 +1150,7 @@ export default function App() {
     Record<string, ProLiveChatMessage[]>
   >({});
   const [serverNoticeModal, setServerNoticeModal] = useState<{
-    kind: 'afk' | 'room-full' | 'bot-blocked';
+    kind: 'afk' | 'room-full' | 'bot-blocked' | 'session-replaced';
     title: string;
     message: string;
     retryAfterSec?: number;
@@ -936,6 +1184,29 @@ export default function App() {
   const [showNetworkTest, setShowNetworkTest] = useState(false);
   const [livePingMs, setLivePingMs] = useState<number | null>(null);
   const [liveNetGrade, setLiveNetGrade] = useState<NetworkQualityGrade>('good');
+  const [isRefluxArenaOpen, setIsRefluxArenaOpen] = useState(false);
+  const [refluxEntryIntent, setRefluxEntryIntent] = useState<RefluxEntryIntent>('lobby');
+  const [roomRefluxSummary, setRoomRefluxSummary] = useState<RefluxLiveSummary | null>(null);
+  const cachedRefluxStateRef = useRef<RefluxMatchState | null>(null);
+  const handleOpenRefluxArena = useCallback((intent: RefluxEntryIntent) => {
+    setRefluxEntryIntent(intent);
+    setIsRefluxArenaOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (!roomRefluxSummary || isRefluxArenaOpen) return;
+    const timer = window.setInterval(() => {
+      setRoomRefluxSummary((prev) => {
+        if (!prev) return null;
+        if (prev.ended || Date.now() - prev.updatedAt > 45_000) {
+          cachedRefluxStateRef.current = null;
+          return null;
+        }
+        return prev;
+      });
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [roomRefluxSummary, isRefluxArenaOpen]);
   const activeTransport: 'supabase-realtime' | 'socket-io' = useMemo(() => {
     const hasCustomVpsSocket = Boolean(
       (import.meta.env.VITE_VPS_SOCKET_URL ?? '').trim() ||
@@ -989,6 +1260,30 @@ export default function App() {
     ty: NaN,
     at: 0,
   });
+
+  // Preload Anva Font catalog once & lazily fetch any custom font referenced on the board
+  useEffect(() => {
+    void loadAnvaFontCatalog();
+    return subscribeAnvaFonts(() => {
+      // Trigger lazy FontFace hydration for texts synced before catalog arrived
+      setTexts((prev) => [...prev]);
+    });
+  }, []);
+
+  useEffect(() => {
+    const needed = new Set<string>();
+    for (const item of texts) {
+      if (isAnvaCustomFontId(item.fontFamily)) needed.add(item.fontFamily);
+    }
+    for (const sh of shapes) {
+      if (sh.textStyle && isAnvaCustomFontId(sh.textStyle.fontFamily)) {
+        needed.add(sh.textStyle.fontFamily);
+      }
+    }
+    for (const fontId of needed) {
+      void ensureAnvaFontLoaded(fontId);
+    }
+  }, [texts, shapes]);
 
   const emitMoveAction = useCallback(
     (action: Omit<ClientMoveActionPacket, 'seq'>) => {
@@ -1415,6 +1710,9 @@ export default function App() {
       } else {
         setReconnectSeed((s) => s + 1);
       }
+      if (entryPhaseRef.current === 'opening' || entryPhaseRef.current === 'character-select') {
+        setShowAccountAuthModal(false);
+      }
       showToast(
         loggedInUser.isAdmin
           ? `Đã đăng nhập quản trị viên (@${loggedInUser.username}) — Toàn quyền chỉnh sửa & xóa.`
@@ -1504,8 +1802,7 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [spamCooldownUntil]);
 
-  // Connect real-time multiplayer room: uses Supabase Realtime on static hosting,
-  // or Socket.IO when VITE_VPS_SOCKET_URL / VITE_VPS_API_URL is configured.
+  // Connect real-time Socket.IO room when inside workspace
   useEffect(() => {
     if (!inWorkspace) return;
 
@@ -1513,7 +1810,6 @@ export default function App() {
       (import.meta.env.VITE_VPS_SOCKET_URL ?? '').trim() ||
         (import.meta.env.VITE_VPS_API_URL ?? '').trim()
     );
-
     const socket: Socket =
       !hasCustomVpsSocket && isSupabaseConfigured()
         ? (createSupabaseRealtimeSocket(
@@ -1528,6 +1824,59 @@ export default function App() {
           });
     socketRef.current = socket;
 
+    let replacedHandled = false;
+    const handleSessionReplaced = (title: string, message: string) => {
+      if (replacedHandled) return;
+      replacedHandled = true;
+      socket.io.opts.reconnection = false;
+      if (socket.connected) {
+        socket.disconnect();
+      }
+      setIsSocketConnected(false);
+      setServerNoticeModal({
+        kind: 'session-replaced',
+        title,
+        message,
+      });
+    };
+
+    const tabClaim = claimActiveWorldTab(
+      tabInstanceIdRef.current,
+      stableClientIdRef.current,
+      () =>
+        handleSessionReplaced(
+          'Phiên đã chuyển sang tab khác',
+          'Bạn vừa mở Anva World ở một tab mới nên tab này đã tạm ngắt kết nối để giữ 1 nhân vật duy nhất và giảm tải máy chủ.'
+        )
+    );
+
+    setProtectedMediaSocketFetcher(
+      (mediaId, preferAesGcm) =>
+        new Promise((resolve) => {
+          if (!socket.connected) {
+            resolve(null);
+            return;
+          }
+          const timer = window.setTimeout(() => resolve(null), 8000);
+          socket.emit(
+            'media:fetch',
+            { mediaId, preferAesGcm },
+            (res?: {
+              ok: boolean;
+              mode?: 'aes-gcm' | 'xstream';
+              nonceB64?: string;
+              salt?: string;
+              mimeType?: string;
+              body?: Uint8Array | ArrayBuffer;
+              error?: string;
+            }) => {
+              window.clearTimeout(timer);
+              resolve(res ?? null);
+            }
+          );
+        })
+    );
+
     const joinRoom = (powSolution?: string) => {
       const curProfile = selfProfileRef.current;
       const pendingAuth =
@@ -1540,6 +1889,7 @@ export default function App() {
       socket.emit('room:join', {
         roomId,
         clientId: stableClientIdRef.current,
+        deviceId: stableClientIdRef.current,
         authToken: getAccountSessionToken() || undefined,
         password: pendingAuth?.password,
         setPassword: pendingAuth?.setPassword,
@@ -1561,7 +1911,12 @@ export default function App() {
           color: '#2563EB',
           idleVariant: selfIdleVariantRef.current,
           isAutoIdle: !isManualIdleLockRef.current,
-          isProDrawing: isProStudioOpenRef.current,
+          isProDrawing: isProStudioOpenRef.current || isDesignModeOpenRef.current,
+          proActivityMode: isDesignModeOpenRef.current
+            ? 'design'
+            : isProStudioOpenRef.current
+            ? 'studio'
+            : undefined,
           notriStyle: isNotriSelfRef.current ? notriStyleRef.current : undefined,
         },
       });
@@ -1720,6 +2075,17 @@ export default function App() {
     );
 
     socket.on(
+      'server:session-replaced',
+      (payload?: { message?: string }) => {
+        handleSessionReplaced(
+          'Phiên đã chuyển sang tab/thiết bị khác',
+          payload?.message ||
+            'Tài khoản hoặc phiên của bạn vừa được mở ở tab/thiết bị khác. Tab này đã tạm ngắt kết nối để giữ 1 nhân vật duy nhất.'
+        );
+      }
+    );
+
+    socket.on(
       'server:bot-blocked',
       (payload: { reason?: string; retryAfterSec?: number; message?: string }) => {
         socket.io.opts.reconnection = false;
@@ -1767,21 +2133,37 @@ export default function App() {
       });
     };
 
-    socket.on('pro:status-changed', (payload: { userId?: string; active?: boolean }) => {
-      if (!payload?.userId) return;
-      const targetId = payload.userId;
-      const active = Boolean(payload.active);
-      setUsers((prev) =>
-        prev.map((u) => (u.id === targetId ? { ...u, isProDrawing: active } : u))
-      );
-      if (!active) {
-        clearProSessionForArtist(targetId);
-        if (spectatingUserIdRef.current === targetId) {
-          setSpectatingUserId(null);
-          showToast('Nghệ sĩ đã rời chế độ Vẽ Chuyên Nghiệp.');
+    socket.on(
+      'pro:status-changed',
+      (payload: { userId?: string; active?: boolean; mode?: 'studio' | 'design' }) => {
+        if (!payload?.userId) return;
+        const targetId = payload.userId;
+        const active = Boolean(payload.active);
+        const mode = payload.mode === 'design' ? 'design' : 'studio';
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === targetId
+              ? {
+                  ...u,
+                  isProDrawing: active,
+                  proActivityMode: active ? mode : undefined,
+                }
+              : u
+          )
+        );
+        if (!active) {
+          clearProSessionForArtist(targetId);
+          if (spectatingUserIdRef.current === targetId) {
+            setSpectatingUserId(null);
+            showToast(
+              mode === 'design'
+                ? 'Designer đã rời Anva Design.'
+                : 'Artist đã rời Anva Studio.'
+            );
+          }
         }
       }
-    });
+    );
 
     socket.on('pro:session-ended', (payload: { artistId?: string }) => {
       if (!payload?.artistId) return;
@@ -1802,6 +2184,8 @@ export default function App() {
         canvasWidth?: number;
         canvasHeight?: number;
       }) => {
+        // Mute heavy hidden whiteboard Pro previews while inside full-screen Rift to prevent JS main-thread stalls
+        if (inSpatialRiftRef.current) return;
         if (!payload?.userId || typeof payload.dataUrl !== 'string') return;
         setProPreviewsByUser((prev) => ({
           ...prev,
@@ -1824,6 +2208,7 @@ export default function App() {
     socket.on(
       'pro:cursor',
       (payload: (ProLiveCursorPacket & { userId?: string }) | undefined) => {
+        if (inSpatialRiftRef.current) return;
         if (!payload?.userId) return;
         const artistId = payload.userId;
         setProCursorsByUser((prev) => ({
@@ -1889,6 +2274,15 @@ export default function App() {
       setAccountUser(prev => prev && prev.id === membership.id ? { ...prev, ...membership } : prev);
     });
 
+    socket.on('user:xp-updated', (payload: { userId?: string; xp?: number }) => {
+      if (!payload?.userId || typeof payload.xp !== 'number' || !Number.isFinite(payload.xp)) return;
+      const nextXp = payload.xp;
+      setAccountUser((prev) => (prev && prev.id === payload.userId ? { ...prev, xp: nextXp } : prev));
+      setUsers((prev) =>
+        prev.map((u) => (u.id === payload.userId ? { ...u, xp: nextXp } : u))
+      );
+    });
+
     socket.on(
       'room:state',
       (payload: {
@@ -1909,8 +2303,11 @@ export default function App() {
       if (payload.avatarUpdatedAt !== undefined) {
         setSelfAvatarUpdatedAt(payload.avatarUpdatedAt);
       }
-      if (isProStudioOpenRef.current) {
-        socket.emit('pro:status', { active: true });
+      if (isProStudioOpenRef.current || isDesignModeOpenRef.current) {
+        socket.emit('pro:status', {
+          active: true,
+          mode: isDesignModeOpenRef.current ? 'design' : 'studio',
+        });
       }
       previousJoinedRoomRef.current = payload.snapshot.roomId || roomId;
       setRoomHostId(payload.snapshot.hostId ?? null);
@@ -1962,9 +2359,6 @@ export default function App() {
         socket.emit('cursor:visibility', { mode: cursorVisibilityRef.current });
       }
       setLessonTitle(payload.snapshot.title);
-      const nextInfoCenter = sanitizeInfoCenterNotice(payload.snapshot.infoCenter);
-      infoCenterNoticeRef.current = nextInfoCenter;
-      setInfoCenterNotice(nextInfoCenter);
       boardStateRef.current = {
         strokes: payload.snapshot.strokes,
         texts: payload.snapshot.texts,
@@ -1977,6 +2371,9 @@ export default function App() {
       setImages(payload.snapshot.images);
       setShapes(payload.snapshot.shapes);
       setBarriers(payload.snapshot.barriers ?? []);
+      const nextInfoCenter = sanitizeInfoCenterNotice(payload.snapshot.infoCenter);
+      infoCenterNoticeRef.current = nextInfoCenter;
+      setInfoCenterNotice(nextInfoCenter);
       setUsers(payload.snapshot.users);
       setTargetedUserId(payload.snapshot.targetedUserId ?? null);
       setChatMessages(payload.snapshot.chatMessages ?? []);
@@ -1992,6 +2389,7 @@ export default function App() {
       setPrivateRoomDirty(false);
       setAvailableLocalDraft(null);
       void hydrateRoomAssetsForReveal(payload.snapshot);
+      socket.emit('reflux:sync-request', { intent: 'badge' });
 
       const joinedCode = payload.snapshot.roomId || roomId;
       if (
@@ -2002,10 +2400,7 @@ export default function App() {
         const docToLoad = pendingHydrateDocRef.current.doc;
         pendingHydrateDocRef.current = null;
         const nextBarriers = docToLoad.barriers ?? [];
-        const hydratedInfoCenter = sanitizeInfoCenterNotice(docToLoad.infoCenter);
         setLessonTitle(docToLoad.title);
-        infoCenterNoticeRef.current = hydratedInfoCenter;
-        setInfoCenterNotice(hydratedInfoCenter);
         boardStateRef.current = {
           strokes: docToLoad.strokes,
           texts: docToLoad.texts,
@@ -2017,6 +2412,9 @@ export default function App() {
         setTexts(docToLoad.texts);
         setImages(docToLoad.images);
         setShapes(docToLoad.shapes);
+        const hydratedInfoCenter = sanitizeInfoCenterNotice(docToLoad.infoCenter);
+        infoCenterNoticeRef.current = hydratedInfoCenter;
+        setInfoCenterNotice(hydratedInfoCenter);
         setBarriers(nextBarriers);
         socket.emit('board:replace', {
           title: docToLoad.title,
@@ -2040,18 +2438,6 @@ export default function App() {
     });
 
     socket.on('room:title', (title: string) => setLessonTitle(title));
-
-    socket.on('info-center:updated', (notice: InfoCenterNotice | null) => {
-      const clean = sanitizeInfoCenterNotice(notice);
-      infoCenterNoticeRef.current = clean;
-      setInfoCenterNotice(clean);
-    });
-
-    socket.on('info-center:error', (payload: { error?: string }) => {
-      if (payload?.error) {
-        showToast(payload.error);
-      }
-    });
 
     socket.on('stroke:add', (stroke: StrokeItem) => {
       setStrokes((prev) => (prev.some((s) => s.id === stroke.id) ? prev : [...prev, stroke]));
@@ -2088,12 +2474,38 @@ export default function App() {
     });
 
     socket.on('image:upsert', (item: BoardImageItem) => {
-      setImages((prev) =>
-        prev.some((im) => im.id === item.id)
+      setImages((prev) => {
+        const existing = prev.find((im) => im.id === item.id);
+        if (existing && existing.src && item.src && existing.src !== item.src) {
+          aliasLocalProtectedMedia(existing.src, item.src);
+        }
+        const next = existing
           ? prev.map((im) => (im.id === item.id ? item : im))
-          : [...prev, item]
-      );
+          : [...prev, item];
+        boardStateRef.current = { ...boardStateRef.current, images: next };
+        return next;
+      });
     });
+
+    socket.on(
+      'image:rejected',
+      (payload: { rejectedId?: string; reason?: string; message?: string }) => {
+        if (payload?.rejectedId) {
+          setImages((prev) => {
+            const next = prev.filter((im) => im.id !== payload.rejectedId);
+            boardStateRef.current = { ...boardStateRef.current, images: next };
+            return next;
+          });
+          setSelectedObjectRef((prev) =>
+            prev?.kind === 'image' && prev.id === payload.rejectedId ? null : prev
+          );
+        }
+        roomNotice(
+          payload?.message ||
+            'Không thể tải hình ảnh lên phòng. Vui lòng thử lại với tệp khác.'
+        );
+      }
+    );
 
     socket.on('image:delete', (id: string) => {
       setImages((prev) => {
@@ -2119,7 +2531,15 @@ export default function App() {
 
     socket.on(
       'image:daily-limit-reached',
-      (payload: { rejectedId?: string; used?: number; limit?: number; message?: string }) => {
+      (payload: {
+        rejectedId?: string;
+        used?: number;
+        limit?: number;
+        windowType?: DailyImageQuota['windowType'];
+        resetAt?: number | null;
+        canUpgrade?: boolean;
+        message?: string;
+      }) => {
         if (payload?.rejectedId) {
           setImages((prev) => {
             const next = prev.filter((im) => im.id !== payload.rejectedId);
@@ -2132,15 +2552,26 @@ export default function App() {
         }
         const limit = payload?.limit ?? REGULAR_DAILY_IMAGE_LIMIT;
         const used = payload?.used ?? limit;
-        const nextQuota: DailyImageQuota = { used, limit, unlimited: false };
+        const nextQuota: DailyImageQuota = {
+          used,
+          limit,
+          unlimited: false,
+          windowType: payload?.windowType,
+          resetAt: payload?.resetAt ?? null,
+          isPrivateRoom: false,
+        };
         dailyImageQuotaRef.current = nextQuota;
         setDailyImageQuota(nextQuota);
         const msg =
           payload?.message ||
-          `Người dùng thường chỉ được đăng tối đa ${limit} ảnh mỗi ngày. Nâng cấp NÔTRI để đăng ảnh không giới hạn!`;
+          `Bạn đã đạt hạn mức ${limit} ảnh ở phòng Public. Nâng cấp NOTRI hoặc tạo phòng riêng để đăng thêm ảnh!`;
         roomNotice(msg);
-        setNotriUpgradeReason(msg);
-        setShowNotriUpgradeModal(true);
+        const canOfferUpgrade =
+          payload?.canUpgrade !== false && !accountUserRef.current?.isNotriPro;
+        if (canOfferUpgrade) {
+          setNotriUpgradeReason(msg);
+          setShowNotriUpgradeModal(true);
+        }
       }
     );
 
@@ -2170,6 +2601,20 @@ export default function App() {
         ...prev,
         [state.imageId]: state,
       }));
+    });
+
+    socket.on('rift:state', (snap: RiftStateSnapshot) => {
+      if (!snap) return;
+      if (inSpatialRiftRef.current || riftTransitionRef.current?.direction === 'enter') {
+        riftStreamListenersRef.current.onFull?.(snap);
+      }
+    });
+
+    socket.on('rift:delta', (delta: RiftDeltaPacket) => {
+      if (!delta) return;
+      if (inSpatialRiftRef.current || riftTransitionRef.current?.direction === 'enter') {
+        riftStreamListenersRef.current.onDelta?.(delta);
+      }
     });
 
     socket.on('stroke-group:moderation-updated', (state: StrokeGroupModerationState) => {
@@ -2359,6 +2804,27 @@ export default function App() {
       }
     );
 
+    socket.on('info-center:updated', (notice: InfoCenterNotice | null) => {
+      const clean = sanitizeInfoCenterNotice(notice);
+      infoCenterNoticeRef.current = clean;
+      setInfoCenterNotice(clean);
+    });
+
+    socket.on('reflux:presence', (summary: RefluxLiveSummary | null) => {
+      if (!summary || summary.ended) {
+        cachedRefluxStateRef.current = null;
+        setRoomRefluxSummary(null);
+        return;
+      }
+      setRoomRefluxSummary(summary);
+    });
+
+    socket.on('reflux:state', (incoming: RefluxMatchState | null) => {
+      if (!incoming || !incoming.matchId) return;
+      cachedRefluxStateRef.current = incoming;
+      setRoomRefluxSummary(buildLiveSummary(incoming));
+    });
+
     socket.on(
       'user:joined',
       (payload: { user: ChibiUser; hostId?: string | null; firstUserId?: string | null } | ChibiUser) => {
@@ -2414,6 +2880,7 @@ export default function App() {
 
     // Lightweight volatile cursor packet (direct DOM update, ZERO React re-renders; gated by mutual visibility)
     socket.on('cursor:moved', (packet: { id: string; x: number; y: number }) => {
+      if (inSpatialRiftRef.current) return;
       if (!packet || packet.id === selfIdRef.current) return;
       if (cursorVisibilityRef.current === 'off') return;
       spatialStore.applyRemoteCursor(packet.id, packet.x, packet.y);
@@ -2517,10 +2984,63 @@ export default function App() {
         if (prev.some((m) => m.id === msg.id)) return prev;
         return [...prev.slice(-99), msg];
       });
-      if (!msg.musicAnnouncement) {
+      if (!msg.musicAnnouncement && !msg.easterEggAnnouncement) {
         showCharacterChatBubble(msg);
       }
     });
+
+    socket.on(
+      'easter:feedback',
+      (payload: {
+        ok?: boolean;
+        message?: string;
+        xp?: number;
+        unlockedEggIds?: string[];
+      }) => {
+        if (payload?.ok && Array.isArray(payload.unlockedEggIds)) {
+          const nextEggs = payload.unlockedEggIds;
+          setAccountUser((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  easterEggIds: nextEggs,
+                  ...(typeof payload.xp === 'number' && Number.isFinite(payload.xp)
+                    ? { xp: payload.xp }
+                    : {}),
+                }
+              : prev
+          );
+        }
+        if (payload?.message) {
+          showToast(payload.message);
+        }
+      }
+    );
+
+    socket.on(
+      'easter:unlocked',
+      (payload: {
+        userId?: string;
+        eggId?: string;
+        xpReward?: number;
+      }) => {
+        if (!payload?.userId || !payload?.eggId) return;
+        const targetId = payload.userId;
+        const at = Date.now();
+        setEasterCelebrations((prev) => ({
+          ...prev,
+          [targetId]: { eggId: payload.eggId!, xpReward: payload.xpReward ?? 0, at },
+        }));
+        window.setTimeout(() => {
+          setEasterCelebrations((prev) => {
+            if (prev[targetId]?.at !== at) return prev;
+            const next = { ...prev };
+            delete next[targetId];
+            return next;
+          });
+        }, 4600);
+      }
+    );
 
     socket.on('music:state', (nextMusic: RoomMusicState) => {
       setRoomMusicState(nextMusic ?? null);
@@ -2542,6 +3062,8 @@ export default function App() {
     });
 
     return () => {
+      tabClaim.dispose();
+      setProtectedMediaSocketFetcher(null);
       socket.disconnect();
       socketRef.current = null;
       setIsSocketConnected(false);
@@ -2558,12 +3080,22 @@ export default function App() {
     triggerTeleportFx,
   ]);
 
-  // Broadcast self Pro Drawing status whenever floating Pro Studio opens or closes
+  // Broadcast self live creative status whenever Anva Studio or Anva Design opens or closes
+  const isIsolatedCreativeOpen = isProStudioOpen || isDesignModeOpen;
   useEffect(() => {
+    const activeMode: 'studio' | 'design' = isDesignModeOpen ? 'design' : 'studio';
     setUsers((prev) =>
-      prev.map((u) => (u.id === selfId ? { ...u, isProDrawing: isProStudioOpen } : u))
+      prev.map((u) =>
+        u.id === selfId
+          ? {
+              ...u,
+              isProDrawing: isIsolatedCreativeOpen,
+              proActivityMode: isIsolatedCreativeOpen ? activeMode : undefined,
+            }
+          : u
+      )
     );
-    if (!isProStudioOpen && selfId) {
+    if (!isIsolatedCreativeOpen && selfId) {
       setProViewersByArtist((prev) => {
         if (!(selfId in prev)) return prev;
         const next = { ...prev };
@@ -2578,9 +3110,12 @@ export default function App() {
       });
     }
     if (socketRef.current?.connected) {
-      socketRef.current.emit('pro:status', { active: isProStudioOpen });
+      socketRef.current.emit('pro:status', {
+        active: isIsolatedCreativeOpen,
+        mode: activeMode,
+      });
     }
-  }, [isProStudioOpen, selfId]);
+  }, [isIsolatedCreativeOpen, isDesignModeOpen, selfId]);
 
   const handleCloseSpectate = useCallback(() => {
     const prevTarget = spectatingUserIdRef.current;
@@ -2595,7 +3130,8 @@ export default function App() {
       if (!targetUserId) return;
       if (targetUserId === selfId) {
         handleCloseSpectate();
-        setIsProStudioOpen(true);
+        if (isDesignModeOpenRef.current) setIsDesignModeOpen(true);
+        else setIsProStudioOpen(true);
         return;
       }
       if (spectatingUserIdRef.current && spectatingUserIdRef.current !== targetUserId) {
@@ -2604,6 +3140,7 @@ export default function App() {
         });
       }
       setIsProStudioOpen(false);
+      setIsDesignModeOpen(false);
       setSpectatingUserId(targetUserId);
       socketRef.current?.emit(
         'pro:spectate',
@@ -2803,6 +3340,7 @@ export default function App() {
         socketRef.current.emit('room:join', {
           roomId: target.roomId,
           clientId: stableClientIdRef.current,
+          deviceId: stableClientIdRef.current,
           authToken: getAccountSessionToken() || undefined,
           password: target.password,
           setPassword: target.setPassword,
@@ -2865,6 +3403,7 @@ export default function App() {
     socketRef.current?.emit('room:join', {
       roomId: targetRoomId,
       clientId: stableClientIdRef.current,
+      deviceId: stableClientIdRef.current,
       authToken: getAccountSessionToken() || undefined,
       password,
       user: {
@@ -2913,6 +3452,11 @@ export default function App() {
 
   const anyModalOpen =
     isProStudioOpen ||
+    isDesignModeOpen ||
+    showDesignConfirmModal ||
+    inSpatialRift ||
+    isRefluxArenaOpen ||
+    Boolean(riftTransition) ||
     Boolean(spectatingUserId) ||
     Boolean(serverNoticeModal) ||
     showAvatarModal ||
@@ -3007,7 +3551,7 @@ export default function App() {
   // Paused automatically while inside full-screen Pro Studio so 100% GPU/CPU goes to painting
   // (Socket.IO room connection and live sync remain connected!)
   useEffect(() => {
-    if (!inWorkspace || isProStudioOpen) return;
+    if (!inWorkspace || isIsolatedCreativeOpen) return;
     let rafId = 0;
     let lastTime = performance.now();
 
@@ -3080,7 +3624,7 @@ export default function App() {
       }
 
       // Advance Femme Soul's drinking -> tipsy -> drunk stagger state machine when active in workspace
-      if (isFemmeSoul && entryPhaseRef.current === 'ready') {
+      if (isFemmeSoul && activeDrunkLevel > 0 && entryPhaseRef.current === 'ready') {
         const isAutoWandering = Boolean(autoDrunkWanderTargetRef.current);
         const isMovingManually = next.isMoving && !isAutoWandering;
         const prevFs = femmeSoulStateRef.current;
@@ -3112,7 +3656,7 @@ export default function App() {
                     ...u,
                     idleVariant: nextFs.recommendedIdle,
                     drunkLevel: nextFs.drunkLevel,
-                    isAutoIdle: nextFs.drunkLevel === 0,
+                    isAutoIdle: !isManualIdleLockRef.current,
                   }
                 : u
             )
@@ -3120,7 +3664,7 @@ export default function App() {
           socketRef.current?.emit('avatar:update', {
             idleVariant: nextFs.recommendedIdle,
             drunkLevel: nextFs.drunkLevel,
-            isAutoIdle: nextFs.drunkLevel === 0,
+            isAutoIdle: !isManualIdleLockRef.current,
           });
         }
       }
@@ -3287,38 +3831,9 @@ export default function App() {
 
     rafId = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(rafId);
-  }, [emitMoveAction, inWorkspace, isProStudioOpen, spatialStore]);
+  }, [emitMoveAction, inWorkspace, isIsolatedCreativeOpen, spatialStore]);
 
-  // Quiet ambient idle cadence: 50% gentle sway, 30% scratch head, 20% hands on hips (no auto emote badges).
-  // Paused for Femme Soul (who uses her dedicated drinking/drunk progression) and manual/reaction locks.
-  useEffect(() => {
-    if (!inWorkspace) return;
-    const intervalId = window.setInterval(() => {
-      if (
-        selfPosRef.current.isMoving ||
-        isManualIdleLockRef.current ||
-        isFemmeSoulCharacter(selfAvatarIdRef.current)
-      ) {
-        return;
-      }
-      const next = pickWeightedAmbientIdle(Math.random());
-      setSelfIdleVariant(next);
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.id === selfIdRef.current ? { ...u, idleVariant: next, isAutoIdle: true } : u
-        )
-      );
-      socketRef.current?.emit('avatar:update', { idleVariant: next, isAutoIdle: true });
-    }, 5500);
-
-    return () => window.clearInterval(intervalId);
-  }, [inWorkspace]);
-
-  const handleSelectIdle = useCallback((variant: IdleAnimationKind) => {
-    if (reactionResetTimerRef.current) {
-      window.clearTimeout(reactionResetTimerRef.current);
-      reactionResetTimerRef.current = null;
-    }
+  const applyIdle = useCallback((variant: IdleAnimationKind, automatic: boolean) => {
     const isFemmeSoul = isFemmeSoulCharacter(selfAvatarIdRef.current);
     const nextDrunkLevel = isFemmeSoul ? getDrunkLevelForIdleVariant(variant) : 0;
 
@@ -3337,30 +3852,45 @@ export default function App() {
       }
     }
 
-    isManualIdleLockRef.current = variant !== 'calmBreathe';
+    isManualIdleLockRef.current = !automatic;
     setSelfIdleVariant(variant);
     setUsers((prev) =>
       prev.map((u) =>
         u.id === selfIdRef.current
-          ? { ...u, idleVariant: variant, isAutoIdle: false, drunkLevel: nextDrunkLevel }
+          ? { ...u, idleVariant: variant, isAutoIdle: automatic, drunkLevel: nextDrunkLevel }
           : u
       )
     );
     socketRef.current?.emit('avatar:update', {
       idleVariant: variant,
-      isAutoIdle: false,
+      isAutoIdle: automatic,
       drunkLevel: nextDrunkLevel,
     });
   }, []);
 
+  const handleSelectIdle = useCallback((variant: IdleAnimationKind) => {
+    setReactions(prev => prev.filter(rx => rx.userId !== selfIdRef.current));
+    applyIdle(variant, variant === 'calmBreathe');
+  }, [applyIdle]);
+
+  // A burst temporarily covers the current pose. Manual choices persist until walking.
+  useEffect(() => {
+    if (!inWorkspace || ownBurst) return;
+    const intervalId = window.setInterval(() => {
+      if (selfPosRef.current.isMoving || isManualIdleLockRef.current) return;
+      const avatar = selfAvatarIdRef.current;
+      // Let a drinking sequence finish before the next random pose.
+      const level = femmeSoulStateRef.current.drunkLevel;
+      if (isFemmeSoulCharacter(avatar) && (level === 1 || level === 2)) return;
+      applyIdle(pickAmbientIdle(avatar, selfIdleVariantRef.current, Math.random()), true);
+    }, 5500);
+    return () => window.clearInterval(intervalId);
+  }, [inWorkspace, ownBurst, applyIdle, selfProfile.avatarId]);
+
   const handleCycleIdle = useCallback(() => {
-    if (reactionResetTimerRef.current) {
-      window.clearTimeout(reactionResetTimerRef.current);
-      reactionResetTimerRef.current = null;
-    }
-    const next = cycleNextIdleVariant(selfIdleVariant, selfAvatarIdRef.current);
+    const next = cycleNextIdleVariant(displayedIdle, selfAvatarIdRef.current);
     handleSelectIdle(next);
-  }, [handleSelectIdle, selfIdleVariant]);
+  }, [handleSelectIdle, displayedIdle]);
 
   // Per-Author Synchronous History Helper: ONLY tracks & restores elements owned by the current user!
   const markPrivateDirty = useCallback(() => {
@@ -3917,6 +4447,62 @@ export default function App() {
     [markPrivateDirty, pushUndoSnapshot, showToast]
   );
 
+  const handleConvertTextToShape = useCallback(
+    (item: TextItem) => {
+      const existing = boardStateRef.current.texts.find((text) => text.id === item.id);
+      if (!existing) return;
+      if (!canEditElement(existing.authorId, selfIdRef.current, existing.id, editGrantIdRef.current, isAdminRef.current)) {
+        showToast('Khung chữ này đã được khóa bởi người tạo.');
+        return;
+      }
+      const shapeId = `textshape_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const shape: ShapeItem = {
+        id: shapeId,
+        authorId: existing.authorId,
+        authorName: existing.authorName,
+        kind: 'custom',
+        x: existing.x,
+        y: existing.y,
+        width: existing.width,
+        height: Math.max(48, existing.height ?? existing.fontSize * 2.1),
+        color: existing.color,
+        fillMode: 'none',
+        strokeWidth: 0,
+        customPoints: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }],
+        text: existing.text,
+        textStyle: {
+          fontSize: existing.fontSize,
+          fontFamily: existing.fontFamily,
+          fontWeight: existing.fontWeight,
+          fontStyle: existing.fontStyle,
+          align: existing.align,
+          color: existing.color,
+          background: existing.background,
+          backgroundColor: existing.backgroundColor,
+          borderEnabled: existing.borderEnabled,
+          borderColor: existing.borderColor,
+          borderWidth: existing.borderWidth,
+          shadowEnabled: existing.shadowEnabled,
+          borderRadius: existing.borderRadius,
+        },
+        opacity: existing.opacity,
+        zIndex: existing.zIndex,
+        layerBand: existing.layerBand,
+      };
+      pushUndoSnapshot();
+      const nextTexts = boardStateRef.current.texts.filter((text) => text.id !== existing.id);
+      const nextShapes = [...boardStateRef.current.shapes, shape];
+      boardStateRef.current = { ...boardStateRef.current, texts: nextTexts, shapes: nextShapes };
+      setTexts(nextTexts);
+      setShapes(nextShapes);
+      setSelectedObjectRef({ kind: 'shape', id: shapeId });
+      markPrivateDirty();
+      socketRef.current?.emit('text:delete', isAdminRef.current ? { id: existing.id, confirmed: true } : existing.id);
+      socketRef.current?.emit('shape:upsert', shape);
+    },
+    [markPrivateDirty, pushUndoSnapshot, showToast]
+  );
+
   const handleDeleteShape = useCallback(
     (id: string) => {
       const target = boardStateRef.current.shapes.find((sh) => sh.id === id);
@@ -4277,14 +4863,38 @@ export default function App() {
           }
         }
 
-        // Regular users are limited to 3 new images per day; NÔTRI and Admin are unlimited
+        // Enforce Public room tiered image quotas (Private rooms & Admins are unlimited)
+        const currentQuota = dailyImageQuotaRef.current;
+        const isCurrentPrivateRoom = !isPublicRoom(roomId);
+        const windowExpired = Boolean(
+          currentQuota.windowType === '5h' &&
+            currentQuota.resetAt &&
+            Date.now() >= currentQuota.resetAt
+        );
+        const effectiveUsed = windowExpired ? 0 : currentQuota.used;
+        const effectiveLimit =
+          currentQuota.limit > 0 ? currentQuota.limit : REGULAR_DAILY_IMAGE_LIMIT;
         const canUploadUnlimited =
-          isAdminRef.current || isNotriSelfRef.current || dailyImageQuotaRef.current.unlimited;
-        if (!canUploadUnlimited && dailyImageQuotaRef.current.used >= REGULAR_DAILY_IMAGE_LIMIT) {
-          const msg = `Bạn đã đạt hạn mức ${REGULAR_DAILY_IMAGE_LIMIT} ảnh hôm nay. Nâng cấp NÔTRI để đăng ảnh không giới hạn!`;
+          isAdminRef.current || isCurrentPrivateRoom || currentQuota.unlimited;
+        if (!canUploadUnlimited && effectiveUsed >= effectiveLimit) {
+          const isProAccount = Boolean(accountUserRef.current?.isNotriPro);
+          const remainingLabel =
+            currentQuota.windowType === '5h' &&
+            currentQuota.resetAt &&
+            currentQuota.resetAt > Date.now()
+              ? ` (làm mới sau ${formatCooldownVietnamese(currentQuota.resetAt - Date.now())})`
+              : '';
+          const msg =
+            currentQuota.windowType === 'daily'
+              ? `Khách chưa đăng nhập chỉ được đăng tối đa ${effectiveLimit} ảnh mỗi ngày ở phòng Public. Đăng nhập để nhận 5 ảnh / 5 giờ hoặc nâng cấp NOTRI!`
+              : isProAccount
+              ? `Gói NOTRI PRO đã đạt hạn mức ${effectiveLimit} ảnh / 5 giờ ở phòng Public${remainingLabel}. Bạn có thể tạo phòng riêng để đăng ảnh không giới hạn!`
+              : `Bạn đã đạt hạn mức ${effectiveLimit} ảnh / 5 giờ ở phòng Public${remainingLabel}. Nâng cấp NOTRI hoặc tạo phòng riêng để đăng thêm ảnh!`;
           showToast(msg);
-          setNotriUpgradeReason(msg);
-          setShowNotriUpgradeModal(true);
+          if (!isProAccount) {
+            setNotriUpgradeReason(msg);
+            setShowNotriUpgradeModal(true);
+          }
           return;
         }
 
@@ -4491,6 +5101,7 @@ export default function App() {
       femmeSoulStateRef.current = createInitialFemmeSoulState();
       autoDrunkWanderTargetRef.current = null;
       isManualIdleLockRef.current = false;
+      setReactions(prev => prev.filter(rx => rx.userId !== selfIdRef.current));
       setSelfIdleVariant('calmBreathe');
       const nextFollow = data.role === 'teacher' ? false : isFollowingRef.current;
       setIsFollowingTeacher(nextFollow);
@@ -4696,9 +5307,544 @@ export default function App() {
     setPendingSummon(null);
   }, []);
 
+  const handleEnterSpatialRift = useCallback(
+    (returnPos: { x: number; y: number }) => {
+      if (inSpatialRiftRef.current || riftTransitionRef.current) return;
+      const sock = socketRef.current;
+      if (!sock?.connected) {
+        showToast(t('Chưa kết nối máy chủ phòng Public.', 'Not connected to Public room server.'));
+        return;
+      }
+
+      riftReturnPosRef.current = {
+        x: Math.max(RIFT_RETURN_MIN_X, Math.min(RIFT_RETURN_MAX_X, Math.round(returnPos.x))),
+        y: Math.max(RIFT_RETURN_MIN_Y, Math.min(RIFT_RETURN_MAX_Y, Math.round(returnPos.y))),
+      };
+      walkTargetRef.current = null;
+      setWalkTarget(null);
+      setRiftTransition({
+        direction: 'enter',
+        progress: 26,
+        ready: false,
+        statusText: t('Đang tối ưu kênh truyền & tọa độ Khe nứt...', 'Optimizing Rift low-latency channel...'),
+      });
+
+      const safetyTimer = window.setTimeout(() => {
+        setRiftTransition((curr) =>
+          curr && curr.direction === 'enter' ? { ...curr, progress: 100, ready: true } : curr
+        );
+      }, 4500);
+
+      const closeRiftFastLane = () => {
+        const existing = riftRawWsRef.current;
+        riftRawWsRef.current = null;
+        riftCloudModeRef.current = false;
+        if (riftPendingResultRef.current) {
+          const resolveReceipt = riftPendingResultRef.current;
+          riftPendingResultRef.current = null;
+          resolveReceipt(null);
+        }
+        if (existing) {
+          try {
+            existing.close();
+          } catch {
+            // ignore close race
+          }
+        }
+        for (const pending of riftPendingPingsRef.current.values()) {
+          window.clearTimeout(pending.timer);
+          pending.resolve(null);
+        }
+        riftPendingPingsRef.current.clear();
+      };
+
+      const openRiftBinarySocket = (
+        wsUrl: string,
+        isCloudMode: boolean,
+        onInitSnapshot?: (snap: RiftStateSnapshot) => void,
+        onConnectError?: () => void
+      ) => {
+        closeRiftFastLane();
+        try {
+          const ws = new WebSocket(wsUrl);
+          ws.binaryType = 'arraybuffer';
+          riftRawWsRef.current = ws;
+          riftCloudModeRef.current = isCloudMode;
+          const netIdToPlayerId = new Map<number, string>();
+          let receivedInit = !isCloudMode;
+
+          ws.onmessage = (ev) => {
+            if (ev.data instanceof ArrayBuffer && ev.data.byteLength >= 5) {
+              const view = new DataView(ev.data);
+              const op = view.getUint8(0);
+              if (op === RIFT_BIN_OP_DELTA) {
+                const delta = decodeRiftDeltaBinary(ev.data, { netIdToPlayerId });
+                if (delta && (inSpatialRiftRef.current || riftTransitionRef.current?.direction === 'enter')) {
+                  riftStreamListenersRef.current.onDelta?.(delta);
+                }
+                return;
+              }
+              if (op === RIFT_BIN_OP_PING) {
+                const pingId = view.getUint32(1, true);
+                const pending = riftPendingPingsRef.current.get(pingId);
+                if (pending) {
+                  riftPendingPingsRef.current.delete(pingId);
+                  window.clearTimeout(pending.timer);
+                  pending.resolve({
+                    rttMs: Math.max(1, Math.round(performance.now() - pending.started)),
+                    transport: isCloudMode ? 'cloud-ws' : 'direct-ws',
+                  });
+                }
+              }
+            } else if (typeof ev.data === 'string') {
+              try {
+                const parsed = JSON.parse(ev.data) as {
+                  type?: string;
+                  snapshot?: RiftStateSnapshot;
+                  receipt?: string;
+                } & RiftDeltaPacket;
+                if (parsed?.type === 'init' && parsed.snapshot) {
+                  receivedInit = true;
+                  onInitSnapshot?.(parsed.snapshot);
+                  return;
+                }
+                if (parsed?.type === 'result') {
+                  if (riftPendingResultRef.current) {
+                    const resolveReceipt = riftPendingResultRef.current;
+                    riftPendingResultRef.current = null;
+                    resolveReceipt(typeof parsed.receipt === 'string' ? parsed.receipt : null);
+                  }
+                  return;
+                }
+                if (parsed && Array.isArray(parsed.p) && (inSpatialRiftRef.current || riftTransitionRef.current?.direction === 'enter')) {
+                  riftStreamListenersRef.current.onDelta?.(parsed);
+                }
+              } catch {
+                // ignore malformed frame
+              }
+            }
+          };
+
+          const onDrop = () => {
+            if (riftRawWsRef.current === ws) {
+              riftRawWsRef.current = null;
+            }
+            if (riftPendingResultRef.current) {
+              const resolveReceipt = riftPendingResultRef.current;
+              riftPendingResultRef.current = null;
+              resolveReceipt(null);
+            }
+            if (!receivedInit) {
+              receivedInit = true;
+              onConnectError?.();
+            }
+          };
+          ws.onclose = onDrop;
+          ws.onerror = onDrop;
+        } catch {
+          onConnectError?.();
+        }
+      };
+
+      const finishEnterWithSnapshot = async (snapshot: RiftStateSnapshot) => {
+        setRiftInitialSnapshot(snapshot);
+        setRiftTransition({
+          direction: 'enter',
+          progress: 68,
+          ready: false,
+          statusText: t('Đang nạp bản đồ & ảnh đại diện...', 'Loading arena & circular avatars...'),
+        });
+
+        const avatarUrls = Array.from(
+          new Set(
+            snapshot.players
+              .map((p) => {
+                if (p.customAvatarUrl) return p.customAvatarUrl;
+                if (p.avatarId.startsWith('planet_')) return null;
+                const ch = getChibiById(p.avatarId);
+                return ch.avatarImage ?? ch.image;
+              })
+              .filter((u): u is string => Boolean(u))
+          )
+        );
+        await Promise.race([
+          Promise.all(
+            avatarUrls.map(
+              (url) =>
+                new Promise<void>((resolve) => {
+                  const img = new Image();
+                  img.referrerPolicy = 'no-referrer';
+                  img.onload = () => resolve();
+                  img.onerror = () => resolve();
+                  img.src = url;
+                })
+            )
+          ),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 1400)),
+        ]);
+
+        window.clearTimeout(safetyTimer);
+        setInSpatialRift(true);
+        setRiftTransition({
+          direction: 'enter',
+          progress: 100,
+          ready: true,
+          statusText: t('Đồng bộ không gian hoàn tất', 'Rift sync complete'),
+        });
+      };
+
+      const resolvedRiftAvatarUrl =
+        accountUserRef.current?.customAvatarUrl ||
+        (isNotriSelfRef.current ? notriStyleRef.current.customAvatarUrl : null) ||
+        user?.photoURL ||
+        null;
+
+      sock.emit(
+        'rift:join',
+        { delta: true, customAvatarUrl: resolvedRiftAvatarUrl },
+        async (res: {
+          ok?: boolean;
+          mode?: 'cloud' | 'local';
+          snapshot?: RiftStateSnapshot;
+          wsTicket?: string;
+          cloudWsUrl?: string;
+          cloudTicket?: string;
+          error?: string;
+        }) => {
+          if (!res?.ok) {
+            window.clearTimeout(safetyTimer);
+            setRiftTransition(null);
+            showToast(res?.error || t('Không thể tiến vào Khe nứt lúc này.', 'Could not enter Spatial Rift.'));
+            return;
+          }
+
+          // CLOUD RUN MODE: connect directly to Google Cloud Run binary WebSocket (zero VPS game traffic!)
+          if (res.mode === 'cloud' && res.cloudWsUrl && res.cloudTicket) {
+            setRiftTransition({
+              direction: 'enter',
+              progress: 48,
+              ready: false,
+              statusText: t('Đang kết nối máy chủ Cloud Run tốc độ cao...', 'Connecting to Google Cloud Run arena...'),
+            });
+            const cloudUrlObj = new URL(res.cloudWsUrl);
+            cloudUrlObj.searchParams.set('ticket', res.cloudTicket);
+            let settledCloud = false;
+            const cloudInitTimer = window.setTimeout(() => {
+              if (settledCloud) return;
+              settledCloud = true;
+              closeRiftFastLane();
+              // Cleanly release inRift state on main VPS if Cloud Run unreachable
+              sock.emit('rift:leave', {
+                returnX: riftReturnPosRef.current.x,
+                returnY: riftReturnPosRef.current.y,
+              });
+              window.clearTimeout(safetyTimer);
+              setRiftTransition(null);
+              showToast(t('Không thể kết nối Cloud Run Khe nứt lúc này.', 'Could not reach Cloud Run Rift server.'));
+            }, 6500);
+
+            openRiftBinarySocket(
+              cloudUrlObj.toString(),
+              true,
+              (cloudSnap) => {
+                if (settledCloud) return;
+                settledCloud = true;
+                window.clearTimeout(cloudInitTimer);
+                void finishEnterWithSnapshot(cloudSnap);
+              },
+              () => {
+                if (settledCloud) return;
+                settledCloud = true;
+                window.clearTimeout(cloudInitTimer);
+                closeRiftFastLane();
+                sock.emit('rift:leave', {
+                  returnX: riftReturnPosRef.current.x,
+                  returnY: riftReturnPosRef.current.y,
+                });
+                window.clearTimeout(safetyTimer);
+                setRiftTransition(null);
+                showToast(t('Kết nối Cloud Run bị gián đoạn.', 'Cloud Run Rift connection interrupted.'));
+              }
+            );
+            return;
+          }
+
+          // LOCAL VPS MODE
+          if (!res.snapshot) {
+            window.clearTimeout(safetyTimer);
+            setRiftTransition(null);
+            showToast(res?.error || t('Không thể tiến vào Khe nứt lúc này.', 'Could not enter Spatial Rift.'));
+            return;
+          }
+
+          if (res.wsTicket) {
+            try {
+              const baseHttp = getSocketUrl() || window.location.origin;
+              const urlObj = new URL(baseHttp, window.location.origin);
+              urlObj.protocol = urlObj.protocol === 'https:' ? 'wss:' : 'ws:';
+              urlObj.pathname = '/ws-rift';
+              urlObj.search = `?ticket=${encodeURIComponent(res.wsTicket)}`;
+              openRiftBinarySocket(urlObj.toString(), false);
+            } catch {
+              // Seamless fallback to Socket.IO delta channel
+            }
+          }
+
+          await finishEnterWithSnapshot(res.snapshot);
+        }
+      );
+    },
+    [showToast, t]
+  );
+
+  const handleExitSpatialRift = useCallback(() => {
+    if (!inSpatialRiftRef.current && !riftTransitionRef.current) return;
+    if (riftTransitionRef.current?.direction === 'exit') return;
+
+    const returnTarget = riftReturnPosRef.current;
+    setRiftTransition({
+      direction: 'exit',
+      progress: 42,
+      ready: false,
+      statusText: t('Đang quay lại khu vực gần Khe nứt...', 'Returning near Spatial Rift...'),
+    });
+
+    const finalizeReturn = (rx: number, ry: number) => {
+      const existingRaw = riftRawWsRef.current;
+      riftRawWsRef.current = null;
+      riftCloudModeRef.current = false;
+      if (riftPendingResultRef.current) {
+        const resolveReceipt = riftPendingResultRef.current;
+        riftPendingResultRef.current = null;
+        resolveReceipt(null);
+      }
+      if (existingRaw) {
+        try {
+          existingRaw.close();
+        } catch {
+          // ignore
+        }
+      }
+      for (const pending of riftPendingPingsRef.current.values()) {
+        window.clearTimeout(pending.timer);
+        pending.resolve(null);
+      }
+      riftPendingPingsRef.current.clear();
+
+      walkTargetRef.current = null;
+      setWalkTarget(null);
+      selfPosRef.current = {
+        ...selfPosRef.current,
+        x: rx,
+        y: ry,
+        facing: 'left',
+        isMoving: false,
+      };
+      spatialStore.setSelfTransform(selfIdRef.current, rx, ry, 'left', false);
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === selfIdRef.current
+            ? { ...u, x: rx, y: ry, facing: 'left', isMoving: false, inRift: false }
+            : u
+        )
+      );
+      handleCameraChange({ x: rx, y: ry }, true);
+      setInSpatialRift(false);
+      setRiftInitialSnapshot(null);
+      setRiftTransition({
+        direction: 'exit',
+        progress: 100,
+        ready: true,
+        statusText: t('Đã định vị điểm trở về', 'Return coordinates locked'),
+      });
+      triggerTeleportFx([selfIdRef.current]);
+    };
+
+    const runExitHandshake = async () => {
+      // In Cloud Run mode: request final HMAC-signed session receipt before closing Cloud Run WS!
+      let signedResult: string | undefined;
+      const rawWs = riftRawWsRef.current;
+      if (riftCloudModeRef.current && rawWs && rawWs.readyState === WebSocket.OPEN) {
+        signedResult =
+          (await new Promise<string | null>((resolve) => {
+            const timer = window.setTimeout(() => {
+              if (riftPendingResultRef.current === onDone) {
+                riftPendingResultRef.current = null;
+              }
+              resolve(null);
+            }, 700);
+            const onDone = (receipt: string | null) => {
+              window.clearTimeout(timer);
+              resolve(receipt);
+            };
+            riftPendingResultRef.current = onDone;
+            try {
+              rawWs.send(new Uint8Array([RIFT_BIN_OP_LEAVE]));
+            } catch {
+              onDone(null);
+            }
+          })) ?? undefined;
+      }
+
+      const sock = socketRef.current;
+      if (!sock?.connected) {
+        finalizeReturn(returnTarget.x, returnTarget.y);
+        return;
+      }
+
+      let settled = false;
+      const fallbackTimer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        finalizeReturn(returnTarget.x, returnTarget.y);
+      }, 2500);
+
+      sock.emit(
+        'rift:leave',
+        { returnX: returnTarget.x, returnY: returnTarget.y, signedResult },
+        (res?: { ok?: boolean; x?: number; y?: number }) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(fallbackTimer);
+          finalizeReturn(
+            typeof res?.x === 'number' ? res.x : returnTarget.x,
+            typeof res?.y === 'number' ? res.y : returnTarget.y
+          );
+        }
+      );
+    };
+
+    void runExitHandshake();
+  }, [handleCameraChange, spatialStore, t, triggerTeleportFx]);
+
+  const handleSubscribeRiftStream = useCallback(
+    (handlers: {
+      onFull: (snap: RiftStateSnapshot) => void;
+      onDelta: (delta: RiftDeltaPacket) => void;
+    }) => {
+      riftStreamListenersRef.current = handlers;
+      return () => {
+        if (riftStreamListenersRef.current === handlers) {
+          riftStreamListenersRef.current = {};
+        }
+      };
+    },
+    []
+  );
+
+  const encodeRiftCoordsBin = (op: number, worldX: number, worldY: number): ArrayBuffer => {
+    const buf = new ArrayBuffer(5);
+    const view = new DataView(buf);
+    view.setUint8(0, op);
+    view.setUint16(1, Math.max(0, Math.min(65535, Math.round(worldX))), true);
+    view.setUint16(3, Math.max(0, Math.min(65535, Math.round(worldY))), true);
+    return buf;
+  };
+
+  const handleRiftInput = useCallback((worldX: number, worldY: number) => {
+    const rawWs = riftRawWsRef.current;
+    if (rawWs && rawWs.readyState === WebSocket.OPEN) {
+      if (rawWs.bufferedAmount <= 1024) {
+        rawWs.send(encodeRiftCoordsBin(RIFT_BIN_OP_INPUT, worldX, worldY));
+      }
+      return;
+    }
+    socketRef.current?.volatile.emit('rift:input', [Math.round(worldX), Math.round(worldY)]);
+  }, []);
+
+  const handleRiftSplit = useCallback((worldX?: number, worldY?: number) => {
+    const rawWs = riftRawWsRef.current;
+    if (
+      rawWs &&
+      rawWs.readyState === WebSocket.OPEN &&
+      typeof worldX === 'number' &&
+      typeof worldY === 'number'
+    ) {
+      rawWs.send(encodeRiftCoordsBin(RIFT_BIN_OP_SPLIT, worldX, worldY));
+      return;
+    }
+    if (typeof worldX === 'number' && typeof worldY === 'number') {
+      socketRef.current?.emit('rift:split', [Math.round(worldX), Math.round(worldY)]);
+    } else {
+      socketRef.current?.emit('rift:split');
+    }
+  }, []);
+
+  const handleRiftEject = useCallback((worldX?: number, worldY?: number) => {
+    const rawWs = riftRawWsRef.current;
+    if (
+      rawWs &&
+      rawWs.readyState === WebSocket.OPEN &&
+      typeof worldX === 'number' &&
+      typeof worldY === 'number'
+    ) {
+      rawWs.send(encodeRiftCoordsBin(RIFT_BIN_OP_EJECT, worldX, worldY));
+      return;
+    }
+    if (typeof worldX === 'number' && typeof worldY === 'number') {
+      socketRef.current?.emit('rift:eject', [Math.round(worldX), Math.round(worldY)]);
+    } else {
+      socketRef.current?.emit('rift:eject');
+    }
+  }, []);
+
+  const handleRiftRespawn = useCallback(() => {
+    const rawWs = riftRawWsRef.current;
+    if (rawWs && rawWs.readyState === WebSocket.OPEN) {
+      rawWs.send(new Uint8Array([RIFT_BIN_OP_RESPAWN]));
+      return;
+    }
+    socketRef.current?.emit('rift:respawn');
+  }, []);
+
+  const handleRiftPing = useCallback(
+    (): Promise<{ rttMs: number; transport: string } | null> =>
+      new Promise((resolve) => {
+        const rawWs = riftRawWsRef.current;
+        if (rawWs && rawWs.readyState === WebSocket.OPEN) {
+          const pingId = (riftPingSeqRef.current = (riftPingSeqRef.current + 1) >>> 0 || 1);
+          const buf = new ArrayBuffer(5);
+          const view = new DataView(buf);
+          view.setUint8(0, RIFT_BIN_OP_PING);
+          view.setUint32(1, pingId, true);
+          const started = performance.now();
+          const timer = window.setTimeout(() => {
+            if (riftPendingPingsRef.current.delete(pingId)) {
+              resolve(null);
+            }
+          }, 2500);
+          riftPendingPingsRef.current.set(pingId, { started, timer, resolve });
+          rawWs.send(buf);
+          return;
+        }
+
+        const sock = socketRef.current;
+        if (!sock?.connected) {
+          resolve(null);
+          return;
+        }
+        const started = performance.now();
+        let done = false;
+        const timer = window.setTimeout(() => {
+          if (!done) {
+            done = true;
+            resolve(null);
+          }
+        }, 2500);
+        const transport = sock.io?.engine?.transport?.name || 'ws';
+        sock.emit('rift:ping', Date.now(), () => {
+          if (done) return;
+          done = true;
+          window.clearTimeout(timer);
+          resolve({ rttMs: Math.max(1, Math.round(performance.now() - started)), transport });
+        });
+      }),
+    []
+  );
+
   const handleOpenNotriCenter = useCallback(() => {
     if (isNotriSelfRef.current) {
-      setNotriCustomTab('style');
+      setNotriCustomTab('benefits');
       setShowNotriCustomModal(true);
     } else {
       setNotriUpgradeReason(null);
@@ -4707,6 +5853,7 @@ export default function App() {
   }, []);
 
   const handleRequestChangeSelfAvatar = useCallback(() => {
+    setUserProfileInitialTab('profile');
     setShowUserProfileModal(true);
   }, []);
 
@@ -4807,7 +5954,7 @@ export default function App() {
               : u
           )
         );
-        showToast('Đã áp dụng tùy biến NÔTRI.');
+        showToast('Đã áp dụng tùy biến NOTRI.');
         return { ok: true };
       }
 
@@ -4825,7 +5972,7 @@ export default function App() {
             if (!res?.ok) {
               resolve({
                 ok: false,
-                error: res?.error || 'Không thể lưu tùy biến NÔTRI.',
+                error: res?.error || 'Không thể lưu tùy biến NOTRI.',
               });
               return;
             }
@@ -4861,8 +6008,8 @@ export default function App() {
             );
             showToast(
               newAvatarDataUrl !== undefined
-                ? 'Đã cập nhật ảnh đại diện & tùy biến NÔTRI!'
-                : 'Đã cập nhật tùy biến NÔTRI!'
+                ? 'Đã cập nhật ảnh đại diện & tùy biến NOTRI!'
+                : 'Đã cập nhật tùy biến NOTRI!'
             );
             resolve({ ok: true });
           }
@@ -4891,6 +6038,8 @@ export default function App() {
       };
       if (socketRef.current?.connected) {
         socketRef.current.emit('chat:send', { id: msg.id, text: cleaned });
+      } else if (/^\/(?:code|ma|mã)(?:\s|$)/i.test(cleaned)) {
+        showToast('Cần kết nối máy chủ để nhập mã bí mật /code.');
       } else {
         setChatMessages((prev) => [...prev.slice(-99), msg]);
         showCharacterChatBubble(msg);
@@ -4920,7 +6069,7 @@ export default function App() {
 
   const handleSendReaction = useCallback(
     (reactionId: string, label: string) => {
-      if (Date.now() < spamCooldownUntilRef.current) return;
+      if (Date.now() < spamCooldownUntilRef.current || !getReactionOptionById(reactionId)) return;
       const burst: ReactionBurst = {
         id: `rx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         userId: selfIdRef.current,
@@ -4944,40 +6093,6 @@ export default function App() {
       window.setTimeout(() => {
         setReactions((prev) => prev.filter((r) => r.id !== burst.id));
       }, 2250);
-
-      // Automatically play the matching anime pose linked to this reaction
-      const reactionOption = getReactionOptionById(reactionId);
-      if (reactionOption) {
-        const linked = reactionOption.linkedIdle;
-        if (reactionResetTimerRef.current) {
-          window.clearTimeout(reactionResetTimerRef.current);
-        }
-        isManualIdleLockRef.current = true;
-        setSelfIdleVariant(linked);
-        setUsers((prev) =>
-          prev.map((u) =>
-            u.id === selfIdRef.current ? { ...u, idleVariant: linked, isAutoIdle: false } : u
-          )
-        );
-        socketRef.current?.emit('avatar:update', { idleVariant: linked, isAutoIdle: false });
-
-        reactionResetTimerRef.current = window.setTimeout(() => {
-          reactionResetTimerRef.current = null;
-          isManualIdleLockRef.current = false;
-          setSelfIdleVariant('calmBreathe');
-          setUsers((prev) =>
-            prev.map((u) =>
-              u.id === selfIdRef.current
-                ? { ...u, idleVariant: 'calmBreathe', isAutoIdle: true }
-                : u
-            )
-          );
-          socketRef.current?.emit('avatar:update', {
-            idleVariant: 'calmBreathe',
-            isAutoIdle: true,
-          });
-        }, 3200);
-      }
     },
     [selfProfile.name]
   );
@@ -5096,7 +6211,7 @@ export default function App() {
     };
 
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!hasMeaningfulBoardContent({ ...boardStateRef.current, infoCenter: infoCenterNoticeRef.current })) return;
+      if (!hasMeaningfulBoardContent(boardStateRef.current)) return;
       persistNow();
       e.preventDefault();
       e.returnValue = '';
@@ -5533,7 +6648,7 @@ export default function App() {
       {/* Live Anva World Workspace — mounted only after room & character are confirmed (and unmounted
           while inside full-screen Pro Studio) so initial splash + character selection load fast with
           zero background WhiteboardStage DOM/SVG/Chibi overhead. */}
-      {inWorkspace && !isProStudioOpen && (
+      {inWorkspace && !isIsolatedCreativeOpen && (
       <div
         data-testid="anva-world-shell"
         className={`flex-1 min-h-0 flex flex-col ${
@@ -5542,29 +6657,31 @@ export default function App() {
       >
       {/* Minimalist Endfield × Wuling Workspace Top Bar (Auto-collapsed compact bar on mobile) */}
       <header className="relative shrink-0 z-[35] has-[.notification-panel]:z-[55] bg-white border-b border-slate-200 px-2 sm:px-4 flex items-center justify-between gap-1.5 lg:gap-4 h-13">
-        {/* Zone 1: Brand Logo // Static Non-Clickable Non-Editable Title */}
+        {/* Zone 1: Unified Brand Logo // Mode Switcher (Anva World / Anva Design / Anva Studio) */}
         <div
           data-testid="header-brand-title"
-          className="flex items-center gap-2.5 min-w-0 select-none pointer-events-none"
+          className="flex items-center min-w-0 select-none"
         >
-          <AnvaLogo size="sm" />
-
-          <span
-            className="hidden sm:inline font-mono-tech text-xs font-bold tracking-tighter text-slate-400 select-none"
-            aria-hidden="true"
-          >
-            //
-          </span>
-
-          <h1
-            data-testid="header-app-title"
-            className="font-display text-xs sm:text-sm font-bold text-[#111827] truncate select-none max-[360px]:hidden md:max-lg:hidden"
-          >
-            Anva World
-          </h1>
+          <AnvaModeSwitcher
+            activeMode="world"
+            onSelectMode={(mode: AnvaWorkspaceMode) => {
+              if (mode === 'world') return;
+              setShowDesignConfirmModal(false);
+              setSelectedObjectRef(null);
+              setSpectatingUserId(null);
+              setEditingProArtwork(null);
+              if (mode === 'design') {
+                setIsProStudioOpen(false);
+                setIsDesignModeOpen(true);
+              } else {
+                setIsDesignModeOpen(false);
+                setIsProStudioOpen(true);
+              }
+            }}
+          />
         </div>
 
-        {/* Zone 2: Center Room Selector, NÔTRI Top-Center Icon Button & Role Metadata */}
+        {/* Zone 2: Center Room Selector, NOTRI Top-Center Icon Button & Role Metadata */}
         <div className="flex items-center gap-2.5 sm:gap-3 text-xs text-slate-500">
           <div ref={roomDropdownRef} className="relative hidden md:block">
             <button
@@ -5715,6 +6832,8 @@ export default function App() {
                 socketRef.current?.emit('music:vote-skip', { trackId, scope });
               }}
               onOpenNotriUpgrade={() => setShowNotriUpgradeModal(true)}
+              activeDefaultTrack={activeDefaultTrack}
+              onSkipDefaultTrack={() => advanceDefaultBgmTrack(!isBgmMuted && bgmVolume > 0)}
             />
           </div>
           {isAdminSelf && <AdminBadge size="xs" testId="header-admin-badge" />}
@@ -5770,13 +6889,13 @@ export default function App() {
           <NotificationBell key={accountUser?.id ?? 'guest'} inbox={inbox}
             onFriends={() => setSocialSelection({ kind: 'friends' })} />
           {accountUser?.isAdmin && <button type="button" data-testid="header-notri-admin-btn"
-            onClick={() => setShowNotriAdminModal(true)} title={t('Quản lý NÔTRI', 'NÔTRI management')}
-            aria-label={t('Quản lý NÔTRI', 'NÔTRI management')}
+            onClick={() => setShowNotriAdminModal(true)} title={t('Quản lý NOTRI', 'NOTRI management')}
+            aria-label={t('Quản lý NOTRI', 'NOTRI management')}
             className="hidden md:grid h-9 w-9 shrink-0 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:border-[#2563EB] hover:text-[#2563EB]">
             <Settings2 size={17} />
           </button>}
 
-          {/* Self Avatar (clicks open Discord-style Profile & Account Settings Modal) */}
+          {/* Self Avatar with Tactical Dropdown Menu (Hồ sơ / Cài đặt / Đăng xuất) */}
           {(() => {
             const selfHeaderAvatar =
               accountUser?.customAvatarUrl ||
@@ -5789,14 +6908,18 @@ export default function App() {
               PRESENCE_META[accountUser?.presenceStatus ?? 'online'] ?? PRESENCE_META.online;
             const displayLabel = selfProfile.name || accountUser?.displayName || '';
             return (
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div ref={avatarMenuRef} className="relative flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   data-testid="header-self-avatar-btn"
-                  onClick={handleRequestChangeSelfAvatar}
-                  title={t('Hồ sơ & Cài đặt cá nhân', 'Profile & Account Settings')}
-                  aria-label={t('Mở hồ sơ cá nhân của bạn', 'Open your personal profile')}
-                  className="relative h-9 w-9 rounded-full border border-slate-200 hover:border-[#2563EB] bg-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                  onClick={() => setShowAvatarMenu((v) => !v)}
+                  aria-expanded={showAvatarMenu}
+                  aria-haspopup="menu"
+                  title={t('Menu tài khoản', 'Account menu')}
+                  aria-label={t('Mở menu tài khoản', 'Open account menu')}
+                  className={`relative h-9 w-9 rounded-full border bg-white flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                    showAvatarMenu ? 'border-[#2563EB] ring-2 ring-[#2563EB]/25' : 'border-slate-200 hover:border-[#2563EB]'
+                  }`}
                 >
                   <img
                     src={selfHeaderAvatar}
@@ -5820,7 +6943,7 @@ export default function App() {
                   <button
                     type="button"
                     data-testid="header-login-btn"
-                    onClick={() => setShowUserProfileModal(true)}
+                    onClick={() => setShowAvatarMenu((v) => !v)}
                     title={displayLabel}
                     className="hidden sm:inline-flex items-center h-9 px-1 bg-transparent text-sm font-bold tracking-tight hover:opacity-80 transition-opacity whitespace-nowrap cursor-pointer max-w-36 truncate"
                   >
@@ -5855,26 +6978,127 @@ export default function App() {
                     </span>
                   </button>
                 )}
+
+                {showAvatarMenu && (
+                  <div
+                    role="menu"
+                    data-testid="header-avatar-dropdown"
+                    className="absolute right-0 top-[calc(100%+8px)] z-[140] w-48 bg-[#071124] border border-blue-400/25 shadow-[0_18px_48px_rgba(2,6,23,0.75)] text-white overflow-hidden"
+                  >
+                    <div className="h-[2px] w-full bg-[#020617] flex">
+                      <div className="w-16 bg-[#2563EB]" />
+                      <div className="w-8 bg-[#38BDF8]" />
+                      <div className="w-4 bg-[#FACC15]" />
+                    </div>
+                    <div className="p-1.5 space-y-0.5">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="avatar-menu-profile-btn"
+                        onClick={() => {
+                          setShowAvatarMenu(false);
+                          setUserProfileInitialTab('profile');
+                          setShowUserProfileModal(true);
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-slate-100 hover:bg-[#0A1936] hover:text-white transition-colors cursor-pointer"
+                      >
+                        <span>{t('Hồ sơ', 'Profile')}</span>
+                        <UserRound size={14} className="text-[#38BDF8] shrink-0" />
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="avatar-menu-settings-btn"
+                        onClick={() => {
+                          setShowAvatarMenu(false);
+                          setUserProfileInitialTab('account');
+                          setShowUserProfileModal(true);
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-slate-100 hover:bg-[#0A1936] hover:text-white transition-colors cursor-pointer"
+                      >
+                        <span>{t('Cài đặt', 'Settings')}</span>
+                        <Settings size={14} className="text-[#38BDF8] shrink-0" />
+                      </button>
+
+                      <div className="my-1 border-t border-blue-400/15" />
+
+                      {accountUser || user ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="avatar-menu-logout-btn"
+                          onClick={() => {
+                            setShowAvatarMenu(false);
+                            if (accountUser) void handleAccountSignOut();
+                            if (user) void handleSignOut();
+                          }}
+                          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-red-400 hover:bg-red-950/50 hover:text-red-200 transition-colors cursor-pointer"
+                        >
+                          <span>{t('Đăng xuất', 'Logout')}</span>
+                          <LogOut size={14} className="shrink-0" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="avatar-menu-login-btn"
+                          onClick={() => {
+                            setShowAvatarMenu(false);
+                            setShowAccountAuthModal(true);
+                          }}
+                          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-[#38BDF8] hover:bg-[#0A1936] transition-colors cursor-pointer"
+                        >
+                          <span>{t('Đăng nhập', 'Login')}</span>
+                          <LogIn size={14} className="shrink-0" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })()}
 
           <button
             type="button"
+            data-testid="header-pandemonium-btn"
+            onClick={() => handleOpenRefluxArena(roomRefluxSummary && !roomRefluxSummary.ended ? 'spectate' : 'lobby')}
+            className={`hidden md:flex h-9 px-2.5 items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer border ${
+              roomRefluxSummary && !roomRefluxSummary.ended
+                ? 'border-rose-500 bg-gradient-to-r from-[#2E0720] to-[#1F0936] text-rose-100 hover:brightness-110'
+                : 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-800 hover:bg-fuchsia-100'
+            }`}
+            title={t(
+              'Tửu Quán Pandemonium · Đấu Rượu Solo / 2v2 / 3v3 & Xem trực tiếp',
+              'Pandemonium Bar · Solo / 2v2 / 3v3 Drinking Duel & Live Spectate'
+            )}
+          >
+            <Wine className="h-3.5 w-3.5" />
+            <span className="hidden 2xl:inline">{t('Tửu Quán', 'Reflux Bar')}</span>
+            {roomRefluxSummary && !roomRefluxSummary.ended && (
+              <span className="inline-flex items-center gap-1 rounded bg-rose-600 px-1 py-0.5 font-mono-tech text-[9px] font-black text-white leading-none animate-pulse">
+                LIVE
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             data-testid="header-trend-hub-btn"
             onClick={() => setShowTrendHub(true)}
-            className="h-9 px-2.5 flex items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer border border-pink-200 bg-pink-50 text-pink-700 hover:bg-pink-100"
+            className="hidden md:flex h-9 px-2.5 items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer border border-pink-200 bg-pink-50 text-pink-700 hover:bg-pink-100"
             title="Xuất Thẻ Cư Dân 9:16 & Chụp Polaroid Lưu Bút 2027"
           >
             <Camera className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">Thẻ & Lưu Bút</span>
+            <span className="hidden 2xl:inline">Thẻ & Lưu Bút</span>
           </button>
 
           <button
             type="button"
             data-testid="header-study-chill-btn"
             onClick={() => setShowStudyChill((v) => !v)}
-            className={`h-9 px-2.5 flex items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer ${
+            className={`hidden md:flex h-9 px-2.5 items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer ${
               showStudyChill || isFollowTrainActive
                 ? 'bg-amber-500 text-white'
                 : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
@@ -5882,14 +7106,14 @@ export default function App() {
             title="Study With Me (Pomodoro + Lofi) & Đoàn Tàu Chibi"
           >
             <Coffee className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">{isFollowTrainActive ? 'Train' : 'Study'}</span>
+            <span className="hidden 2xl:inline">{isFollowTrainActive ? 'Train' : 'Study'}</span>
           </button>
 
           <button
             type="button"
             data-testid="header-gemini-ai-btn"
             onClick={() => setShowGeminiAi((v) => !v)}
-            className={`h-9 px-2.5 flex items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer ${
+            className={`hidden md:flex h-9 px-2.5 items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer ${
               showGeminiAi
                 ? 'bg-[#2563EB] text-white'
                 : 'border border-blue-200 bg-blue-50 text-[#2563EB] hover:bg-blue-100'
@@ -5897,7 +7121,7 @@ export default function App() {
             title={t('Mở trợ lý Gemini AI làm việc cùng bạn', 'Open Gemini AI Co-Worker')}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">Gemini AI</span>
+            <span className="hidden 2xl:inline">Gemini AI</span>
           </button>
 
           <button
@@ -6060,32 +7284,6 @@ export default function App() {
                 <span>{roomId}</span>
                 <span className="font-numeric font-bold text-[#2563EB]">({users.length})</span>
               </button>
-              <button
-                type="button"
-                data-testid="mobile-network-test-btn"
-                onClick={() => {
-                  setShowMobileHeaderMenu(false);
-                  setShowNetworkTest(true);
-                }}
-                className={`h-8 px-2.5 flex items-center gap-1.5 text-xs font-semibold rounded-md border ${
-                  liveNetGrade === 'offline'
-                    ? 'border-red-200 bg-red-50 text-red-700'
-                    : liveNetGrade === 'excellent' && livePingMs !== null
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                      : liveNetGrade === 'fair' && livePingMs !== null
-                        ? 'border-amber-200 bg-amber-50 text-amber-800'
-                        : 'border-slate-200 bg-slate-50 text-slate-700'
-                }`}
-              >
-                {liveNetGrade === 'offline' ? (
-                  <WifiOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Wifi className="h-3.5 w-3.5" />
-                )}
-                <span className="font-numeric">
-                  {livePingMs !== null ? `${livePingMs}ms` : t('Test mạng', 'Net')}
-                </span>
-              </button>
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -6121,7 +7319,7 @@ export default function App() {
                     setShowNotriAdminModal(true);
                   }}
                   className="h-8 w-8 grid place-items-center border border-slate-200 bg-white text-slate-700 rounded-md"
-                  aria-label={t('Quản lý NÔTRI', 'NÔTRI admin')}
+                  aria-label={t('Quản lý NOTRI', 'NOTRI admin')}
                 >
                   <Settings2 size={15} />
                 </button>
@@ -6148,6 +7346,11 @@ export default function App() {
       {/* Main Full-Viewport Interactive Stage */}
       <main className="relative flex-1 overflow-hidden">
         <WhiteboardStage
+          infoCenter={infoCenterNotice}
+          canEditInfoCenter={canEditInfoCenter}
+          onOpenEditInfoCenter={() => setShowInfoCenterEditor(true)}
+          refluxLiveSummary={roomRefluxSummary}
+          onOpenRefluxArena={handleOpenRefluxArena}
           tool={tool}
           activeShapeKind={activeShapeKind}
           activeConnectorKind={activeConnectorKind}
@@ -6159,6 +7362,8 @@ export default function App() {
           activeLayerBand={activeLayerBand}
           characterLayerMode={characterLayerMode}
           isTopBarVisible={isTopBarVisible}
+          isPublicRoom={!isPrivateRoom}
+          onEnterSpatialRift={handleEnterSpatialRift}
           obstacles={INFO_CENTER_OBSTACLES}
           color={color}
           penOpacity={penOpacity}
@@ -6179,9 +7384,6 @@ export default function App() {
           selfName={selfProfile.name}
           canModerate={canModerate}
           isAdmin={Boolean(accountUser?.isAdmin)}
-          infoCenter={infoCenterNotice}
-          canEditInfoCenter={canEditInfoCenter}
-          onOpenEditInfoCenter={() => setShowInfoCenterEditor(true)}
           editGrantId={editGrantId}
           onDoubleSelect={handleDoubleSelect}
           onRequestDelete={handleRequestDelete}
@@ -6192,6 +7394,7 @@ export default function App() {
           selectedObjectRef={selectedObjectRef}
           teleportingIds={teleportingIds}
           castingSummonIds={castingSummonIds}
+          easterCelebrations={easterCelebrations}
           activeChatBubbles={activeChatBubbles}
           reactions={reactions}
           walkTarget={walkTarget}
@@ -6222,7 +7425,7 @@ export default function App() {
           onBlockedZoneNotice={handleBlockedZoneNotice}
           onSelectTool={(nextTool) => {
             setTool(nextTool);
-            setSelectedObjectRef(null);
+            if (nextTool !== 'select') setSelectedObjectRef(null);
           }}
           onImportLocalImage={handleImportLocalImage}
           onShowToast={showToast}
@@ -6275,6 +7478,7 @@ export default function App() {
           onChangeCharacterLayerMode={setCharacterLayerMode}
           onUpdateText={handleUpsertText}
           onDuplicateText={handleDuplicateText}
+          onConvertTextToShape={handleConvertTextToShape}
           onDeleteText={(id) => handleRequestDelete({ kind: 'text', id })}
           onUpdateImage={handleUpsertImage}
           onDeleteImage={(id) => handleRequestDelete({ kind: 'image', id })}
@@ -6318,7 +7522,12 @@ export default function App() {
             setSelectedObjectRef(null);
             setSpectatingUserId(null);
             setEditingProArtwork(null);
+            setIsDesignModeOpen(false);
             setIsProStudioOpen(true);
+          }}
+          onRequestAnvaDesign={() => {
+            setSelectedObjectRef(null);
+            setShowDesignConfirmModal(true);
           }}
           onLockedBarrierClick={() => showToast(BARRIER_LOCKED_NOTICE)}
           activeShapeKind={activeShapeKind}
@@ -6351,7 +7560,7 @@ export default function App() {
           onDeclineSummon={handleDeclineSummon}
           onOpenAvatarModal={() => setShowAvatarModal(true)}
           selfAvatarId={selfProfile.avatarId}
-          idleVariant={selfIdleVariant}
+          idleVariant={displayedIdle}
           onSelectIdle={handleSelectIdle}
           onCycleIdle={handleCycleIdle}
           camera={camera}
@@ -6538,6 +7747,8 @@ export default function App() {
         canSelectHost={canSelectHost}
         isPublicRoom={!isPrivateRoom}
         isAdmin={isAdminSelf}
+        accountUser={accountUser}
+        onOpenLogin={() => setShowAccountAuthModal(true)}
         onApply={handleApplyAvatar}
         onClose={() => {
           if (entryPhaseRef.current === 'opening' || entryPhaseRef.current === 'character-select') {
@@ -6628,6 +7839,7 @@ export default function App() {
 
       <UserProfileModal
         isOpen={showUserProfileModal}
+        initialTab={userProfileInitialTab}
         onClose={() => setShowUserProfileModal(false)}
         accountUser={accountUser}
         guestName={selfProfile.name}
@@ -6740,7 +7952,7 @@ export default function App() {
         onClose={() => setShowAccountAuthModal(false)}
       />
 
-      {inWorkspace && !isProStudioOpen && (
+      {inWorkspace && !isProStudioOpen && !isDesignModeOpen && !inSpatialRift && !isRefluxArenaOpen && (
         <WorldMinimap
           camera={camera}
           users={users}
@@ -6905,7 +8117,7 @@ export default function App() {
         }}
         onTriggerEmote={(reactionId) => {
           const opt = getReactionOptionById(reactionId);
-          handleSendReaction(opt.id, opt.label);
+          if (opt) handleSendReaction(opt.id, opt.label);
         }}
         onCheckInGoal={(goalText) => {
           handleSendChatMessage(`🎯 Hôm nay tui học: ${goalText}`);
@@ -6990,10 +8202,113 @@ export default function App() {
         onCancel={() => setPendingModeration(null)}
       />
 
+      <DrunkenRefluxArena
+        open={isRefluxArenaOpen}
+        entryIntent={refluxEntryIntent}
+        roomId={roomId}
+        selfUser={{
+          id: selfId,
+          name: selfProfile.name || accountUser?.displayName || 'ANCAV Member',
+          avatarId: selfProfile.avatarId || 'nian',
+        }}
+        socket={socketRef.current}
+        initialLiveState={cachedRefluxStateRef.current}
+        initialLiveSummary={roomRefluxSummary}
+        onSummaryChange={(next) => {
+          setRoomRefluxSummary(next);
+          if (!next) cachedRefluxStateRef.current = null;
+        }}
+        onClose={() => setIsRefluxArenaOpen(false)}
+      />
+
+      {inSpatialRift && (
+        <RiftArenaCanvas
+          selfId={selfId}
+          initialSnapshot={riftInitialSnapshot}
+          onSubscribeStream={handleSubscribeRiftStream}
+          onSendInput={handleRiftInput}
+          onSplit={handleRiftSplit}
+          onEject={handleRiftEject}
+          onRespawn={handleRiftRespawn}
+          onPing={handleRiftPing}
+          onExit={handleExitSpatialRift}
+        />
+      )}
+
+      {riftTransition && (
+        <RiftTransitionOverlay
+          direction={riftTransition.direction}
+          isReadyToReveal={riftTransition.ready}
+          loadProgress={riftTransition.progress}
+          statusText={riftTransition.statusText}
+          onComplete={() => setRiftTransition(null)}
+        />
+      )}
+
+      <DesignConfirmModal
+        open={showDesignConfirmModal}
+        onCancel={() => setShowDesignConfirmModal(false)}
+        onConfirm={() => {
+          setShowDesignConfirmModal(false);
+          setSelectedObjectRef(null);
+          setSpectatingUserId(null);
+          setEditingProArtwork(null);
+          setIsProStudioOpen(false);
+          setIsDesignModeOpen(true);
+        }}
+      />
+
+      <AnvaDesignWorkspace
+        open={isDesignModeOpen}
+        onExit={() => setIsDesignModeOpen(false)}
+        onSwitchMode={(mode: AnvaWorkspaceMode) => {
+          setShowDesignConfirmModal(false);
+          setSelectedObjectRef(null);
+          setSpectatingUserId(null);
+          setEditingProArtwork(null);
+          if (mode === 'world') {
+            setIsDesignModeOpen(false);
+            setIsProStudioOpen(false);
+          } else if (mode === 'studio') {
+            setIsDesignModeOpen(false);
+            setIsProStudioOpen(true);
+          }
+        }}
+        onPreviewSnapshot={handleProPreviewSnapshot}
+        onCursorUpdate={handleProCursorUpdate}
+        liveViewers={proViewersByArtist[selfId] ?? []}
+        liveMessages={proLiveMessagesByArtist[selfId] ?? []}
+        selfId={selfId}
+        selfXp={accountUser?.xp ?? 0}
+        isLoggedIn={Boolean(accountUser)}
+        spamCooldownSeconds={spamCooldownSeconds}
+        onSendLiveChat={(text) => handleSendProLiveChat(selfId, text)}
+        onInsertDesignToBoard={(dataUrl, fileName) => {
+          handleInsertImageDataUrl(dataUrl, fileName);
+          setIsDesignModeOpen(false);
+          showToast('Đã đưa thiết kế Anva Design lên bảng chung.');
+        }}
+      />
+
       <ProStudioWorkspace
         open={isProStudioOpen}
+        roomId={roomId}
+        isPrivateRoom={isPrivateRoom}
         editingArtwork={editingProArtwork}
         onDetachEditingArtwork={() => setEditingProArtwork(null)}
+        onSwitchMode={(mode: AnvaWorkspaceMode) => {
+          setShowDesignConfirmModal(false);
+          setSelectedObjectRef(null);
+          setSpectatingUserId(null);
+          setEditingProArtwork(null);
+          if (mode === 'world') {
+            setIsProStudioOpen(false);
+            setIsDesignModeOpen(false);
+          } else if (mode === 'design') {
+            setIsProStudioOpen(false);
+            setIsDesignModeOpen(true);
+          }
+        }}
         onExit={() => {
           setIsProStudioOpen(false);
           setEditingProArtwork(null);
@@ -7003,6 +8318,8 @@ export default function App() {
         liveViewers={proViewersByArtist[selfId] ?? []}
         liveMessages={proLiveMessagesByArtist[selfId] ?? []}
         selfId={selfId}
+        selfXp={accountUser?.xp ?? 0}
+        isLoggedIn={Boolean(accountUser)}
         spamCooldownSeconds={spamCooldownSeconds}
         onSendLiveChat={(text) => handleSendProLiveChat(selfId, text)}
         onInsertArtworkToBoard={(dataUrl, fileName, options) => {
@@ -7096,7 +8413,9 @@ export default function App() {
                     }}
                     className="h-8 px-3.5 bg-[#111827] hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
                   >
-                    Kết nối lại phòng
+                    {serverNoticeModal.kind === 'session-replaced'
+                      ? 'Dùng lại tab này'
+                      : 'Kết nối lại phòng'}
                   </button>
                 )}
               </div>
@@ -7104,6 +8423,8 @@ export default function App() {
           </div>
         </div>
       )}
+      {/* Spotify-style bottom-left NOW PLAYING notification (slides up & fades down after 10s) */}
+      <NowPlayingToast track={nowPlayingToast} durationMs={10_000} />
     </div>
   );
 }

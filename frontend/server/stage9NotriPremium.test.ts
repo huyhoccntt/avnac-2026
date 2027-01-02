@@ -65,7 +65,7 @@ async function getFreePort(): Promise<number> {
   return port;
 }
 
-test('Unit: NÔTRI membership comes from account flags, never a display name', () => {
+test('Unit: NOTRI membership comes from account flags, never a display name', () => {
   assert.equal(hasNotriAccess('Min'), false);
   assert.equal(hasNotriAccess('min'), false);
   assert.equal(hasNotriAccess('  Minbel  '), false);
@@ -124,7 +124,7 @@ test('Unit: Avatar binary validator enforces genuine image magic bytes, <=2MB, <
   assert.equal(getAvatarCooldownRemainingMs(now - NOTRI_AVATAR_COOLDOWN_MS - 1, now), 0);
 });
 
-test('Live Server: display names Min and Minbel do not bypass NÔTRI quota or styling', { timeout: 25000 }, async () => {
+test('Live Server: display names Min and Minbel do not bypass NOTRI quota or styling', { timeout: 25000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'anva-stage9-'));
   const dbPath = join(dir, 'test.db');
   const pepper = randomBytes(32).toString('hex');
@@ -180,9 +180,9 @@ test('Live Server: display names Min and Minbel do not bypass NÔTRI quota or st
       return s;
     };
 
-    // 1. Regular user ("Nian") gets 3/day image quota; 4th image is rejected!
+    // 1. Logged-in regular user ("Nian") gets 5/5h image quota in Public room; 6th image is rejected!
     const regularSock = await connectSocket(regularAccount.token);
-    const regStateP = waitEvent<{ selfId: string; dailyImageQuota: { used: number; limit: number; unlimited: boolean }; snapshot: any }>(
+    const regStateP = waitEvent<{ selfId: string; dailyImageQuota: { used: number; limit: number; unlimited: boolean; windowType?: string }; snapshot: any }>(
       regularSock,
       'room:state'
     );
@@ -191,11 +191,12 @@ test('Live Server: display names Min and Minbel do not bypass NÔTRI quota or st
       user: { name: 'Nian', role: 'student', x: 2400, y: 2560, facing: 'right' },
     });
     const regState = await regStateP;
-    assert.equal(regState.dailyImageQuota.limit, 3);
+    assert.equal(regState.dailyImageQuota.limit, 5);
     assert.equal(regState.dailyImageQuota.unlimited, false);
+    assert.equal(regState.dailyImageQuota.windowType, '5h');
     assert.equal(regState.snapshot.users[0].isNotri, false);
 
-    for (let i = 1; i <= 3; i += 1) {
+    for (let i = 1; i <= 5; i += 1) {
       const quotaP = waitEvent<{ used: number; limit: number }>(regularSock, 'image:quota-updated');
       regularSock.emit('image:upsert', {
         id: `img_reg_${i}`,
@@ -208,25 +209,26 @@ test('Live Server: display names Min and Minbel do not bypass NÔTRI quota or st
       });
       const q = await quotaP;
       assert.equal(q.used, i);
+      assert.equal(q.limit, 5);
     }
 
-    // 4th image by regular user is REJECTED by server!
+    // 6th image by logged-in regular user is REJECTED by server!
     const limitHitP = waitEvent<{ rejectedId: string; limit: number }>(
       regularSock,
       'image:daily-limit-reached'
     );
     regularSock.emit('image:upsert', {
-      id: 'img_reg_4',
+      id: 'img_reg_6',
       x: 1000,
       y: 500,
       width: 120,
       height: 120,
       src: VALID_1X1_PNG,
-      name: 'img_4.png',
+      name: 'img_6.png',
     });
     const limitEvt = await limitHitP;
-    assert.equal(limitEvt.rejectedId, 'img_reg_4');
-    assert.equal(limitEvt.limit, 3);
+    assert.equal(limitEvt.rejectedId, 'img_reg_6');
+    assert.equal(limitEvt.limit, 5);
 
     // Regular user CANNOT use notri:update-style
     const regNotriAck = await new Promise<{ ok: boolean; error?: string }>((resolve) =>
@@ -249,8 +251,8 @@ test('Live Server: display names Min and Minbel do not bypass NÔTRI quota or st
     const minMember = minState.snapshot.users.find((u: { id: string }) => u.id === minState.selfId);
     assert.equal(minMember.isNotri, false);
 
-    // Minbel may upload three images, then the fourth is rejected.
-    for (let i = 1; i <= 3; i += 1) {
+    // Minbel (logged-in non-NOTRI) may upload five images in Public room, then the sixth is rejected.
+    for (let i = 1; i <= 5; i += 1) {
       const seenP = waitEvent<{ id: string }>(regularSock, 'image:upsert');
       minSock.emit('image:upsert', {
         id: `img_min_${i}`,
@@ -265,12 +267,12 @@ test('Live Server: display names Min and Minbel do not bypass NÔTRI quota or st
     }
 
     const minLimitP = waitEvent<{ rejectedId?: string; limit?: number }>(minSock, 'image:daily-limit-reached');
-    minSock.emit('image:upsert', { id: 'img_min_4', x: 1800, y: 800, width: 100, height: 100, src: VALID_1X1_PNG, name: 'min_4.png' });
+    minSock.emit('image:upsert', { id: 'img_min_6', x: 1800, y: 800, width: 100, height: 100, src: VALID_1X1_PNG, name: 'min_6.png' });
     const minLimit = await minLimitP;
-    assert.equal(minLimit.rejectedId, 'img_min_4');
-    assert.equal(minLimit.limit, 3);
+    assert.equal(minLimit.rejectedId, 'img_min_6');
+    assert.equal(minLimit.limit, 5);
 
-    // Minbel cannot update NÔTRI-only style or avatar settings without account membership.
+    // Minbel cannot update NOTRI-only style or avatar settings without account membership.
     const styleAck = await new Promise<{ ok: boolean; customAvatarUrl?: string; avatarUpdatedAt?: number }>((resolve) =>
       minSock.emit(
         'notri:update-style',
@@ -293,7 +295,7 @@ test('Live Server: display names Min and Minbel do not bypass NÔTRI quota or st
       regularSock,
       'chat:message'
     );
-    minSock.emit('chat:send', { id: 'chat_min_1', text: 'Hello Nôtri!' });
+    minSock.emit('chat:send', { id: 'chat_min_1', text: 'Hello NOTRI!' });
     const chatMsg = await chatP;
     assert.equal(chatMsg.isNotri, false);
     assert.equal(chatMsg.customAvatarUrl, null);

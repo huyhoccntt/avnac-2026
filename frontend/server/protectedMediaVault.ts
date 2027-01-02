@@ -219,11 +219,25 @@ function isMediaOriginAllowed(req: Request, origin: string, allowlist: Set<strin
   const normalized = origin.trim().replace(/\/+$/, '');
   if (allowlist.has(normalized)) return true;
 
-  const host = req.headers.host || '';
-  if (host) {
+  const candidateHosts: string[] = [];
+  const rawHost = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+  if (rawHost) candidateHosts.push(rawHost.toLowerCase());
+  const rawForwardedHost = req.headers['x-forwarded-host'];
+  const forwardedHost = Array.isArray(rawForwardedHost)
+    ? (rawForwardedHost[0] || '')
+    : typeof rawForwardedHost === 'string'
+    ? rawForwardedHost
+    : '';
+  for (const part of forwardedHost.split(',')) {
+    const clean = part.trim().toLowerCase();
+    if (clean) candidateHosts.push(clean);
+  }
+
+  if (candidateHosts.length > 0) {
     try {
       const parsed = new URL(normalized);
-      if (parsed.host === host) return true;
+      const originHost = parsed.host.toLowerCase();
+      if (candidateHosts.includes(originHost)) return true;
     } catch {
       return false;
     }
@@ -318,6 +332,7 @@ export function createProtectedMediaRouter(
           'X-Anva-Media-Mode, X-Anva-Media-Nonce, X-Anva-Media-Salt, X-Anva-Media-Kind'
         );
       } else {
+        console.warn(`[media] rejected origin=${origin} host=${req.headers.host || ''} path=${req.path}`);
         res.status(403).end();
         return;
       }
@@ -398,16 +413,19 @@ export function createProtectedMediaRouter(
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
     const hasClientHeader = req.headers['x-anva-media-req'] === '1';
 
-    if (
-      !hasClientHeader ||
-      (fetchSite === 'cross-site' && origin && !isMediaOriginAllowed(req, origin, allowedOrigins)) ||
-      fetchDest === 'document' ||
-      fetchDest === 'image' ||
-      fetchDest === 'iframe'
-    ) {
-      res.status(403).end();
-      return;
-    }
+      if (
+        !hasClientHeader ||
+        (fetchSite === 'cross-site' && origin && !isMediaOriginAllowed(req, origin, allowedOrigins)) ||
+        fetchDest === 'document' ||
+        fetchDest === 'image' ||
+        fetchDest === 'iframe'
+      ) {
+        console.warn(
+          `[media] blocked GET /v/${req.params.id} header=${hasClientHeader} site=${fetchSite} dest=${fetchDest} origin=${origin}`
+        );
+        res.status(403).end();
+        return;
+      }
 
     const mediaId = String(req.params.id || '').trim();
     const entry = vault.getEntry(mediaId);

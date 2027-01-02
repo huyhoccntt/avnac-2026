@@ -49,6 +49,8 @@ export interface StrokeItem {
   createdAt?: number;
 }
 
+export type AnvaCustomFontId = `anva-font:${string}`;
+
 export type TextFontId =
   | 'harmony'
   | 'novecento'
@@ -72,7 +74,8 @@ export type TextFontId =
   | 'display'
   | 'sans'
   | 'mono'
-  | 'serif';
+  | 'serif'
+  | AnvaCustomFontId;
 
 export interface TextItem {
   id: string;
@@ -101,6 +104,42 @@ export interface TextItem {
   borderRadius?: number;
   /** Epoch ms when the text box became empty (trimmed length 0); null when non-empty. */
   emptySince?: number | null;
+}
+
+export type BoardImageMaskShape =
+  | 'none'
+  | 'square'
+  | 'rounded'
+  | 'circle'
+  | 'triangle'
+  | 'diamond'
+  | 'heart'
+  | 'star'
+  | 'hexagon'
+  | 'cloud';
+
+export interface BoardImageMask {
+  shape: BoardImageMaskShape;
+  /** Softens the inside edge of the mask in pixels, from 0 to 24. */
+  feather: number;
+  /** Fades from the center outward, from 0 (off) to 100 (strong). */
+  radialFade: number;
+}
+
+export interface TextShapeStyle {
+  fontSize: number;
+  fontFamily: TextFontId;
+  fontWeight: 'normal' | 'bold';
+  fontStyle: 'normal' | 'italic';
+  align: 'left' | 'center' | 'right';
+  color: string;
+  background: TextItem['background'];
+  backgroundColor?: string;
+  borderEnabled?: boolean;
+  borderColor?: string;
+  borderWidth?: number;
+  shadowEnabled?: boolean;
+  borderRadius?: number;
 }
 
 export interface WorldObstacle {
@@ -190,7 +229,7 @@ export interface ImageInteractionState {
   imageId: string;
   hearts: ImageHeartEntry[];
   deleteVoterIds: string[];
-  /** Weighted total delete votes (NÔTRI = 2 votes, regular = 1 vote). */
+  /** Weighted total delete votes (NOTRI = 2 votes, regular = 1 vote). */
   deleteVoteCount?: number;
   roomMemberCount: number;
   isImmune: boolean;
@@ -203,7 +242,7 @@ export interface ImageInteractionState {
 export interface StrokeGroupModerationState {
   groupId: string;
   deleteVoterIds: string[];
-  /** Weighted total delete votes (NÔTRI = 2 votes, regular = 1 vote). */
+  /** Weighted total delete votes (NOTRI = 2 votes, regular = 1 vote). */
   deleteVoteCount?: number;
   roomMemberCount: number;
   deleteVoteRatio: number;
@@ -232,6 +271,7 @@ export interface BoardImageItem {
   borderWidth?: number;
   shadowEnabled?: boolean;
   borderRadius?: number;
+  mask?: BoardImageMask;
   isProArtwork?: boolean;
 }
 
@@ -280,6 +320,8 @@ export interface ShapeItem {
   /** Normalized 0..100 polygon vertices for kind === 'custom'. */
   customPoints?: Array<{ x: number; y: number }>;
   text?: string;
+  /** Editable text preserved when a text object is converted to a shape layer. */
+  textStyle?: TextShapeStyle;
   opacity?: number;
   zIndex?: number;
   layerBand?: ObjectLayerBand;
@@ -305,6 +347,10 @@ export interface BarrierZoneItem {
 
 export type IdleAnimationKind =
   | 'calmBreathe'
+  | 'sit'
+  | 'kick'
+  | 'vacuum'
+  | 'rage'
   | 'handsOnHips'
   | 'scratchHead'
   | 'stretchYawn'
@@ -360,6 +406,12 @@ export type IdleAnimationKind =
   | 'mikuDonut'
   | 'mikuExcited'
   | 'mikuTease'
+  | 'hoshinoUhe'
+  | 'hoshinoWhale'
+  | 'hoshinoShield'
+  | 'hoshinoHeart'
+  | 'duoSuper'
+  | 'duoSuperFlex'
 ;
 
 export interface NotriStyleConfig {
@@ -371,6 +423,7 @@ export interface NotriStyleConfig {
   chatBorderGradientEnabled: boolean;
   chatBorderGradientFrom: string;
   chatBorderGradientTo: string;
+  chatBubbleBgColor?: string | null;
   nameFontFamily?: NotriNameFontId;
   customAvatarUrl?: string | null;
   avatarUpdatedAt?: number | null;
@@ -378,17 +431,25 @@ export interface NotriStyleConfig {
 
 export type NotriNameFontId = 'harmony' | 'jakarta' | 'poppins' | 'nunito' | 'oswald' | 'playfair' | 'iosevka';
 
+export type ImageQuotaWindowType = 'unlimited' | 'daily' | '5h';
+
 export interface DailyImageQuota {
   used: number;
   limit: number;
   unlimited: boolean;
+  windowType?: ImageQuotaWindowType;
+  resetAt?: number | null;
+  isPrivateRoom?: boolean;
 }
 
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'invisible';
 
+export type ProActivityMode = 'studio' | 'design';
+
 export interface ChibiUser {
   id: string;
   username?: string;
+  xp?: number;
   isAdmin?: boolean;
   isNotri?: boolean;
   isNotriPro?: boolean;
@@ -415,6 +476,10 @@ export interface ChibiUser {
   isAutoIdle?: boolean;
   drunkLevel?: number; // 0: sober, 1: sipping, 2: tipsy, 3: drunk stagger
   isProDrawing?: boolean;
+  /** Active creative mode when isProDrawing is true: 'studio' (Anva Studio) or 'design' (Anva Design). */
+  proActivityMode?: ProActivityMode;
+  /** True while the user is exploring inside the Spatial Rift mini-game dimension (still online in Public Room). */
+  inRift?: boolean;
 }
 
 export interface ReactionBurst {
@@ -429,7 +494,7 @@ export interface ReactionBurst {
 }
 
 export type MusicPlatform = 'youtube' | 'spotify' | 'soundcloud';
-export type SpotifyItemKind = 'track' | 'episode' | 'playlist' | 'album';
+export type SpotifyItemKind = 'track' | 'episode' | 'playlist' | 'album' | 'artist';
 export type SoundCloudItemKind = 'track' | 'playlist' | 'shortlink';
 export type PlaylistPlayMode = 'order' | 'random';
 
@@ -479,7 +544,7 @@ export interface RoomMusicTrack {
 export interface RoomMusicSkipVoteState {
   trackId: string;
   voterIds: string[];
-  /** Weighted total skip votes (NÔTRI = 2 votes, regular = 1 vote). */
+  /** Weighted total skip votes (NOTRI = 2 votes, regular = 1 vote). */
   voteCount?: number;
   requiredVotes: number;
   roomMemberCount: number;
@@ -509,6 +574,14 @@ export interface ChatMusicAnnouncement {
   playlistPlayMode?: PlaylistPlayMode;
 }
 
+export interface ChatEasterEggAnnouncement {
+  eggId: string;
+  username: string;
+  xpReward: number;
+  unlockedCount: number;
+  totalCount: number;
+}
+
 export interface ChatMessage {
   id: string;
   userId: string;
@@ -521,10 +594,12 @@ export interface ChatMessage {
   text: string;
   createdAt: number;
   musicAnnouncement?: ChatMusicAnnouncement;
+  easterEggAnnouncement?: ChatEasterEggAnnouncement;
 }
 
 export interface ProLiveViewer {
   userId: string;
+  username?: string;
   name: string;
   avatarId: string;
 }
@@ -534,10 +609,14 @@ export interface ProLiveChatMessage {
   artistId: string;
   userId: string;
   userName: string;
+  senderHandle?: string;
   avatarId: string;
   text: string;
   createdAt: number;
   isArtist?: boolean;
+  isSystem?: boolean;
+  isNotri?: boolean;
+  notriStyle?: NotriStyleConfig;
 }
 
 export interface ProLiveToolStatus {
@@ -579,6 +658,7 @@ export interface AuthorBoardSlice {
   images: BoardImageItem[];
   shapes: ShapeItem[];
   barriers?: BarrierZoneItem[];
+  infoCenter?: InfoCenterNotice | null;
 }
 
 export interface AuthorDrawingZone {
@@ -603,6 +683,7 @@ export interface CameraState {
   yaw: number; // -40 .. 40 degrees (rotateZ)
   preset: CameraPreset;
 }
+
 
 export type InfoCenterLayout = 'two-column' | 'banner';
 

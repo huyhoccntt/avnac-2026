@@ -2,10 +2,55 @@ import { assetUrl } from '../utils/assetUrl';
 import React from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 
-export const OPENING_BGM_SRC = assetUrl('/audio/welcome_to_anva_world.mp3');
+export const OPENING_BGM_SRC = assetUrl('/audio/anva_world_horizon.mp3');
 export const BGM_MUTE_STORAGE_KEY = 'anva_world_bgm_muted_v1';
+export const BGM_MUTE_USER_STORAGE_PREFIX = 'anva_world_bgm_muted_user_v1_';
 export const BGM_VOLUME_STORAGE_KEY = 'anva_world_bgm_volume_v1';
-export const DEFAULT_BGM_VOLUME = 0.42;
+export const BGM_VOLUME_USER_STORAGE_PREFIX = 'anva_world_bgm_volume_user_v1_';
+export const DEFAULT_BGM_VOLUME = 0.4;
+
+export function readSavedUserBgmMuted(userId: string | null | undefined): boolean {
+  if (!userId) return false;
+  try {
+    return window.localStorage.getItem(`${BGM_MUTE_USER_STORAGE_PREFIX}${userId}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveUserBgmMuted(userId: string | null | undefined, muted: boolean): void {
+  if (!userId) return;
+  try {
+    window.localStorage.setItem(`${BGM_MUTE_USER_STORAGE_PREFIX}${userId}`, muted ? '1' : '0');
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
+export function readSavedUserBgmVolume(userId: string | null | undefined): number {
+  if (!userId) return DEFAULT_BGM_VOLUME;
+  try {
+    const raw = window.localStorage.getItem(`${BGM_VOLUME_USER_STORAGE_PREFIX}${userId}`);
+    if (raw === null) return DEFAULT_BGM_VOLUME;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return DEFAULT_BGM_VOLUME;
+    return clampBgmVolume(parsed);
+  } catch {
+    return DEFAULT_BGM_VOLUME;
+  }
+}
+
+export function saveUserBgmVolume(userId: string | null | undefined, volume: number): void {
+  if (!userId) return;
+  try {
+    window.localStorage.setItem(
+      `${BGM_VOLUME_USER_STORAGE_PREFIX}${userId}`,
+      String(clampBgmVolume(volume))
+    );
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
 
 export function readSavedBgmMuted(): boolean {
   try {
@@ -237,7 +282,7 @@ interface GetNotriButtonProps {
 }
 
 /**
- * Square Anva World "Get NÔTRI" button:
+ * Square Anva World "Get NOTRI" button:
  * - Clean static square border (no border animation).
  * - Gentle multi-tone Anva World blur behind the button at rest;
  *   expands outward and rotates continuously on hover.
@@ -249,8 +294,11 @@ export const GetNotriButton: React.FC<GetNotriButtonProps> = ({
 }) => {
   const { t } = useLanguage();
   const title = isNotriActive
-    ? t('Mở tùy biến NÔTRI (màu tên & avatar)', 'Open NÔTRI Customization')
-    : t('Khám phá & nâng cấp gói NÔTRI', 'Explore & upgrade to NÔTRI');
+    ? t('Xem quyền lợi & tùy biến NOTRI', 'View NOTRI Benefits & Customization')
+    : t('Khám phá & nâng cấp gói NOTRI', 'Explore & upgrade to NOTRI');
+  const label = isNotriActive
+    ? t('QUYỀN LỢI NOTRI', 'NOTRI PERKS')
+    : 'Get NOTRI';
 
   return (
     <button
@@ -313,7 +361,7 @@ export const GetNotriButton: React.FC<GetNotriButtonProps> = ({
         </svg>
 
         <span className="font-display text-xs sm:text-[13px] font-bold tracking-tight leading-none text-[#111827] whitespace-nowrap">
-          Get NÔTRI
+          {label}
         </span>
       </span>
     </button>

@@ -2,6 +2,7 @@ import { assetUrl } from '../utils/assetUrl';
 import { IdleAnimationKind } from '../types/board';
 import { SHIZUKU_EMOTE_SPRITES } from './shizukuEmotes';
 import { USAGI_LADY_EMOTE_SPRITES, USAGI_LADY_WALK_FRAMES } from './usagiLadyEmotes';
+import { HOSHINO_AVATAR_SPRITE, HOSHINO_EMOTE_SPRITES, HOSHINO_WALK_SHEET } from './hoshinoEmotes';
 
 export type CharacterGroup = 'Nhân vật chính' | 'Sinh vật nhỏ';
 export type CharacterKind = 'humanoid' | 'chibi' | 'creature';
@@ -49,11 +50,6 @@ export interface ChibiCharacter {
   ownerName:
     | 'Nian'
     | 'Dusk'
-    | 'Hoshino'
-    | 'Mochi'
-    | 'Sora'
-    | 'Yuzu'
-    | 'Kuro'
     | 'Femme Soule'
     | 'Min'
     | 'Rukia'
@@ -63,15 +59,23 @@ export interface ChibiCharacter {
     | 'Usagi'
     | 'Usagi Lady'
     | 'Shizuku'
+    | 'Takanashi Hoshino'
     | 'Tomato Boy'
     | 'Owl Black Cat'
+    | 'DuolinGà'
     | 'V1 Ultra Kill'
-    | 'Chuột Herstam';
+    | 'Chuột Herstam'
+    | 'Mochi'
+    | 'Sora'
+    | 'Yuzu'
+    | 'Kuro';
   paletteLabel: string;
   description: string;
   image: string;
   /** Optional portrait used only in the character-selection avatar slot. */
   avatarImage?: string;
+  /** Optional thumbnails used only in the state picker, never in the reaction bar. */
+  poseThumbnails?: Partial<Record<IdleAnimationKind, string>>;
   poseSprites?: Partial<Record<IdleAnimationKind, string>>;
   /** Optional multi-frame walking/running sprite cycle for characters with dedicated motion artwork */
   walkSprites?: string[];
@@ -88,7 +92,6 @@ export interface ChibiCharacter {
   walkMotionClass?: string;
   /** Highlights newly added roster characters with a corner "Mới" / "New" tag */
   isNew?: boolean;
-  signatureIdles: IdleAnimationKind[];
   accentColor: string;
   secondaryColor: string;
   recommendedRole: 'teacher' | 'student';
@@ -111,72 +114,43 @@ export const COUPLE_EMBRACE_SPRITE = assetUrl('/src/assets/images/couple_td_mn_e
 
 const NIAN_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
   handsOnHips: assetUrl('/src/assets/images/chibi_nian_hips_flat_1798140983818.jpg'),
-  smugNod: assetUrl('/src/assets/images/chibi_nian_hips_flat_1798140983818.jpg'),
   scratchHead: assetUrl('/src/assets/images/chibi_nian_scratch_flat_1798140985453.jpg'),
-  shyFidget: assetUrl('/src/assets/images/chibi_nian_scratch_flat_1798140985453.jpg'),
   stretchYawn: assetUrl('/src/assets/images/chibi_nian_stretch_flat_1798140987330.jpg'),
-  humMusic: assetUrl('/src/assets/images/chibi_nian_stretch_flat_1798140987330.jpg'),
   angry: assetUrl('/src/assets/images/angry_humanoids_sheet_a_1798403669186.jpg#crop=0.02,0.02,0.34,0.96'),
 };
 
 const DUSK_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
   handsOnHips: assetUrl('/src/assets/images/chibi_dusk_hips_flat_1798140989076.jpg'),
-  inspectBoard: assetUrl('/src/assets/images/chibi_dusk_hips_flat_1798140989076.jpg'),
-  smugNod: assetUrl('/src/assets/images/chibi_dusk_hips_flat_1798140989076.jpg'),
   scratchHead: assetUrl('/src/assets/images/chibi_dusk_scratch_flat_1798140989591.jpg'),
-  shyFidget: assetUrl('/src/assets/images/chibi_dusk_scratch_flat_1798140989591.jpg'),
   angry: assetUrl('/src/assets/images/angry_humanoids_sheet_a_1798403669186.jpg#crop=0.36,0.02,0.32,0.96'),
 };
 
 const FEMME_SOULE_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
   sipDrink: assetUrl('/src/assets/images/femme_soule_sip_clean_1798201396365.jpg'),
-  tipsySway: assetUrl('/src/assets/images/femme_soule_sip_clean_1798201396365.jpg'),
-  humMusic: assetUrl('/src/assets/images/femme_soule_sip_clean_1798201396365.jpg'),
   drunkStagger: assetUrl('/src/assets/images/femme_soule_drunk_chibi_1798201345306.jpg'),
-  dozeOff: assetUrl('/src/assets/images/femme_soule_drunk_chibi_1798201345306.jpg'),
   skullCoin: assetUrl('/src/assets/images/femme_soule_coin_chibi_1798201350982.jpg'),
-  handsOnHips: assetUrl('/src/assets/images/femme_soule_coin_chibi_1798201350982.jpg'),
-  smugNod: assetUrl('/src/assets/images/femme_soule_coin_chibi_1798201350982.jpg'),
   angry: assetUrl('/src/assets/images/angry_humanoids_sheet_a_1798403669186.jpg#crop=0.63,0.02,0.37,0.96'),
 };
 
 const MIN_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
   waveHello: assetUrl('/src/assets/images/min_2d_wave_flat_1798380110524.jpg'),
-  stretchYawn: assetUrl('/src/assets/images/min_2d_wave_flat_1798380110524.jpg'),
-  joyHop: assetUrl('/src/assets/images/min_2d_wave_flat_1798380110524.jpg'),
-  humMusic: assetUrl('/src/assets/images/min_2d_wave_flat_1798380110524.jpg'),
-  handsOnHips: assetUrl('/src/assets/images/min_2d_hips_flat_1798380112572.jpg'),
-  smugNod: assetUrl('/src/assets/images/min_2d_hips_flat_1798380112572.jpg'),
   daydream: assetUrl('/src/assets/images/min_2d_base_flat_1798380110374.jpg'),
-  inspectBoard: assetUrl('/src/assets/images/min_2d_base_flat_1798380110374.jpg'),
   scratchHead: assetUrl('/src/assets/images/min_2d_scratch_flat_1798380115035.jpg'),
   sadPout: assetUrl('/src/assets/images/min_2d_pout_flat_1798380110706.jpg'),
   angry: assetUrl('/src/assets/images/min_angry_chibi_1798403665837.jpg'),
-  shyFidget: assetUrl('/src/assets/images/min_2d_pout_flat_1798380110706.jpg'),
-  dozeOff: assetUrl('/src/assets/images/min_2d_pout_flat_1798380110706.jpg'),
 };
 
 const USAGI_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
   usagiYaha: assetUrl('/src/assets/images/usagi_happy_hop_1798379321984.jpg'),
-  humMusic: assetUrl('/src/assets/images/usagi_happy_hop_1798379321984.jpg'),
-  stretchYawn: assetUrl('/src/assets/images/usagi_happy_hop_1798379321984.jpg'),
   handsOnHips: assetUrl('/src/assets/images/usagi_smug_hips_1798380668104.jpg'),
-  smugNod: assetUrl('/src/assets/images/usagi_smug_hips_1798380668104.jpg'),
-  angry: assetUrl('/src/assets/images/usagi_happy_hop_1798379321984.jpg'),
   scratchHead: assetUrl('/src/assets/images/usagi_confused_tilt_1798379322632.jpg'),
-  inspectBoard: assetUrl('/src/assets/images/usagi_confused_tilt_1798379322632.jpg'),
   shyFidget: assetUrl('/src/assets/images/usagi_shy_blush_1798380668275.jpg'),
   usagiSquish: assetUrl('/src/assets/images/usagi_sleepy_blob_1798379324068.jpg'),
-  dozeOff: assetUrl('/src/assets/images/usagi_sleepy_blob_1798379324068.jpg'),
-  daydream: assetUrl('/src/assets/images/usagi_sleepy_blob_1798379324068.jpg'),
 };
 
 const TOMATO_BOY_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
-  calmBreathe: assetUrl('/sprites/tomato_boy_idle.webp'),
   tomatoSleep: assetUrl('/sprites/tomato_boy_sleep.webp'),
-  dozeOff: assetUrl('/sprites/tomato_boy_sleep.webp'),
   angry: assetUrl('/sprites/tomato_boy_angry.webp'),
-  tomatoAngry: assetUrl('/sprites/tomato_boy_angry.webp'),
   tomatoThumbsUp: assetUrl('/sprites/tomato_boy_thumbs_up.webp'),
   tomatoCry: assetUrl('/sprites/tomato_boy_crying.webp'),
   tomatoSassy: assetUrl('/sprites/tomato_boy_sassy.webp'),
@@ -199,28 +173,15 @@ const OWL_CAT_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
   owlLoveHeart: assetUrl('/src/assets/images/owl_cat_cry_love_pair_1798403660109.jpg#crop=0.53,0.05,0.46,0.92'),
   owlCryFlood: assetUrl('/src/assets/images/owl_cat_cry_love_pair_1798403660109.jpg#crop=0.01,0.05,0.47,0.92'),
   dozeOff: assetUrl('/sprites/app/owl_cat_doze.png'),
-  daydream: assetUrl('/sprites/app/owl_cat_doze.png'),
-  humMusic: assetUrl('/src/assets/images/owl_cat_cry_love_pair_1798403660109.jpg#crop=0.53,0.05,0.46,0.92'),
-  stretchYawn: assetUrl('/sprites/app/owl_cat_poses.png#crop=0.67,0.0,0.33,1.0'),
-  scratchHead: assetUrl('/sprites/app/owl_cat_poses.png#crop=0.0,0.0,0.32,1.0'),
-  handsOnHips: assetUrl('/sprites/app/owl_cat_poses.png#crop=0.33,0.0,0.33,1.0'),
 };
 
 const V1_FAITHFUL_BASE = assetUrl('/sprites/app/v1_base.png#crop=0.05,0.28,0.72,0.70');
 
 const V1_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
   v1Robot: assetUrl('/sprites/app/v1_poses.webp'),
-  larvaWiggle: assetUrl('/sprites/app/v1_poses.webp'),
-  angry: assetUrl('/sprites/app/v1_poses.webp'),
   handsOnHips: assetUrl('/src/assets/images/v1_larva_walk_flat_1798395971051.jpg'),
   scratchHead: assetUrl('/src/assets/images/v1_stand_scratch_1798399290597.jpg'),
   v1Cry: assetUrl('/src/assets/images/v1_crying_larva_1798399292483.jpg'),
-  daydream: assetUrl('/src/assets/images/v1_crying_larva_1798399292483.jpg'),
-  dozeOff: V1_FAITHFUL_BASE,
-  larvaGasp: assetUrl('/src/assets/images/v1_larva_walk_flat_1798395971051.jpg'),
-  humMusic: assetUrl('/src/assets/images/v1_larva_walk_flat_1798395971051.jpg'),
-  stretchYawn: assetUrl('/src/assets/images/v1_stand_scratch_1798399290597.jpg'),
-  smugNod: V1_FAITHFUL_BASE,
 };
 
 // Standing 2-legged V1 sprite used with continuous 2D mesh walking (worm crawl uses base loaf sprite)
@@ -231,7 +192,6 @@ const V1_WALK_SPRITES: string[] = [
 const HERSTAM_FULLSIZE_BASE = assetUrl('/src/assets/images/herstam_fullsize_meme_1798403656302.jpg');
 
 const HERSTAM_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
-  herstamBow: HERSTAM_FULLSIZE_BASE,
   herstamSaiyan: assetUrl('/sprites/app/herstam_sheet_a.jpg#crop=0.0,0.67,0.33,0.33'),
   herstamFairy: assetUrl('/sprites/app/herstam_sheet_a.jpg#crop=0.67,0.67,0.33,0.33'),
   herstamNerd: assetUrl('/sprites/app/herstam_sheet_b.jpg#crop=0.0,0.80,0.33,0.20'),
@@ -241,8 +201,6 @@ const HERSTAM_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
   smugNod: assetUrl('/sprites/app/herstam_sheet_b.jpg#crop=0.0,0.20,0.33,0.20'),
   scratchHead: assetUrl('/sprites/app/herstam_sheet_b.jpg#crop=0.67,0.20,0.33,0.20'),
   dozeOff: assetUrl('/sprites/app/herstam_sheet_b.jpg#crop=0.33,0.80,0.34,0.20'),
-  humMusic: HERSTAM_FULLSIZE_BASE,
-  handsOnHips: assetUrl('/sprites/app/herstam_sheet_a.jpg#crop=0.67,0.67,0.33,0.33'),
 };
 
 const RUKIA_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
@@ -260,15 +218,32 @@ const MAIN_NU_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
 
 const MIKU_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
   mikuHeart: assetUrl('/src/assets/images/miku_heart_chibi_1798488235003.jpg'),
-  shyFidget: assetUrl('/src/assets/images/miku_heart_chibi_1798488235003.jpg'),
   mikuDonut: assetUrl('/src/assets/images/miku_donut_chibi_1798488237367.jpg'),
-  smugNod: assetUrl('/src/assets/images/miku_donut_chibi_1798488237367.jpg'),
   mikuExcited: assetUrl('/src/assets/images/miku_excited_chibi_1798488239008.jpg'),
-  humMusic: assetUrl('/src/assets/images/miku_excited_chibi_1798488239008.jpg'),
-  stretchYawn: assetUrl('/src/assets/images/miku_excited_chibi_1798488239008.jpg'),
-  mikuTease: assetUrl('/src/assets/images/miku_base_chibi_1798488233409.jpg'),
-  handsOnHips: assetUrl('/src/assets/images/miku_angry_chibi_1798488242385.jpg'),
   angry: assetUrl('/src/assets/images/miku_angry_chibi_1798488242385.jpg'),
+};
+
+const HOSHINO_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
+  hoshinoWhale: HOSHINO_EMOTE_SPRITES.sleepy,
+  hoshinoUhe: HOSHINO_EMOTE_SPRITES.uhe,
+  hoshinoShield: HOSHINO_EMOTE_SPRITES.shield,
+  hoshinoHeart: HOSHINO_EMOTE_SPRITES.heart,
+  sit: HOSHINO_EMOTE_SPRITES.sit,
+  scratchHead: HOSHINO_EMOTE_SPRITES.surprised,
+  shyFidget: HOSHINO_EMOTE_SPRITES.shy,
+  angry: HOSHINO_EMOTE_SPRITES.angry,
+};
+
+const DUO_POSE_SPRITES: Partial<Record<IdleAnimationKind, string>> = {
+  shyFidget: assetUrl('/sprites/duolingo-owl/heart.webp'),
+  scratchHead: assetUrl('/sprites/duolingo-owl/question.webp'),
+  joyHop: assetUrl('/sprites/duolingo-owl/celebrate.webp'),
+  waveHello: assetUrl('/sprites/duolingo-owl/wave.webp'),
+  angry: assetUrl('/sprites/duolingo-owl/angry.webp'),
+  dozeOff: assetUrl('/sprites/duolingo-owl/sleep.webp'),
+  sadPout: assetUrl('/sprites/duolingo-owl/cry.webp'),
+  duoSuper: assetUrl('/sprites/duolingo-owl/super.webp'),
+  duoSuperFlex: assetUrl('/sprites/duolingo-owl/super-flex.webp'),
 };
 
 const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
@@ -283,7 +258,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     description: 'Nhân vật chính tự tin với dáng chống nạnh, gãi đầu tinh nghịch và vươn vai đầy sức sống.',
     image: assetUrl('/src/assets/images/nian_default_relaxed_1798380667533.jpg'),
     poseSprites: NIAN_POSE_SPRITES,
-    signatureIdles: ['handsOnHips', 'scratchHead', 'stretchYawn', 'smugNod', 'humMusic', 'inspectBoard'],
     accentColor: '#E85D4A',
     secondaryColor: '#F5C242',
     recommendedRole: 'teacher',
@@ -310,7 +284,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     description: 'Nhân vật chính trầm lặng hay thả hồn mơ màng, chống nạnh phụng phịu hoặc gãi đầu ngại ngùng.',
     image: assetUrl('/src/assets/images/chibi_dusk_flat_1798140471937.jpg'),
     poseSprites: DUSK_POSE_SPRITES,
-    signatureIdles: ['daydream', 'dozeOff', 'scratchHead', 'handsOnHips', 'shyFidget', 'inspectBoard'],
     accentColor: '#14B8A6',
     secondaryColor: '#E24A3F',
     recommendedRole: 'teacher',
@@ -339,7 +312,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     poseSprites: FEMME_SOULE_POSE_SPRITES,
     walkSpriteSheet: assetUrl('/sprites/femme_soul_walk.webp?v=10'),
     walkFrameIntervalMs: 100,
-    signatureIdles: ['sipDrink', 'tipsySway', 'drunkStagger', 'skullCoin', 'humMusic', 'daydream'],
     accentColor: '#EC4899',
     secondaryColor: '#111827',
     recommendedRole: 'student',
@@ -366,7 +338,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     description: 'Nhân vật chibi 2D phong cách Lolita hồng phấn ngọt ngào, hay chống nạnh nháy mắt, vẫy chào rạng rỡ, gãi đầu ngơ ngác và mếu máo nũng nịu.',
     image: assetUrl('/src/assets/images/min_2d_hips_flat_1798380112572.jpg'),
     poseSprites: MIN_POSE_SPRITES,
-    signatureIdles: ['waveHello', 'joyHop', 'handsOnHips', 'scratchHead', 'sadPout', 'humMusic'],
     accentColor: '#F472B6',
     secondaryColor: '#FDE68A',
     recommendedRole: 'student',
@@ -393,7 +364,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     description: 'Rukia Kuchiki phong cách chibi gọn gàng thanh lịch, sở hữu điệu múa Sơ Vũ Nguyệt Bạch, sở thích vẽ thỏ Chappy và dáng ngồi đồ ngủ hồng Quyến rũ đặc trưng.',
     image: assetUrl('/src/assets/images/rukia_chibi_base_1798401402387.jpg'),
     poseSprites: RUKIA_POSE_SPRITES,
-    signatureIdles: ['rukiaSeductive', 'rukiaIceDance', 'rukiaChappy', 'handsOnHips', 'scratchHead', 'dozeOff'],
     accentColor: '#7C3AED',
     secondaryColor: '#F472B6',
     recommendedRole: 'teacher',
@@ -423,7 +393,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     walkSpriteSheet: assetUrl('/sprites/tieu_dat_walk.webp?v=3'),
     walkFrameIntervalMs: 100,
     displayScale: 1.08,
-    signatureIdles: ['tieuDatIris', 'tieuDatSmirk', 'tieuDatJacket', 'handsOnHips', 'humMusic', 'daydream'],
     accentColor: '#4F46E5',
     secondaryColor: '#A5B4FC',
     recommendedRole: 'teacher',
@@ -452,7 +421,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     poseSprites: MAIN_NU_POSE_SPRITES,
     walkSpriteSheet: assetUrl('/sprites/main_nu_walk.webp?v=12'),
     walkFrameIntervalMs: 100,
-    signatureIdles: ['mainNuTwirl', 'mainNuBloom', 'mainNuHeart', 'waveHello', 'shyFidget', 'daydream'],
     displayScale: 1,
     accentColor: '#EC4899',
     secondaryColor: '#FDE68A',
@@ -478,10 +446,17 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     ownerName: 'Miku',
     paletteLabel: 'Xanh pastel · Hồng neon · Đen thỏ',
     description:
-      'Miku phong cách Rabbit Hole theo nét chibi Nian & Dusk với tai thỏ trắng, tóc hai bím tim hồng, chú thỏ bông mắt X và bộ 6 Emoji sticker riêng biệt.',
+      'Miku phong cách Rabbit Hole theo nét chibi Nian & Dusk với tai thỏ trắng, tóc hai bím tim hồng, chú thỏ bông mắt X.',
     image: assetUrl('/src/assets/images/miku_base_chibi_1798488233409.jpg'),
     poseSprites: MIKU_POSE_SPRITES,
-    signatureIdles: ['mikuHeart', 'mikuDonut', 'mikuExcited', 'mikuTease', 'handsOnHips', 'daydream'],
+    poseThumbnails: {
+      mikuHeart: assetUrl('/sprites/miku_emoji_heart.webp'),
+      mikuDonut: assetUrl('/sprites/miku_emoji_donut.webp'),
+      mikuExcited: assetUrl('/sprites/miku_emoji_laugh.webp'),
+      mikuTease: assetUrl('/sprites/miku_emoji_wink.webp'),
+      daydream: assetUrl('/sprites/miku_emoji_plush.webp'),
+      angry: assetUrl('/sprites/miku_emoji_angry.webp'),
+    },
     accentColor: '#EC4899',
     secondaryColor: '#60A5FA',
     recommendedRole: 'student',
@@ -490,6 +465,37 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     shadowConfig: {
       liftPx: 8,
       contactWidth: 46,
+      contactHeight: 11,
+      castShiftX: 6,
+      castScaleY: 0.24,
+      castSkewDeg: -26,
+      castOpacity: 0.15,
+    },
+  },
+  {
+    id: 'hoshino',
+    kind: 'chibi',
+    name: 'Takanashi Hoshino',
+    title: 'Uhe~ · Abydos',
+    group: 'Nhân vật chính',
+    ownerName: 'Takanashi Hoshino',
+    paletteLabel: 'Hồng sakura · Xanh Abydos · Vàng hổ phách',
+    description:
+      'Takanashi Hoshino (Blue Archive) với mái tóc hồng pastel, hào quang vòng đôi hồng và đôi mắt hai màu xanh - vàng đặc trưng. Thích ngủ trưa, ôm cá voi bông và hay cười "Uhe~".',
+    image: HOSHINO_EMOTE_SPRITES.idle,
+    avatarImage: HOSHINO_AVATAR_SPRITE,
+    poseSprites: HOSHINO_POSE_SPRITES,
+    walkSpriteSheet: HOSHINO_WALK_SHEET,
+    walkFrameCount: 8,
+    walkFrameIntervalMs: 110,
+    accentColor: '#F472B6',
+    secondaryColor: '#38BDF8',
+    recommendedRole: 'student',
+    defaultFacing: 'left',
+    legRig: { hipY: 74, leftX: 38, splitX: 50.5, rightX: 63 },
+    shadowConfig: {
+      liftPx: 8,
+      contactWidth: 44,
       contactHeight: 11,
       castShiftX: 6,
       castScaleY: 0.24,
@@ -512,13 +518,49 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     walkSpriteSheet: assetUrl('/sprites/shizuku_walk_2x.webp'),
     walkFrameCount: 8,
     walkFrameIntervalMs: 177,
-    signatureIdles: ['angry', 'calmBreathe'],
+    poseSprites: {
+      joyHop: SHIZUKU_EMOTE_SPRITES.joy,
+      dozeOff: SHIZUKU_EMOTE_SPRITES.sleepy,
+      scratchHead: SHIZUKU_EMOTE_SPRITES.surprised,
+      angry: SHIZUKU_EMOTE_SPRITES.hmph,
+      inspectBoard: SHIZUKU_EMOTE_SPRITES.touchGlasses,
+      shyFidget: SHIZUKU_EMOTE_SPRITES.shy,
+      sit: SHIZUKU_EMOTE_SPRITES.sit,
+      kick: SHIZUKU_EMOTE_SPRITES.kick,
+      vacuum: SHIZUKU_EMOTE_SPRITES.vacuum,
+    },
     accentColor: '#8B5CF6',
     secondaryColor: '#0F766E',
     recommendedRole: 'student',
     defaultFacing: 'right',
     displayScale: 1.16,
     shadowConfig: { liftPx: 2, contactWidth: 36, contactHeight: 5, castShiftX: 12, castScaleY: 0.24, castSkewDeg: -26, castOpacity: 0.15 },
+  },
+  {
+    id: 'duolingo_owl',
+    kind: 'creature',
+    isNew: true,
+    name: 'DuolinGà',
+    title: 'Cú xanh DuolinGà',
+    group: 'Sinh vật nhỏ',
+    ownerName: 'DuolinGà',
+    paletteLabel: 'Xanh Duo · Mỏ cam · Chân vàng',
+    description: 'Cú xanh tròn với cánh xanh, mỏ cam và chân vàng. Có các dáng cảm xúc, ngủ, khóc và hai pose Super vui nhộn.',
+    image: assetUrl('/sprites/duolingo-owl/idle.webp'),
+    poseSprites: DUO_POSE_SPRITES,
+    accentColor: '#58CC02',
+    secondaryColor: '#FF9600',
+    recommendedRole: 'student',
+    defaultFacing: 'right',
+    shadowConfig: {
+      liftPx: 8,
+      contactWidth: 48,
+      contactHeight: 11,
+      castShiftX: 3,
+      castScaleY: 0.25,
+      castSkewDeg: -18,
+      castOpacity: 0.14,
+    },
   },
   {
     id: 'nian_bean',
@@ -530,7 +572,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     paletteLabel: 'Cùng tông Nian',
     description: 'Chú Đậu tròn trắng họa tiết cam san hô giống Nian, thích ưỡn ngực tự tin và gật gù đắc ý.',
     image: assetUrl('/src/assets/images/chibi_nian_bean_flat_1798140473705.jpg'),
-    signatureIdles: ['handsOnHips', 'smugNod', 'humMusic', 'inspectBoard', 'scratchHead'],
     accentColor: '#E85D4A',
     secondaryColor: '#F5C242',
     recommendedRole: 'student',
@@ -555,7 +596,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     paletteLabel: 'Cùng tông Nian',
     description: 'Bé Đậu nhí màu trắng cam san hô của Nian, hay ngâm nga vui vẻ, vươn vai rồi gà gật.',
     image: assetUrl('/src/assets/images/chibi_mini_bean_flat_1798140476002.jpg'),
-    signatureIdles: ['humMusic', 'stretchYawn', 'dozeOff', 'shyFidget', 'smugNod'],
     accentColor: '#E85D4A',
     secondaryColor: '#F5C242',
     recommendedRole: 'student',
@@ -580,7 +620,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     paletteLabel: 'Cùng tông Dusk',
     description: 'Chú Đậu xám than viền xanh ngọc và mắt đỏ cùng tông Dusk, thích mơ màng và chống nạnh dỗi nhẹ.',
     image: assetUrl('/src/assets/images/chibi_dusk_bean_flat_1798140474807.jpg'),
-    signatureIdles: ['daydream', 'handsOnHips', 'dozeOff', 'inspectBoard', 'smugNod'],
     accentColor: '#14B8A6',
     secondaryColor: '#E24A3F',
     recommendedRole: 'student',
@@ -605,7 +644,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     paletteLabel: 'Cùng tông Dusk',
     description: 'Bé Đậu nhí xám than gai xanh ngọc cùng tông Đậu Dusk, hay ngáp ngủ gật và gãi đầu ngơ ngác.',
     image: assetUrl('/src/assets/images/mini_dusk_bean_matched_1798380666240.jpg'),
-    signatureIdles: ['dozeOff', 'daydream', 'shyFidget', 'scratchHead', 'stretchYawn'],
     accentColor: '#14B8A6',
     secondaryColor: '#E24A3F',
     recommendedRole: 'student',
@@ -632,7 +670,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     image: assetUrl('/src/assets/images/usagi_base_chibi_1798379322906.jpg'),
     poseSprites: USAGI_POSE_SPRITES,
     walkMotionClass: 'animate-usagi-waddle',
-    signatureIdles: ['usagiYaha', 'usagiSquish', 'handsOnHips', 'scratchHead', 'shyFidget', 'dozeOff'],
     accentColor: '#F59E0B',
     secondaryColor: '#FDA4AF',
     recommendedRole: 'student',
@@ -661,11 +698,16 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     poseSprites: {
       dozeOff: USAGI_LADY_EMOTE_SPRITES.sleeping,
       angry: USAGI_LADY_EMOTE_SPRITES.angry,
+      rage: USAGI_LADY_EMOTE_SPRITES.angryRage,
+      usagiYaha: USAGI_LADY_EMOTE_SPRITES.laughingBalloon,
+      sadPout: USAGI_LADY_EMOTE_SPRITES.crying,
+      shyFidget: USAGI_LADY_EMOTE_SPRITES.shy,
+      joyHop: USAGI_LADY_EMOTE_SPRITES.joy,
+      handsOnHips: USAGI_LADY_EMOTE_SPRITES.confident,
     },
     walkSprites: [...USAGI_LADY_WALK_FRAMES],
     walkDisplayScale: 1,
     walkFrameIntervalMs: 160,
-    signatureIdles: ['usagiYaha', 'usagiSquish', 'shyFidget', 'dozeOff', 'angry'],
     accentColor: '#EC4899',
     secondaryColor: '#FDE68A',
     recommendedRole: 'student',
@@ -694,7 +736,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     poseSprites: TOMATO_BOY_POSE_SPRITES,
     walkSprites: TOMATO_BOY_WALK_SPRITES,
     walkFrameIntervalMs: 130,
-    signatureIdles: ['tomatoSleep', 'tomatoThumbsUp', 'tomatoCry', 'tomatoSassy', 'tomatoFlex', 'tomatoDrool'],
     accentColor: '#EF2929',
     secondaryColor: '#4B8D3B',
     recommendedRole: 'student',
@@ -721,7 +762,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     image: assetUrl('/src/assets/images/owl_cat_orig_base_1798399286330.jpg'),
     poseSprites: OWL_CAT_POSE_SPRITES,
     walkMotionClass: 'animate-owl-cat-trot',
-    signatureIdles: ['owlPaperBag', 'owlFoodBowl', 'owlBellyUp', 'owlLoveHeart', 'owlCryFlood', 'angry'],
     accentColor: '#FACC15',
     secondaryColor: '#FB7185',
     recommendedRole: 'student',
@@ -759,7 +799,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     walkSprites: V1_WALK_SPRITES,
     walkMotionClass: 'animate-v1-larva-scoot',
     wormCrawlChance: 0.32,
-    signatureIdles: ['v1Robot', 'v1Cry', 'angry', 'handsOnHips', 'scratchHead', 'dozeOff'],
     accentColor: '#2563EB',
     secondaryColor: '#F59E0B',
     recommendedRole: 'student',
@@ -787,7 +826,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     image: HERSTAM_FULLSIZE_BASE,
     poseSprites: HERSTAM_POSE_SPRITES,
     walkMotionClass: 'animate-usagi-waddle',
-    signatureIdles: ['herstamBow', 'herstamSaiyan', 'herstamFairy', 'herstamNerd', 'herstamSip', 'angry'],
     accentColor: '#F472B6',
     secondaryColor: '#FACC15',
     recommendedRole: 'student',
@@ -804,33 +842,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     },
   },
   {
-    id: 'hoshino',
-    name: 'Hoshino',
-    title: 'Huy(Đẹp Gái) · Blue Archive',
-    group: 'Nhân vật chính',
-    kind: 'chibi',
-    ownerName: 'Hoshino',
-    paletteLabel: 'Hồng phấn · Xanh đêm',
-    description: 'Takanashi Hoshino phong cách Chibi siêu đáng yêu — chuyên hướng dẫn và tấu hài ở Trạm Dừng Chân.',
-    image: assetUrl('/npcs/npc-huy-hoshino.webp'),
-    isNew: true,
-    signatureIdles: ['daydream', 'dozeOff', 'handsOnHips', 'scratchHead', 'shyFidget', 'smugNod'],
-    accentColor: '#EC4899',
-    secondaryColor: '#6366F1',
-    recommendedRole: 'student',
-    defaultFacing: 'left',
-    legRig: { hipY: 73, leftX: 37, splitX: 51.5, rightX: 66 },
-    shadowConfig: {
-      liftPx: 8,
-      contactWidth: 44,
-      contactHeight: 11,
-      castShiftX: 6,
-      castScaleY: 0.24,
-      castSkewDeg: -26,
-      castOpacity: 0.15,
-    },
-  },
-  {
     id: 'mochi',
     name: 'Mochi',
     title: 'Mèo Hồng Bánh Dẻo',
@@ -841,7 +852,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     description: 'Cô bé tai mèo tóc hồng pastel mặc áo len kem cực ngọt ngào, thích nhảy nhót vui vẻ và thả tim khắp bảng vẽ.',
     image: assetUrl('/characters/chibi-mochi.webp'),
     isNew: true,
-    signatureIdles: ['joyHop', 'waveHello', 'shyFidget', 'humMusic', 'handsOnHips', 'daydream'],
     accentColor: '#F472B6',
     secondaryColor: '#FDE68A',
     recommendedRole: 'student',
@@ -868,7 +878,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     description: 'Nhân vật chibi tóc xanh trời kẹp tóc đám mây, diện áo hoodie thủy thủ dịu mắt, hay thả hồn mơ màng và gật gù lắng nghe.',
     image: assetUrl('/characters/chibi-sora.webp'),
     isNew: true,
-    signatureIdles: ['daydream', 'waveHello', 'humMusic', 'scratchHead', 'inspectBoard', 'smugNod'],
     accentColor: '#38BDF8',
     secondaryColor: '#818CF8',
     recommendedRole: 'student',
@@ -895,7 +904,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     description: 'Tiểu phù thủy tóc vàng hai bím đội mũ trăng sao rực rỡ, năng lượng tích cực, thích chống nạnh tự tin và tạo phép màu lên bản vẽ.',
     image: assetUrl('/characters/chibi-yuzu.webp'),
     isNew: true,
-    signatureIdles: ['handsOnHips', 'joyHop', 'smugNod', 'waveHello', 'stretchYawn', 'inspectBoard'],
     accentColor: '#A855F7',
     secondaryColor: '#FACC15',
     recommendedRole: 'teacher',
@@ -922,7 +930,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     description: 'Tiểu hồ ly tóc trắng tai cáo bông xù với chiếc nơ đỏ nổi bật, lanh lợi, hay nghiêng đầu tò mò và vẫy đuôi đầy tinh nghịch.',
     image: assetUrl('/characters/chibi-kuro.webp'),
     isNew: true,
-    signatureIdles: ['smugNod', 'scratchHead', 'shyFidget', 'handsOnHips', 'waveHello', 'daydream'],
     accentColor: '#3B82F6',
     secondaryColor: '#EF4444',
     recommendedRole: 'student',
@@ -950,7 +957,6 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
     image: assetUrl('/characters/chibi-pudding.webp'),
     isNew: true,
     walkMotionClass: 'animate-usagi-waddle',
-    signatureIdles: ['joyHop', 'humMusic', 'dozeOff', 'shyFidget', 'daydream', 'stretchYawn'],
     accentColor: '#F59E0B',
     secondaryColor: '#EF4444',
     recommendedRole: 'student',
@@ -971,6 +977,7 @@ const CHIBI_ROSTER_SOURCE: ChibiCharacter[] = [
 const CHIBI_ROSTER_ORDER = [
   'nian',
   'dusk',
+  'duolingo_owl',
   'hoshino',
   'mochi',
   'sora',
@@ -1010,15 +1017,16 @@ export function getChibiById(id: string): ChibiCharacter {
 }
 
 const CHARACTER_KIND_DISPLAY_SCALE: Record<CharacterKind, number> = {
-  humanoid: 1.5,
+  humanoid: 1,
   chibi: 1,
   creature: 1,
 };
 
-/** Applies a consistent larger presentation scale to human-proportioned characters. */
-export function getCharacterDisplayScale(character: Pick<ChibiCharacter, 'kind' | 'displayScale'>): number {
-  if (character.kind === 'humanoid') return Math.max(1.5, character.displayScale ?? 1);
-  return (character.displayScale ?? 1) * CHARACTER_KIND_DISPLAY_SCALE[character.kind];
+export const UNIFORM_CHARACTER_DISPLAY_SCALE = 1;
+
+/** Keeps all playable roster characters at a uniform presentation scale on the board. */
+export function getCharacterDisplayScale(_character: Pick<ChibiCharacter, 'kind' | 'displayScale'>): number {
+  return UNIFORM_CHARACTER_DISPLAY_SCALE * CHARACTER_KIND_DISPLAY_SCALE[_character.kind];
 }
 
 export function getCharacterSpriteForIdle(
@@ -1038,6 +1046,9 @@ export function getCharacterSpriteForIdle(
     }
     return char.image;
   }
+  // The robot and its gunfire state share a body. Gunfire adds its own muzzle effects.
+  if (idle === 'angry' && char.id === 'v1_ultra_kill') return char.poseSprites?.v1Robot ?? char.image;
+  if (idle === 'tomatoAngry' && char.id === 'tomato_boy') return char.poseSprites?.angry ?? char.image;
   return char.poseSprites?.[idle] ?? char.image;
 }
 
@@ -1061,405 +1072,4 @@ export function shouldFlipSprite(
   defaultFacing: 'left' | 'right'
 ): boolean {
   return facing !== defaultFacing;
-}
-
-export interface ReactionOption {
-  id: string;
-  label: string;
-  shortLabel: string;
-  shortLabelEn?: string;
-  color: string;
-  linkedIdle: IdleAnimationKind;
-  animationClass: string;
-  /** Optional custom transparent sticker artwork for character-exclusive Emoji sets */
-  emojiImage?: string;
-}
-
-export const REACTION_OPTIONS: ReactionOption[] = [
-  {
-    id: 'heart',
-    label: 'Thích quá',
-    shortLabel: 'Thích',
-    shortLabelEn: 'Like',
-    color: '#E11D48',
-    linkedIdle: 'shyFidget',
-    animationClass: 'animate-reaction-heart',
-  },
-  {
-    id: 'idea',
-    label: 'Hiểu rồi!',
-    shortLabel: 'Hiểu rồi',
-    shortLabelEn: 'Got it',
-    color: '#2563EB',
-    linkedIdle: 'smugNod',
-    animationClass: 'animate-reaction-idea',
-  },
-  {
-    id: 'question',
-    label: 'Cho hỏi chút',
-    shortLabel: 'Hỏi bài',
-    shortLabelEn: 'Question',
-    color: '#0F172A',
-    linkedIdle: 'scratchHead',
-    animationClass: 'animate-reaction-question',
-  },
-  {
-    id: 'spark',
-    label: 'Quá đỉnh',
-    shortLabel: 'Tuyệt vời',
-    shortLabelEn: 'Awesome',
-    color: '#D97706',
-    linkedIdle: 'handsOnHips',
-    animationClass: 'animate-reaction-spark',
-  },
-  {
-    id: 'wave',
-    label: 'Chào cả lớp',
-    shortLabel: 'Xin chào',
-    shortLabelEn: 'Hello',
-    color: '#0284C7',
-    linkedIdle: 'stretchYawn',
-    animationClass: 'animate-reaction-wave',
-  },
-  {
-    id: 'angry',
-    label: 'Tức giận quá!',
-    shortLabel: 'Tức giận',
-    shortLabelEn: 'Angry',
-    color: '#DC2626',
-    linkedIdle: 'angry',
-    animationClass: 'animate-reaction-angry',
-  },
-];
-
-export const MIKU_REACTION_OPTIONS: ReactionOption[] = [
-  {
-    id: 'miku_heart',
-    label: 'Thả tim~',
-    shortLabel: 'Thả tim',
-    shortLabelEn: 'Heart',
-    color: '#EC4899',
-    linkedIdle: 'mikuHeart',
-    animationClass: 'animate-reaction-heart',
-    emojiImage: assetUrl('/sprites/miku_emoji_heart.webp'),
-  },
-  {
-    id: 'miku_donut',
-    label: 'Ăn Donut~',
-    shortLabel: 'Donut',
-    shortLabelEn: 'Donut',
-    color: '#D97706',
-    linkedIdle: 'mikuDonut',
-    animationClass: 'animate-reaction-idea',
-    emojiImage: assetUrl('/sprites/miku_emoji_donut.webp'),
-  },
-  {
-    id: 'miku_laugh',
-    label: 'Haha ><',
-    shortLabel: 'Haha ><',
-    shortLabelEn: 'Haha ><',
-    color: '#E11D48',
-    linkedIdle: 'mikuExcited',
-    animationClass: 'animate-reaction-spark',
-    emojiImage: assetUrl('/sprites/miku_emoji_laugh.webp'),
-  },
-  {
-    id: 'miku_wink',
-    label: 'Tinh nghịch :p',
-    shortLabel: 'Tinh nghịch',
-    shortLabelEn: 'Wink :p',
-    color: '#2563EB',
-    linkedIdle: 'mikuTease',
-    animationClass: 'animate-reaction-wave',
-    emojiImage: assetUrl('/sprites/miku_emoji_wink.webp'),
-  },
-  {
-    id: 'miku_plush',
-    label: 'Thỏ hồng!',
-    shortLabel: 'Thỏ hồng',
-    shortLabelEn: 'Plushie',
-    color: '#DB2777',
-    linkedIdle: 'mikuHeart',
-    animationClass: 'animate-reaction-question',
-    emojiImage: assetUrl('/sprites/miku_emoji_plush.webp'),
-  },
-  {
-    id: 'miku_angry',
-    label: 'Giận dỗi!',
-    shortLabel: 'Giận dỗi',
-    shortLabelEn: 'Pout!',
-    color: '#DC2626',
-    linkedIdle: 'angry',
-    animationClass: 'animate-reaction-angry',
-    emojiImage: assetUrl('/sprites/miku_emoji_angry.webp'),
-  },
-];
-
-export const TOMATO_BOY_REACTION_OPTIONS: ReactionOption[] = [
-  {
-    id: 'tomato_idle',
-    label: 'Cà chua tỉnh bơ',
-    shortLabel: 'Tomato',
-    shortLabelEn: 'Tomato',
-    color: '#EF2929',
-    linkedIdle: 'calmBreathe',
-    animationClass: 'animate-anime-breathe',
-    emojiImage: assetUrl('/sprites/tomato_boy_idle.webp'),
-  },
-  {
-    id: 'tomato_sleep',
-    label: 'Cà chua ngủ gật',
-    shortLabel: 'Ngủ gật',
-    shortLabelEn: 'Sleepy',
-    color: '#7C3AED',
-    linkedIdle: 'tomatoSleep',
-    animationClass: 'animate-tomato-sleep',
-    emojiImage: assetUrl('/sprites/tomato_boy_sleep.webp'),
-  },
-  {
-    id: 'tomato_angry',
-    label: 'Cà chua nổi cáu',
-    shortLabel: 'Tức giận',
-    shortLabelEn: 'Angry',
-    color: '#DC2626',
-    linkedIdle: 'angry',
-    animationClass: 'animate-tomato-angry',
-    emojiImage: assetUrl('/sprites/tomato_boy_angry.webp'),
-  },
-  {
-    id: 'tomato_thumbs_up',
-    label: 'Cà chua đồng ý',
-    shortLabel: 'Đồng ý',
-    shortLabelEn: 'Thumbs-up',
-    color: '#16A34A',
-    linkedIdle: 'tomatoThumbsUp',
-    animationClass: 'animate-tomato-thumbs-up',
-    emojiImage: assetUrl('/sprites/tomato_boy_thumbs_up.webp'),
-  },
-  {
-    id: 'tomato_crying',
-    label: 'Cà chua khóc nhè',
-    shortLabel: 'Khóc nhè',
-    shortLabelEn: 'Crying',
-    color: '#38BDF8',
-    linkedIdle: 'tomatoCry',
-    animationClass: 'animate-tomato-cry',
-    emojiImage: assetUrl('/sprites/tomato_boy_crying.webp'),
-  },
-  {
-    id: 'tomato_sassy',
-    label: 'Cà chua cà khịa',
-    shortLabel: 'Cà khịa',
-    shortLabelEn: 'Sassy',
-    color: '#7C2D12',
-    linkedIdle: 'tomatoSassy',
-    animationClass: 'animate-tomato-sassy',
-    emojiImage: assetUrl('/sprites/tomato_boy_sassy.webp'),
-  },
-  {
-    id: 'tomato_flex',
-    label: 'Cà chua khoe cơ',
-    shortLabel: 'Khoe cơ',
-    shortLabelEn: 'Flex',
-    color: '#EA580C',
-    linkedIdle: 'tomatoFlex',
-    animationClass: 'animate-tomato-flex',
-    emojiImage: assetUrl('/sprites/tomato_boy_flex.webp'),
-  },
-  {
-    id: 'tomato_drooling',
-    label: 'Cà chua thèm ăn',
-    shortLabel: 'Thèm ăn',
-    shortLabelEn: 'Drooling',
-    color: '#DB2777',
-    linkedIdle: 'tomatoDrool',
-    animationClass: 'animate-tomato-drool',
-    emojiImage: assetUrl('/sprites/tomato_boy_drooling.webp'),
-  },
-];
-
-export const SHIZUKU_REACTION_OPTIONS: ReactionOption[] = [
-  {
-    id: 'shizuku_joy',
-    label: 'Shizuku vui vẻ',
-    shortLabel: 'Vui vẻ',
-    shortLabelEn: 'Joy',
-    color: '#F59E0B',
-    linkedIdle: 'calmBreathe',
-    animationClass: 'animate-reaction-spark',
-    emojiImage: SHIZUKU_EMOTE_SPRITES.joy,
-  },
-  {
-    id: 'shizuku_wonder',
-    label: 'Shizuku thắc mắc',
-    shortLabel: 'Ngạc nhiên',
-    shortLabelEn: 'Wonder',
-    color: '#8B5CF6',
-    linkedIdle: 'calmBreathe',
-    animationClass: 'animate-reaction-idea',
-    emojiImage: SHIZUKU_EMOTE_SPRITES.surprised,
-  },
-  {
-    id: 'shizuku_glasses',
-    label: 'Shizuku chỉnh kính',
-    shortLabel: 'Chỉnh kính',
-    shortLabelEn: 'Adjust glasses',
-    color: '#0F766E',
-    linkedIdle: 'calmBreathe',
-    animationClass: 'animate-reaction-idea',
-    emojiImage: SHIZUKU_EMOTE_SPRITES.touchGlasses,
-  },
-  {
-    id: 'shizuku_shy',
-    label: 'Shizuku ngại ngùng',
-    shortLabel: 'Ngại ngùng',
-    shortLabelEn: 'Shy',
-    color: '#F472B6',
-    linkedIdle: 'shyFidget',
-    animationClass: 'animate-reaction-heart',
-    emojiImage: SHIZUKU_EMOTE_SPRITES.shy,
-  },
-  {
-    id: 'shizuku_sit',
-    label: 'Shizuku ngồi',
-    shortLabel: 'Ngồi',
-    shortLabelEn: 'Sit',
-    color: '#2563EB',
-    linkedIdle: 'calmBreathe',
-    animationClass: 'animate-reaction-wave',
-    emojiImage: SHIZUKU_EMOTE_SPRITES.sit,
-  },
-  {
-    id: 'shizuku_angry',
-    label: 'Shizuku khoanh tay phụng phịu',
-    shortLabel: 'Phụng phịu',
-    shortLabelEn: 'Hmph',
-    color: '#DC2626',
-    linkedIdle: 'angry',
-    animationClass: 'animate-reaction-angry',
-    emojiImage: SHIZUKU_EMOTE_SPRITES.hmph,
-  },
-  {
-    id: 'shizuku_kick',
-    label: 'Shizuku tung cú đá',
-    shortLabel: 'Đá giận dỗi',
-    shortLabelEn: 'Kick',
-    color: '#B91C1C',
-    linkedIdle: 'angry',
-    animationClass: 'animate-reaction-angry',
-    emojiImage: SHIZUKU_EMOTE_SPRITES.kick,
-  },
-  {
-    id: 'shizuku_vacuum',
-    label: 'Shizuku và máy hút bụi',
-    shortLabel: 'Máy hút bụi',
-    shortLabelEn: 'Vacuum',
-    color: '#0F766E',
-    linkedIdle: 'calmBreathe',
-    animationClass: 'animate-reaction-spark',
-    emojiImage: SHIZUKU_EMOTE_SPRITES.vacuum,
-  },
-];
-
-export const USAGI_LADY_REACTION_OPTIONS: ReactionOption[] = [
-  {
-    id: 'usagi_lady_balloon',
-    label: 'Cún bay như bong bóng',
-    shortLabel: 'Cún bay',
-    shortLabelEn: 'Balloon pup',
-    color: '#EC4899',
-    linkedIdle: 'usagiYaha',
-    animationClass: 'animate-reaction-spark',
-    emojiImage: USAGI_LADY_EMOTE_SPRITES.laughingBalloon,
-  },
-  {
-    id: 'usagi_lady_sleep',
-    label: 'Ngủ cùng cún',
-    shortLabel: 'Ngủ cùng cún',
-    shortLabelEn: 'Nap with pup',
-    color: '#7C3AED',
-    linkedIdle: 'dozeOff',
-    animationClass: 'animate-reaction-question',
-    emojiImage: USAGI_LADY_EMOTE_SPRITES.sleeping,
-  },
-  {
-    id: 'usagi_lady_angry',
-    label: 'Cả hai cùng tức giận',
-    shortLabel: 'Tức giận',
-    shortLabelEn: 'Both angry',
-    color: '#DC2626',
-    linkedIdle: 'angry',
-    animationClass: 'animate-reaction-angry',
-    emojiImage: USAGI_LADY_EMOTE_SPRITES.angry,
-  },
-  {
-    id: 'usagi_lady_rage',
-    label: 'Cún nổi giận dữ dội',
-    shortLabel: 'Giận dữ',
-    shortLabelEn: 'Rage',
-    color: '#B91C1C',
-    linkedIdle: 'angry',
-    animationClass: 'animate-reaction-angry',
-    emojiImage: USAGI_LADY_EMOTE_SPRITES.angryRage,
-  },
-  {
-    id: 'usagi_lady_cry',
-    label: 'Cùng khóc với cún',
-    shortLabel: 'Khóc nhè',
-    shortLabelEn: 'Crying',
-    color: '#38BDF8',
-    linkedIdle: 'dozeOff',
-    animationClass: 'animate-reaction-question',
-    emojiImage: USAGI_LADY_EMOTE_SPRITES.crying,
-  },
-  {
-    id: 'usagi_lady_shy',
-    label: 'Ngại ngùng bên cún',
-    shortLabel: 'Ngại ngùng',
-    shortLabelEn: 'Shy',
-    color: '#F472B6',
-    linkedIdle: 'shyFidget',
-    animationClass: 'animate-reaction-heart',
-    emojiImage: USAGI_LADY_EMOTE_SPRITES.shy,
-  },
-  {
-    id: 'usagi_lady_joy',
-    label: 'Vui vẻ cùng cún',
-    shortLabel: 'Vui vẻ',
-    shortLabelEn: 'Joy',
-    color: '#F59E0B',
-    linkedIdle: 'usagiYaha',
-    animationClass: 'animate-reaction-spark',
-    emojiImage: USAGI_LADY_EMOTE_SPRITES.joy,
-  },
-  {
-    id: 'usagi_lady_confident',
-    label: 'Tạo dáng tự tin',
-    shortLabel: 'Tạo dáng',
-    shortLabelEn: 'Pose',
-    color: '#DB2777',
-    linkedIdle: 'handsOnHips',
-    animationClass: 'animate-reaction-heart',
-    emojiImage: USAGI_LADY_EMOTE_SPRITES.confident,
-  },
-];
-
-const ALL_REACTION_OPTIONS: ReactionOption[] = [
-  ...REACTION_OPTIONS,
-  ...MIKU_REACTION_OPTIONS,
-  ...TOMATO_BOY_REACTION_OPTIONS,
-  ...SHIZUKU_REACTION_OPTIONS,
-  ...USAGI_LADY_REACTION_OPTIONS,
-];
-
-export function getReactionsForCharacter(avatarId?: string): ReactionOption[] {
-  if (avatarId === 'miku') return MIKU_REACTION_OPTIONS;
-  if (avatarId === 'tomato_boy') return TOMATO_BOY_REACTION_OPTIONS;
-  if (avatarId === 'shizuku') return SHIZUKU_REACTION_OPTIONS;
-  if (avatarId === 'usagi_lady') return USAGI_LADY_REACTION_OPTIONS;
-  return REACTION_OPTIONS;
-}
-
-export function getReactionOptionById(reactionId: string): ReactionOption {
-  return ALL_REACTION_OPTIONS.find((r) => r.id === reactionId) ?? REACTION_OPTIONS[0];
 }

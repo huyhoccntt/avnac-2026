@@ -17,7 +17,7 @@ export function NotificationBell({ inbox, onFriends }: { inbox: Inbox; onFriends
     system: [Megaphone, t('Hệ thống', 'System')],
     room: [DoorOpen, t('Phòng', 'Room')],
     friends: [Users, t('Bạn bè', 'Friends')],
-    notri: [Zap, 'NÔTRI'],
+    notri: [Zap, 'NOTRI'],
   } as const;
   const close = () => { setOpen(false); trigger.current?.focus(); };
 

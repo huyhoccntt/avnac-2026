@@ -67,13 +67,13 @@ export const ANVA_CONFIG = {
     maxStrokesPerRoom: 8000,
     maxTextsPerRoom: 500,
     maxShapesPerRoom: 1000,
-    maxImagesPerRoom: 120,
+    maxImagesPerRoom: 300,
     maxBarriersPerRoom: 100,
     maxPrivateRoomsInMemory: 200,
-    mediaSealMaxUploadsPerWindow: 20,
+    mediaSealMaxUploadsPerWindow: 60,
     mediaSealWindowMs: 15 * 60 * 1000,
-    mediaSealMaxBytesPerIpPerHour: 40 * 1024 * 1024,
-    mediaVaultMaxTotalBytes: 500 * 1024 * 1024,
+    mediaSealMaxBytesPerIpPerHour: 120 * 1024 * 1024,
+    mediaVaultMaxTotalBytes: 1024 * 1024 * 1024,
   },
   persistence: {
     // Stage 2 defaults

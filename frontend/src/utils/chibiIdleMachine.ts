@@ -1,4 +1,5 @@
-import { IdleAnimationKind } from '../types/board';
+import type { IdleAnimationKind } from '../types/board';
+import { REACTION_OPTIONS, type ReactionId } from '../data/reactions';
 
 export interface IdleVariantMeta {
   id: IdleAnimationKind;
@@ -9,7 +10,7 @@ export interface IdleVariantMeta {
 }
 
 /**
- * 10 anime-game-inspired grounded idle animation states (inspired by Arknights & Blue Archive dorm chibis).
+ * Shared grounded idle animation vocabulary (inspired by Arknights & Blue Archive dorm chibis).
  * Feet remain planted on the board with expressive posture shifts, pose swaps, and comic emotes instead of rubbery bouncing.
  */
 export const IDLE_VARIANTS: IdleVariantMeta[] = [
@@ -401,6 +402,54 @@ export const MIKU_SIGNATURE_VARIANTS: IdleVariantMeta[] = [
   },
 ];
 
+export const HOSHINO_SIGNATURE_VARIANTS: IdleVariantMeta[] = [
+  {
+    id: 'hoshinoUhe',
+    label: 'Uhe~ Nháy mắt chào',
+    shortLabel: 'Uhe~ ✨',
+    durationMs: 3800,
+    cssClass: 'animate-anime-hoshino-uhe',
+  },
+  {
+    id: 'hoshinoWhale',
+    label: 'Ôm cá voi ngủ trưa',
+    shortLabel: 'Ôm cá voi',
+    durationMs: 4600,
+    cssClass: 'animate-anime-hoshino-whale',
+  },
+  {
+    id: 'hoshinoShield',
+    label: 'Giơ khiên Iron Horus',
+    shortLabel: 'Iron Horus',
+    durationMs: 4000,
+    cssClass: 'animate-anime-hoshino-shield',
+  },
+  {
+    id: 'hoshinoHeart',
+    label: 'Thả tim Abydos',
+    shortLabel: 'Thả tim',
+    durationMs: 3800,
+    cssClass: 'animate-anime-hoshino-heart',
+  },
+];
+
+export const DUO_SIGNATURE_VARIANTS: IdleVariantMeta[] = [
+  {
+    id: 'duoSuper',
+    label: 'Super · Bật hào quang',
+    shortLabel: 'Super',
+    durationMs: 2500,
+    cssClass: 'animate-duo-super',
+  },
+  {
+    id: 'duoSuperFlex',
+    label: 'Super · Tạo dáng cơ bắp',
+    shortLabel: 'Super flex',
+    durationMs: 2800,
+    cssClass: 'animate-duo-super-flex',
+  },
+];
+
 const ALL_IDLE_VARIANTS: IdleVariantMeta[] = [
   ...IDLE_VARIANTS,
   ...FEMME_SOUL_DRINK_VARIANTS,
@@ -414,7 +463,13 @@ const ALL_IDLE_VARIANTS: IdleVariantMeta[] = [
   ...TIEU_DAT_SIGNATURE_VARIANTS,
   ...MAIN_NU_SIGNATURE_VARIANTS,
   ...MIKU_SIGNATURE_VARIANTS,
+  ...HOSHINO_SIGNATURE_VARIANTS,
+  ...DUO_SIGNATURE_VARIANTS,
   ...LEGACY_SIGNATURE_VARIANTS,
+  { id: 'sit', label: 'Ngồi xếp bằng', shortLabel: 'Ngồi', durationMs: 4600, cssClass: 'animate-anime-daydream' },
+  { id: 'kick', label: 'Đá cao', shortLabel: 'Đá cao', durationMs: 1200, cssClass: 'animate-anime-stretch' },
+  { id: 'vacuum', label: 'Cầm máy hút bụi', shortLabel: 'Hút bụi', durationMs: 3800, cssClass: 'animate-anime-hips' },
+  { id: 'rage', label: 'Nổi trận lôi đình', shortLabel: 'Nổi giận', durationMs: 3200, cssClass: 'animate-anva-lady-rage' },
 ];
 
 export function getIdleMeta(kind: IdleAnimationKind | undefined): IdleVariantMeta {
@@ -435,54 +490,6 @@ export interface PersonalityAngryProfile {
  */
 export function getAngryAnimationForCharacter(avatarId?: string): PersonalityAngryProfile {
   switch (avatarId) {
-    case 'hoshino':
-      return {
-        cssClass: 'animate-angry-hoshino-pout',
-        moodLabelVi: 'Hoshino giận dỗi (Nạp VIP đi!)',
-        moodLabelEn: 'Hoshino Tactical Pout!',
-        isHumanoidFace: true,
-        accentGlow: 'rgba(236, 72, 153, 0.5)',
-      };
-    case 'mochi':
-      return {
-        cssClass: 'animate-angry-mochi-hiss',
-        moodLabelVi: 'Mochi xù tai mèo!',
-        moodLabelEn: 'Mochi Neko Puff!',
-        isHumanoidFace: true,
-        accentGlow: 'rgba(244, 114, 182, 0.5)',
-      };
-    case 'sora':
-      return {
-        cssClass: 'animate-angry-sora-storm',
-        moodLabelVi: 'Sora nổi mây sấm!',
-        moodLabelEn: 'Sora Thundercloud!',
-        isHumanoidFace: true,
-        accentGlow: 'rgba(56, 189, 248, 0.5)',
-      };
-    case 'yuzu':
-      return {
-        cssClass: 'animate-angry-yuzu-hex',
-        moodLabelVi: 'Yuzu tung phép sét!',
-        moodLabelEn: 'Yuzu Starburst Hex!',
-        isHumanoidFace: true,
-        accentGlow: 'rgba(168, 85, 247, 0.55)',
-      };
-    case 'kuro':
-      return {
-        cssClass: 'animate-angry-kuro-fox',
-        moodLabelVi: 'Kuro xù đuôi cáo!',
-        moodLabelEn: 'Kuro Kitsune Glare!',
-        isHumanoidFace: true,
-        accentGlow: 'rgba(59, 130, 246, 0.5)',
-      };
-    case 'pudding':
-      return {
-        cssClass: 'animate-angry-pudding-wobble',
-        moodLabelVi: 'Pudding rung bần bật!',
-        moodLabelEn: 'Pudding Caramel Shake!',
-        isHumanoidFace: false,
-        accentGlow: 'rgba(245, 158, 11, 0.55)',
-      };
     case 'v1_ultra_kill':
       return {
         cssClass: 'animate-angry-v1-gunfire',
@@ -498,6 +505,14 @@ export function getAngryAnimationForCharacter(avatarId?: string): PersonalityAng
         moodLabelEn: 'Puffed-Up Hiss!',
         isHumanoidFace: false,
         accentGlow: 'rgba(220, 38, 38, 0.4)',
+      };
+    case 'duolingo_owl':
+      return {
+        cssClass: 'animate-angry-duolingo-hoot',
+        moodLabelVi: 'Cú xanh xù lông bực bội!',
+        moodLabelEn: 'Ruffled Green Owl!',
+        isHumanoidFace: false,
+        accentGlow: 'rgba(88, 204, 2, 0.4)',
       };
     case 'nian':
       return {
@@ -627,6 +642,54 @@ export function getAngryAnimationForCharacter(avatarId?: string): PersonalityAng
         isHumanoidFace: true,
         accentGlow: 'rgba(236, 72, 153, 0.5)',
       };
+    case 'hoshino':
+      return {
+        cssClass: 'animate-angry-hoshino-pout',
+        moodLabelVi: 'Uhe~ giận dỗi phồng má!',
+        moodLabelEn: 'Uhe~ Sleepy Pout!',
+        isHumanoidFace: true,
+        accentGlow: 'rgba(244, 114, 182, 0.48)',
+      };
+    case 'mochi':
+      return {
+        cssClass: 'animate-angry-mochi-hiss',
+        moodLabelVi: 'Mochi xù tai mèo!',
+        moodLabelEn: 'Mochi Neko Puff!',
+        isHumanoidFace: true,
+        accentGlow: 'rgba(244, 114, 182, 0.5)',
+      };
+    case 'sora':
+      return {
+        cssClass: 'animate-angry-sora-storm',
+        moodLabelVi: 'Sora nổi mây sấm!',
+        moodLabelEn: 'Sora Thundercloud!',
+        isHumanoidFace: true,
+        accentGlow: 'rgba(56, 189, 248, 0.5)',
+      };
+    case 'yuzu':
+      return {
+        cssClass: 'animate-angry-yuzu-hex',
+        moodLabelVi: 'Yuzu tung phép sét!',
+        moodLabelEn: 'Yuzu Starburst Hex!',
+        isHumanoidFace: true,
+        accentGlow: 'rgba(168, 85, 247, 0.55)',
+      };
+    case 'kuro':
+      return {
+        cssClass: 'animate-angry-kuro-fox',
+        moodLabelVi: 'Kuro xù đuôi cáo!',
+        moodLabelEn: 'Kuro Kitsune Glare!',
+        isHumanoidFace: true,
+        accentGlow: 'rgba(59, 130, 246, 0.5)',
+      };
+    case 'pudding':
+      return {
+        cssClass: 'animate-angry-pudding-wobble',
+        moodLabelVi: 'Pudding rung bần bật!',
+        moodLabelEn: 'Pudding Caramel Shake!',
+        isHumanoidFace: false,
+        accentGlow: 'rgba(245, 158, 11, 0.55)',
+      };
     default:
       return {
         cssClass: 'animate-anime-angry',
@@ -638,171 +701,104 @@ export function getAngryAnimationForCharacter(avatarId?: string): PersonalityAng
   }
 }
 
-/**
- * Universal rule: every character (current and future) MUST include the "angry" (Tức giận) pose.
- */
-function ensureUniversalAngryVariant(list: IdleVariantMeta[]): IdleVariantMeta[] {
-  if (list.some((v) => v.id === 'angry')) return list;
-  const angryMeta = IDLE_VARIANTS.find((v) => v.id === 'angry');
-  if (!angryMeta) return list;
-  return [...list, angryMeta];
+// Each menu contains rest, six reactions and three additional states.
+// Both the sender and other participants resolve a reaction from the same profile.
+type PoseProfile = Partial<Record<ReactionId, IdleAnimationKind>> & {
+  extra: [IdleAnimationKind, IdleAnimationKind, IdleAnimationKind];
+};
+
+const baseProfile: PoseProfile = { extra: ['humMusic', 'daydream', 'dozeOff'] };
+const profiles = new Map<string, PoseProfile>([
+  ['hoshino', {
+    heart: 'hoshinoHeart',
+    idea: 'hoshinoUhe',
+    question: 'scratchHead',
+    spark: 'hoshinoShield',
+    wave: 'waveHello',
+    extra: ['hoshinoWhale', 'sit', 'shyFidget'],
+  }],
+  ['duolingo_owl', {
+    heart: 'shyFidget',
+    idea: 'joyHop',
+    question: 'scratchHead',
+    spark: 'duoSuper',
+    wave: 'waveHello',
+    extra: ['dozeOff', 'sadPout', 'duoSuperFlex'],
+  }],
+  ['shizuku', {
+    idea: 'scratchHead', question: 'inspectBoard', spark: 'vacuum', wave: 'joyHop',
+    extra: ['sit', 'kick', 'dozeOff'],
+  }],
+  ['usagi_lady', {
+    idea: 'handsOnHips', question: 'scratchHead', spark: 'usagiYaha', wave: 'joyHop',
+    extra: ['dozeOff', 'sadPout', 'rage'],
+  }],
+  ['tomato_boy', {
+    heart: 'tomatoDrool', idea: 'tomatoThumbsUp', question: 'tomatoSassy',
+    spark: 'tomatoFlex', wave: 'waveHello', extra: ['tomatoSleep', 'tomatoCry', 'humMusic'],
+  }],
+  ['miku', {
+    heart: 'mikuHeart', idea: 'mikuDonut', spark: 'mikuExcited', wave: 'mikuTease',
+    extra: ['humMusic', 'daydream', 'dozeOff'],
+  }],
+  ['min', { spark: 'joyHop', wave: 'waveHello', extra: ['sadPout', 'daydream', 'dozeOff'] }],
+  ['usagi', { wave: 'usagiYaha', extra: ['usagiSquish', 'humMusic', 'daydream'] }],
+  ['owl_black_cat', {
+    heart: 'owlLoveHeart', idea: 'owlFoodBowl', question: 'owlPaperBag',
+    spark: 'owlBellyUp', wave: 'waveHello', extra: ['owlCryFlood', 'dozeOff', 'humMusic'],
+  }],
+  ['v1_ultra_kill', {
+    heart: 'shyFidget', idea: 'handsOnHips', spark: 'v1Robot', wave: 'larvaGasp',
+    extra: ['v1Cry', 'dozeOff', 'humMusic'],
+  }],
+  ['herstam', {
+    idea: 'herstamNerd', spark: 'herstamSaiyan', wave: 'herstamFairy',
+    extra: ['herstamSip', 'smugNod', 'dozeOff'],
+  }],
+  ['rukia', {
+    idea: 'rukiaChappy', spark: 'rukiaIceDance', wave: 'waveHello',
+    extra: ['rukiaSeductive', 'inspectBoard', 'dozeOff'],
+  }],
+  ['tieu_dat', {
+    heart: 'tieuDatSmirk', idea: 'tieuDatJacket', wave: 'tieuDatIris',
+    extra: ['humMusic', 'daydream', 'dozeOff'],
+  }],
+  ['main_nu', {
+    heart: 'mainNuHeart', idea: 'mainNuBloom', spark: 'mainNuTwirl', wave: 'waveHello',
+    extra: ['shyFidget', 'daydream', 'dozeOff'],
+  }],
+  ['femme_soul', {
+    spark: 'skullCoin', wave: 'humMusic', extra: ['sipDrink', 'tipsySway', 'drunkStagger'],
+  }],
+]);
+
+export function getReactionIdle(avatarId: string, reaction: typeof REACTION_OPTIONS[number]): IdleAnimationKind {
+  return profiles.get(avatarId)?.[reaction.id] ?? reaction.linkedIdle;
 }
 
-/**
- * Returns the tailored idle menu for a given character.
- * Femme Soule, Min, Usagi, Owl Black Cat, and V1 Ultra Kill feature their signature pose suites up front,
- * and EVERY character automatically includes the universal "angry" ("Tức giận") animation.
- */
-export function getIdleVariantsForCharacter(avatarId?: string): IdleVariantMeta[] {
-  const pickCompanions = (ids: IdleAnimationKind[]) =>
-    ids
-      .map((id) => IDLE_VARIANTS.find((v) => v.id === id))
-      .filter((v): v is IdleVariantMeta => Boolean(v));
-
-  if (avatarId === 'femme_soul') {
-    return ensureUniversalAngryVariant([
-      ...FEMME_SOUL_DRINK_VARIANTS,
-      ...pickCompanions(['angry', 'calmBreathe', 'handsOnHips', 'humMusic', 'daydream', 'dozeOff']),
-    ]);
-  }
-  if (avatarId === 'min') {
-    return ensureUniversalAngryVariant([
-      ...MIN_SIGNATURE_VARIANTS,
-      ...pickCompanions(['angry', 'calmBreathe', 'handsOnHips', 'scratchHead', 'humMusic', 'daydream', 'dozeOff']),
-    ]);
-  }
-  if (avatarId === 'usagi') {
-    return ensureUniversalAngryVariant([
-      ...USAGI_SIGNATURE_VARIANTS,
-      ...pickCompanions(['angry', 'calmBreathe', 'scratchHead', 'humMusic', 'handsOnHips', 'dozeOff', 'daydream', 'shyFidget']),
-    ]);
-  }
-  if (avatarId === 'tomato_boy') {
-    return ensureUniversalAngryVariant([
-      ...TOMATO_BOY_SIGNATURE_VARIANTS,
-      ...pickCompanions(['calmBreathe']),
-    ]);
-  }
-  if (avatarId === 'owl_black_cat') {
-    // Removed owlFlop (lăn đùng), inspectBoard (xem bài), shyFidget (ngại ngùng), smugNod (gật gù)
-    // Replaced with the user's LINE sticker poses: Paper Bag, Food Bowl, Belly-Up, Love Heart, Infinite Cry Flood + Puffed Angry & Lazy Sleep
-    return ensureUniversalAngryVariant([
-      ...OWL_CAT_SIGNATURE_VARIANTS,
-      ...pickCompanions(['angry', 'calmBreathe', 'dozeOff']),
-    ]);
-  }
-  if (avatarId === 'v1_ultra_kill') {
-    // Replaced larvaWiggle -> v1Robot (combat robot), replaced daydream -> v1Cry (crying),
-    // angry -> shooting robot, handsOnHips -> standing upright, scratchHead -> standing 1-hand scratch, dozeOff -> belly-down sleep
-    return ensureUniversalAngryVariant([
-      ...V1_LARVA_SIGNATURE_VARIANTS,
-      ...pickCompanions(['angry', 'calmBreathe', 'handsOnHips', 'scratchHead', 'humMusic', 'smugNod', 'dozeOff']),
-    ]);
-  }
-  if (avatarId === 'herstam') {
-    return ensureUniversalAngryVariant([
-      ...HERSTAM_SIGNATURE_VARIANTS,
-      ...pickCompanions(['angry', 'calmBreathe', 'shyFidget', 'smugNod', 'scratchHead', 'dozeOff']),
-    ]);
-  }
-  if (avatarId === 'rukia') {
-    return ensureUniversalAngryVariant([
-      ...RUKIA_SIGNATURE_VARIANTS,
-      ...pickCompanions(['angry', 'calmBreathe', 'handsOnHips', 'scratchHead', 'inspectBoard', 'dozeOff']),
-    ]);
-  }
-  if (avatarId === 'tieu_dat') {
-    return ensureUniversalAngryVariant([
-      ...TIEU_DAT_SIGNATURE_VARIANTS,
-      ...pickCompanions(['angry', 'calmBreathe', 'handsOnHips', 'humMusic', 'smugNod', 'daydream']),
-    ]);
-  }
-  if (avatarId === 'main_nu') {
-    return ensureUniversalAngryVariant([
-      ...MAIN_NU_SIGNATURE_VARIANTS,
-      ...pickCompanions(['angry', 'calmBreathe', 'shyFidget', 'humMusic', 'daydream', 'dozeOff']),
-    ]);
-  }
-  if (avatarId === 'miku') {
-    return ensureUniversalAngryVariant([
-      ...MIKU_SIGNATURE_VARIANTS,
-      ...pickCompanions(['angry', 'calmBreathe', 'handsOnHips', 'scratchHead', 'humMusic', 'daydream', 'dozeOff']),
-    ]);
-  }
-  return ensureUniversalAngryVariant(IDLE_VARIANTS);
+function buildMenu(avatarId: string, profile: PoseProfile) {
+  const ids: IdleAnimationKind[] = [
+    'calmBreathe',
+    ...REACTION_OPTIONS.map(option => getReactionIdle(avatarId, option)),
+    ...profile.extra,
+  ];
+  return ids.map(getIdleMeta);
 }
 
-/**
- * Cycles sequentially through the active character's idle animations.
- */
-export function cycleNextIdleVariant(
-  current: IdleAnimationKind,
-  avatarId?: string
-): IdleAnimationKind {
+const menus = new Map(Array.from(profiles, ([id, profile]) => [id, buildMenu(id, profile)]));
+const defaultMenu = buildMenu('', baseProfile);
+
+export function getIdleVariantsForCharacter(avatarId = ''): readonly IdleVariantMeta[] {
+  return menus.get(avatarId) ?? defaultMenu;
+}
+
+export function cycleNextIdleVariant(current: IdleAnimationKind, avatarId?: string): IdleAnimationKind {
   const pool = getIdleVariantsForCharacter(avatarId);
-  const idx = pool.findIndex((v) => v.id === current);
-  const nextIdx = (idx + 1) % pool.length;
-  return pool[nextIdx].id;
+  return pool[(pool.findIndex(v => v.id === current) + 1) % pool.length].id;
 }
 
-/**
- * Anime dorm autonomous idle state machine:
- * - Never repeats the exact same idle state consecutively.
- * - Prefers each character's signature personality poses (75% cadence) while occasionally showcasing the rest of the 10-state repertoire.
- * - Rests cleanly in calmBreathe periodically so characters feel natural and grounded, not hyperactive.
- */
-export function pickAutonomousIdleVariant(
-  current: IdleAnimationKind,
-  stepCount: number,
-  seedHash = 1,
-  preferredPool?: IdleAnimationKind[]
-): IdleAnimationKind {
-  // Every 3rd transition, return briefly to calm grounded breathing (classic anime dorm pacing)
-  if (current !== 'calmBreathe' && stepCount % 3 === 2) {
-    return 'calmBreathe';
-  }
-
-  const usePreferred =
-    preferredPool && preferredPool.length > 1 && (stepCount + seedHash) % 4 !== 3;
-
-  const sourceList: IdleAnimationKind[] = usePreferred
-    ? preferredPool
-    : IDLE_VARIANTS.map((v) => v.id);
-
-  const candidates = sourceList.filter((id) => id !== current);
-  if (candidates.length === 0) {
-    return cycleNextIdleVariant(current);
-  }
-  const mixed = Math.abs((stepCount * 7 + seedHash * 13 + 3) % candidates.length);
-  return candidates[mixed];
-}
-
-export function hashUserSeed(userId: string): number {
-  let h = 0;
-  for (let i = 0; i < userId.length; i++) {
-    h = (h * 31 + userId.charCodeAt(i)) >>> 0;
-  }
-  return h || 1;
-}
-
-/**
- * Quiet ambient idle weights when the user hasn't manually triggered a pose or reaction:
- * - 50% Đứng lắc lư nhẹ (calmBreathe)
- * - 30% Gãi đầu (scratchHead)
- * - 20% Chống nạnh (handsOnHips)
- */
-export const AMBIENT_IDLE_WEIGHTS: ReadonlyArray<{
-  id: IdleAnimationKind;
-  weight: number;
-}> = [
-  { id: 'calmBreathe', weight: 0.5 },
-  { id: 'scratchHead', weight: 0.3 },
-  { id: 'handsOnHips', weight: 0.2 },
-];
-
-export function pickWeightedAmbientIdle(roll01: number): IdleAnimationKind {
-  const clamped = Math.max(0, Math.min(0.999999, Number.isFinite(roll01) ? roll01 : 0));
-  if (clamped < 0.5) return 'calmBreathe';
-  if (clamped < 0.8) return 'scratchHead';
-  return 'handsOnHips';
+export function pickAmbientIdle(avatarId: string, current: IdleAnimationKind, roll: number): IdleAnimationKind {
+  const candidates = getIdleVariantsForCharacter(avatarId).filter(v => v.id !== current);
+  const index = Math.floor(Math.max(0, Math.min(1, roll)) * candidates.length);
+  return candidates[Math.min(index, candidates.length - 1)].id;
 }

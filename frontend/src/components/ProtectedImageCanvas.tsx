@@ -119,11 +119,12 @@ export const ProtectedImageCanvas: React.FC<ProtectedImageCanvasProps> = ({
           decoded?.bitmap.close();
           return;
         }
+        const retryDelays = [350, 950, 2200];
         if (!decoded) {
-          if (attempt < 1) {
+          if (attempt < retryDelays.length) {
             retryTimer = window.setTimeout(() => {
               if (!cancelled) void paint(attempt + 1);
-            }, 350);
+            }, retryDelays[attempt]);
             return;
           }
           setFailed(true);
@@ -147,10 +148,11 @@ export const ProtectedImageCanvas: React.FC<ProtectedImageCanvasProps> = ({
         }
       } catch {
         if (!cancelled) {
-          if (attempt < 1) {
+          const retryDelays = [350, 950, 2200];
+          if (attempt < retryDelays.length) {
             retryTimer = window.setTimeout(() => {
               if (!cancelled) void paint(attempt + 1);
-            }, 350);
+            }, retryDelays[attempt]);
           } else {
             setFailed(true);
           }

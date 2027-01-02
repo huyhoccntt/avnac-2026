@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Cloud,
+  Crop,
   AlignCenter,
   AlignLeft,
   AlignRight,
@@ -16,6 +18,7 @@ import {
   Diamond,
   Eraser,
   Hexagon,
+  Heart,
   Highlighter,
   Italic,
   Layers,
@@ -37,11 +40,21 @@ import {
   BOARD_TEXT_FONTS,
   FONT_CATEGORY_META,
   FontCategory,
+  getDynamicAnvaFonts,
   resolveBoardTextFont,
 } from '../data/boardFonts';
+import {
+  ensureAnvaFontLoaded,
+  isAnvaCustomFontId,
+  isAnvaFontCatalogLoaded,
+  loadAnvaFontCatalog,
+  subscribeAnvaFonts,
+} from '../services/anvaFonts';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   BarrierZoneItem,
+  BoardImageMask,
+  BoardImageMaskShape,
   BoardImageItem,
   CharacterLayerMode,
   ConnectorKind,
@@ -54,6 +67,7 @@ import {
   ShapeItem,
   ShapeStrokeStyle,
   StrokeItem,
+  TextShapeStyle,
   TextFontId,
   TextItem,
   ToolMode,
@@ -124,6 +138,12 @@ export interface TextToolDefaults {
   fontWeight: 'normal' | 'bold';
   fontStyle: 'normal' | 'italic';
   align: 'left' | 'center' | 'right';
+  background: TextItem['background'];
+  backgroundColor?: string;
+  borderEnabled: boolean;
+  borderColor: string;
+  borderWidth: number;
+  shadowEnabled: boolean;
 }
 
 interface CanvaObjectToolbarProps {
@@ -162,6 +182,7 @@ interface CanvaObjectToolbarProps {
   onChangeCharacterLayerMode: (mode: CharacterLayerMode) => void;
   onUpdateText: (item: TextItem) => void;
   onDuplicateText: (item: TextItem) => void;
+  onConvertTextToShape?: (item: TextItem) => void;
   onDeleteText: (id: string) => void;
   onUpdateImage: (item: BoardImageItem) => void;
   onDeleteImage: (id: string) => void;
@@ -198,6 +219,19 @@ const CUSTOM_PRESET_LIST: Array<{ id: CustomShapePresetId; vi: string; en: strin
   { id: 'speech', vi: 'Thoại', en: 'Speech' },
   { id: 'bolt', vi: 'Sét', en: 'Bolt' },
   { id: 'pentagon', vi: 'Ngũ giác', en: 'Pentagon' },
+];
+
+const IMAGE_MASK_OPTIONS: Array<{ id: BoardImageMaskShape; label: string; icon: React.ReactNode }> = [
+  { id: 'none', label: 'Gốc', icon: <X className="h-3.5 w-3.5" /> },
+  { id: 'square', label: 'Vuông', icon: <Square className="h-3.5 w-3.5" /> },
+  { id: 'rounded', label: 'Bo góc', icon: <Square className="h-3.5 w-3.5 rounded-sm" /> },
+  { id: 'circle', label: 'Tròn', icon: <Circle className="h-3.5 w-3.5" /> },
+  { id: 'triangle', label: 'Tam giác', icon: <Triangle className="h-3.5 w-3.5" /> },
+  { id: 'diamond', label: 'Thoi', icon: <Diamond className="h-3.5 w-3.5" /> },
+  { id: 'heart', label: 'Tim', icon: <Heart className="h-3.5 w-3.5" /> },
+  { id: 'star', label: 'Sao', icon: <Star className="h-3.5 w-3.5" /> },
+  { id: 'hexagon', label: 'Lục giác', icon: <Hexagon className="h-3.5 w-3.5" /> },
+  { id: 'cloud', label: 'Mây', icon: <Cloud className="h-3.5 w-3.5" /> },
 ];
 
 const BORDER_THICKNESS_STEPS = [0, 1, 2, 3, 4, 6, 8, 12];
@@ -238,6 +272,7 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
   onChangeCharacterLayerMode,
   onUpdateText,
   onDuplicateText,
+  onConvertTextToShape,
   onDeleteText,
   onUpdateImage,
   onDeleteImage,
@@ -252,9 +287,17 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
   onClose,
 }) => {
   const { t, isEn } = useLanguage();
-  const [openMenu, setOpenMenu] = useState<'none' | 'font' | 'layers' | 'stylus'>('none');
+  const [openMenu, setOpenMenu] = useState<'none' | 'font' | 'layers' | 'stylus' | 'mask'>('none');
   const [fontCategoryTab, setFontCategoryTab] = useState<FontCategory>('app');
+  const [fontSearchQuery, setFontSearchQuery] = useState('');
+  const [visibleFontLimit, setVisibleFontLimit] = useState(50);
+  const [, setAnvaFontsVersion] = useState(0);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    void loadAnvaFontCatalog();
+    return subscribeAnvaFonts(() => setAnvaFontsVersion((v) => v + 1));
+  }, []);
 
   useEffect(() => {
     if (openMenu === 'none') return;
@@ -343,16 +386,32 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
       ? 'PEN'
       : 'LAYER';
 
-  // Active font (for selected text or text tool)
-  const currentFontId =
-    selected?.kind === 'text' ? selected.item.fontFamily : activeTextFont;
+  const activeTextItem = selected?.kind === 'text' ? selected.item : null;
+  const activeTextShape = selected?.kind === 'shape' && selected.item.textStyle ? selected.item : null;
+  const activeTextStyle: TextShapeStyle | TextItem | null = activeTextItem ?? activeTextShape?.textStyle ?? null;
+
+  const updateActiveText = (patch: Partial<TextShapeStyle>) => {
+    if (activeTextItem) {
+      onUpdateText({ ...activeTextItem, ...patch });
+    } else if (activeTextShape?.textStyle) {
+      onUpdateShape({
+        ...activeTextShape,
+        color: patch.color ?? activeTextShape.color,
+        textStyle: { ...activeTextShape.textStyle, ...patch },
+      });
+    }
+  };
+
+  // Active font (for selected text or an editable text-shape layer)
+  const currentFontId = activeTextStyle?.fontFamily ?? activeTextFont;
   const currentFontOption = resolveBoardTextFont(currentFontId);
 
   const handleSelectFont = (fontId: TextFontId) => {
-    onSelectTextFont(fontId);
-    if (selected?.kind === 'text') {
-      onUpdateText({ ...selected.item, fontFamily: fontId });
+    if (isAnvaCustomFontId(fontId)) {
+      void ensureAnvaFontLoaded(fontId);
     }
+    onSelectTextFont(fontId);
+    if (activeTextStyle) updateActiveText({ fontFamily: fontId });
     setOpenMenu('none');
   };
 
@@ -386,7 +445,18 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
 
   // Reusable Categorized Font Dropdown JSX
   const renderFontDropdown = () => {
-    const fontsInTab = BOARD_TEXT_FONTS.filter((f) => f.category === fontCategoryTab);
+    const anvaFonts = getDynamicAnvaFonts();
+    const query = fontSearchQuery.trim().toLowerCase();
+    const basePool = query
+      ? [...BOARD_TEXT_FONTS, ...anvaFonts].filter(
+          (f) => f.label.toLowerCase().includes(query) || f.id.toLowerCase().includes(query)
+        )
+      : fontCategoryTab === 'anva'
+      ? anvaFonts
+      : BOARD_TEXT_FONTS.filter((f) => f.category === fontCategoryTab);
+    const displayedFonts = basePool.slice(0, visibleFontLimit);
+    const hasMoreFonts = basePool.length > displayedFonts.length;
+
     return (
       <div className="relative shrink-0">
         <button
@@ -395,6 +465,9 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
           onClick={() => {
             if (openMenu !== 'font') {
               setFontCategoryTab(currentFontOption.category);
+              setFontSearchQuery('');
+              setVisibleFontLimit(50);
+              void loadAnvaFontCatalog(anvaFonts.length === 0);
               setOpenMenu('font');
             } else {
               setOpenMenu('none');
@@ -420,18 +493,28 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
             data-testid="canva-font-popover"
             aria-label={t('Danh mục phông chữ', 'Font catalog')}
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-full left-0 mt-1.5 z-50 w-80 bg-white border border-slate-200 shadow-2xl p-3 text-[#111827]"
+            className="absolute top-full left-0 mt-1.5 z-50 w-[340px] bg-white border border-slate-200 shadow-2xl p-3 text-[#111827]"
           >
-            {/* 3 Category Tabs: Mặc định App / Font Canva / Font Google */}
-            <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 mb-2.5">
+            {/* 4 Category Tabs: Mặc định App / Font Canva / Font Google / Font Anva */}
+            <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 mb-2">
               {FONT_CATEGORY_META.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   data-testid={`font-cat-${cat.id}`}
-                  onClick={() => setFontCategoryTab(cat.id)}
-                  className={`py-1 px-1.5 text-[10.5px] font-bold transition-colors truncate ${
-                    fontCategoryTab === cat.id
+                  onClick={() => {
+                    setFontCategoryTab(cat.id);
+                    setVisibleFontLimit(50);
+                    if (cat.id === 'anva') {
+                      void loadAnvaFontCatalog(anvaFonts.length === 0).then((entries) => {
+                        for (const entry of entries.slice(0, 16)) {
+                          void ensureAnvaFontLoaded(entry.id);
+                        }
+                      });
+                    }
+                  }}
+                  className={`py-1 px-1 text-[10px] font-bold transition-colors truncate cursor-pointer ${
+                    fontCategoryTab === cat.id && !query
                       ? 'bg-[#111827] text-white'
                       : 'text-slate-600 hover:text-[#111827]'
                   }`}
@@ -441,41 +524,91 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
               ))}
             </div>
 
+            {/* Search Input */}
+            <input
+              type="text"
+              data-testid="canva-font-search"
+              value={fontSearchQuery}
+              onChange={(e) => {
+                setFontSearchQuery(e.target.value);
+                setVisibleFontLimit(50);
+              }}
+              onKeyDown={(e) => e.stopPropagation()}
+              placeholder={
+                isEn
+                  ? `Search ${anvaFonts.length + BOARD_TEXT_FONTS.length} fonts...`
+                  : `Tìm trong ${anvaFonts.length + BOARD_TEXT_FONTS.length} font (VD: Bebas, SVN)...`
+              }
+              className="w-full h-7 px-2 mb-2 border border-slate-200 bg-slate-50 text-xs text-[#111827] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB]"
+            />
+
             <div className="max-h-64 overflow-y-auto flex flex-col gap-1 pr-0.5">
-              {fontsInTab.map((font) => {
-                const isActive = currentFontOption.id === font.id;
-                return (
-                  <button
-                    key={font.id}
-                    type="button"
-                    data-testid={`font-option-${font.id}`}
-                    onClick={() => handleSelectFont(font.id)}
-                    aria-pressed={isActive}
-                    className={`w-full px-2.5 py-2 border text-left transition-colors flex items-center justify-between gap-2 ${
-                      isActive
-                        ? 'bg-[#111827] text-white border-[#111827]'
-                        : 'bg-slate-50/70 text-[#111827] border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div
-                        className="text-[13px] font-bold truncate"
-                        style={{ fontFamily: font.cssFamily }}
-                      >
-                        {font.label}
+              {displayedFonts.length === 0 ? (
+                <div className="py-5 text-center text-[11px] text-slate-500">
+                  {fontCategoryTab === 'anva' && !query && anvaFonts.length === 0
+                    ? isAnvaFontCatalogLoaded()
+                      ? isEn
+                        ? 'No fonts found in data/Font Anva on the server.'
+                        : 'Chưa tìm thấy file font trong thư mục data/Font Anva trên server.'
+                      : isEn
+                      ? 'Loading Anva Fonts...'
+                      : 'Đang tải danh sách Font Anva...'
+                    : isEn
+                    ? 'No matching font found.'
+                    : 'Không tìm thấy font phù hợp.'}
+                </div>
+              ) : (
+                displayedFonts.map((font) => {
+                  const isActive = currentFontOption.id === font.id;
+                  return (
+                    <button
+                      key={font.id}
+                      type="button"
+                      data-testid={`font-option-${font.id}`}
+                      onMouseEnter={() => {
+                        if (isAnvaCustomFontId(font.id)) {
+                          void ensureAnvaFontLoaded(font.id);
+                        }
+                      }}
+                      onClick={() => handleSelectFont(font.id)}
+                      aria-pressed={isActive}
+                      className={`w-full px-2.5 py-2 border text-left transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                        isActive
+                          ? 'bg-[#111827] text-white border-[#111827]'
+                          : 'bg-slate-50/70 text-[#111827] border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div
+                          className="text-[13px] font-bold truncate"
+                          style={{ fontFamily: font.cssFamily }}
+                        >
+                          {font.label}
+                        </div>
+                        <div
+                          className={`text-[10px] truncate mt-0.5 ${
+                            isActive ? 'text-slate-300' : 'text-slate-500'
+                          }`}
+                        >
+                          {isEn ? font.descriptionEn : font.description}
+                        </div>
                       </div>
-                      <div
-                        className={`text-[10px] truncate mt-0.5 ${
-                          isActive ? 'text-slate-300' : 'text-slate-500'
-                        }`}
-                      >
-                        {isEn ? font.descriptionEn : font.description}
-                      </div>
-                    </div>
-                    {isActive && <Check className="h-3.5 w-3.5 text-[#FACC15] shrink-0" />}
-                  </button>
-                );
-              })}
+                      {isActive && <Check className="h-3.5 w-3.5 text-[#FACC15] shrink-0" />}
+                    </button>
+                  );
+                })
+              )}
+              {hasMoreFonts && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleFontLimit((v) => v + 50)}
+                  className="w-full py-1.5 mt-1 border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-[#2563EB] cursor-pointer"
+                >
+                  {isEn
+                    ? `Load more (${basePool.length - displayedFonts.length} left)`
+                    : `Xem thêm (+50 / còn ${basePool.length - displayedFonts.length} font)`}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -815,17 +948,41 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
     }
   };
 
-  // Text state for either selected TextItem or creation defaults
-  const activeTextItem = selected?.kind === 'text' ? selected.item : null;
-  const currentTextSize = activeTextItem ? activeTextItem.fontSize : textDefaults.fontSize;
-  const currentTextBold = activeTextItem
-    ? activeTextItem.fontWeight === 'bold'
+  // Text state for a selected text object, editable text shape, or creation defaults
+  const currentTextSize = activeTextStyle ? activeTextStyle.fontSize : textDefaults.fontSize;
+  const currentTextBold = activeTextStyle
+    ? activeTextStyle.fontWeight === 'bold'
     : textDefaults.fontWeight === 'bold';
-  const currentTextItalic = activeTextItem
-    ? activeTextItem.fontStyle === 'italic'
+  const currentTextItalic = activeTextStyle
+    ? activeTextStyle.fontStyle === 'italic'
     : textDefaults.fontStyle === 'italic';
-  const currentTextAlign = activeTextItem ? activeTextItem.align : textDefaults.align;
-  const currentTextColor = activeTextItem ? activeTextItem.color : color;
+  const currentTextAlign = activeTextStyle ? activeTextStyle.align : textDefaults.align;
+  const currentTextColor = activeTextStyle ? activeTextStyle.color : color;
+  const currentTextBg = activeTextStyle ? activeTextStyle.background : textDefaults.background;
+  const currentTextBgColor = activeTextStyle
+    ? activeTextStyle.backgroundColor
+    : textDefaults.backgroundColor;
+  const currentTextBorderEnabled = activeTextStyle
+    ? Boolean(activeTextStyle.borderEnabled)
+    : Boolean(textDefaults.borderEnabled);
+  const currentTextBorderColor =
+    (activeTextStyle ? activeTextStyle.borderColor : textDefaults.borderColor) || '#2563EB';
+  const currentTextBorderWidth =
+    (activeTextStyle ? activeTextStyle.borderWidth : textDefaults.borderWidth) || 2;
+  const currentTextShadow = activeTextStyle
+    ? Boolean(activeTextStyle.shadowEnabled)
+    : Boolean(textDefaults.shadowEnabled);
+  const applyTextAppearancePatch = (patch: Partial<TextToolDefaults>) => {
+    if (activeTextStyle) {
+      updateActiveText(patch);
+    } else {
+      onChangeTextDefaults(patch);
+    }
+  };
+  const currentImageMask: BoardImageMask =
+    selected?.kind === 'image'
+      ? selected.item.mask ?? { shape: 'none', feather: 0, radialFade: 0 }
+      : { shape: 'none', feather: 0, radialFade: 0 };
 
   return (
     <div className="fixed top-15 inset-x-3 z-35 flex justify-center pointer-events-none">
@@ -843,7 +1000,7 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
       </span>
 
       {/* ═══════════════════ TEXT TOOL & SELECTED TEXT ═══════════════════ */}
-      {(mode === 'selected-text' || mode === 'tool-text') && (
+      {(mode === 'selected-text' || mode === 'tool-text' || Boolean(activeTextShape)) && (
         <>
           {renderFontDropdown()}
 
@@ -853,7 +1010,7 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
               type="button"
               onClick={() => {
                 const next = Math.max(12, currentTextSize - 2);
-                if (activeTextItem) onUpdateText({ ...activeTextItem, fontSize: next });
+                if (activeTextStyle) updateActiveText({ fontSize: next });
                 else onChangeTextDefaults({ fontSize: next });
               }}
               aria-label={t('Giảm cỡ chữ', 'Decrease font size')}
@@ -868,7 +1025,7 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
               type="button"
               onClick={() => {
                 const next = Math.min(96, currentTextSize + 2);
-                if (activeTextItem) onUpdateText({ ...activeTextItem, fontSize: next });
+                if (activeTextStyle) updateActiveText({ fontSize: next });
                 else onChangeTextDefaults({ fontSize: next });
               }}
               aria-label={t('Tăng cỡ chữ', 'Increase font size')}
@@ -882,7 +1039,7 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
             type="button"
             onClick={() => {
               const nextWeight = currentTextBold ? 'normal' : 'bold';
-              if (activeTextItem) onUpdateText({ ...activeTextItem, fontWeight: nextWeight });
+              if (activeTextStyle) updateActiveText({ fontWeight: nextWeight });
               else onChangeTextDefaults({ fontWeight: nextWeight });
             }}
             aria-label={t('Chữ đậm', 'Bold')}
@@ -900,7 +1057,7 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
             type="button"
             onClick={() => {
               const nextStyle = currentTextItalic ? 'normal' : 'italic';
-              if (activeTextItem) onUpdateText({ ...activeTextItem, fontStyle: nextStyle });
+              if (activeTextStyle) updateActiveText({ fontStyle: nextStyle });
               else onChangeTextDefaults({ fontStyle: nextStyle });
             }}
             aria-label={t('Chữ nghiêng', 'Italic')}
@@ -923,7 +1080,7 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
                   : currentTextAlign === 'center'
                   ? 'right'
                   : 'left';
-              if (activeTextItem) onUpdateText({ ...activeTextItem, align: nextAlign });
+              if (activeTextStyle) updateActiveText({ align: nextAlign });
               else onChangeTextDefaults({ align: nextAlign });
             }}
             aria-label={t('Căn lề chữ', 'Text alignment')}
@@ -943,7 +1100,7 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
           <ColorPickerPopover
             value={currentTextColor}
             onChange={(next) => {
-              if (activeTextItem) onUpdateText({ ...activeTextItem, color: next });
+              if (activeTextStyle) updateActiveText({ color: next });
               else onChangeColor(next);
             }}
             label={t('Màu chữ', 'Text Color')}
@@ -951,75 +1108,99 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
             testId="canva-text-color"
           />
 
-          {/* Text Box Background + Border + Shadow when selected */}
-          {activeTextItem && (
-            <>
-              <ColorPickerPopover
-                value={
-                  activeTextItem.background === 'custom'
-                    ? activeTextItem.backgroundColor || '#FFFFFF'
-                    : activeTextItem.background === 'white'
-                    ? '#FFFFFF'
-                    : activeTextItem.background === 'yellow'
-                    ? '#FEF08A'
-                    : activeTextItem.background === 'blue'
-                    ? '#EFF6FF'
-                    : activeTextItem.background === 'dark'
-                    ? '#111827'
-                    : '#FFFFFF'
-                }
-                isNoFill={activeTextItem.background === 'none'}
-                allowNoFill
-                allowGradient
-                onSelectNoFill={() =>
-                  onUpdateText({ ...activeTextItem, background: 'none', backgroundColor: undefined })
-                }
-                onChange={(next) =>
-                  onUpdateText({
-                    ...activeTextItem,
-                    background: 'custom',
-                    backgroundColor: next,
-                  })
-                }
-                label={t('Nền', 'Fill')}
-                testId="canva-text-bg"
-              />
+          {/* Text Appearance Controls: Text Fill, Text Outline (Solid/Gradient + Width), Text Shadow & Optional Background — available both when adding text and when editing */}
+          <ColorPickerPopover
+            value={currentTextBorderColor}
+            isNoFill={!currentTextBorderEnabled}
+            allowNoFill
+            allowGradient
+            onSelectNoFill={() => applyTextAppearancePatch({ borderEnabled: false })}
+            onChange={(next) =>
+              applyTextAppearancePatch({
+                borderEnabled: true,
+                borderColor: next,
+                borderWidth: currentTextBorderWidth || 2,
+              })
+            }
+            label={t('Viền chữ', 'Outline')}
+            testId="canva-text-border"
+          />
 
-              <ColorPickerPopover
-                value={activeTextItem.borderColor || '#2563EB'}
-                isNoFill={!activeTextItem.borderEnabled}
-                allowNoFill
-                allowGradient={false}
-                onSelectNoFill={() => onUpdateText({ ...activeTextItem, borderEnabled: false })}
-                onChange={(next) =>
-                  onUpdateText({
-                    ...activeTextItem,
-                    borderEnabled: true,
-                    borderColor: next,
-                    borderWidth: activeTextItem.borderWidth || 2,
-                  })
-                }
-                label={t('Viền', 'Border')}
-                testId="canva-text-border"
-              />
+          {currentTextBorderEnabled && (
+            <button
+              type="button"
+              data-testid="canva-text-outline-width"
+              onClick={() => {
+                const steps = [1, 2, 3, 5];
+                const idx = steps.indexOf(currentTextBorderWidth);
+                const nextWidth = steps[(idx + 1) % steps.length] ?? 2;
+                applyTextAppearancePatch({ borderEnabled: true, borderWidth: nextWidth });
+              }}
+              title={t('Độ dày viền chữ', 'Text outline width')}
+              aria-label={t('Độ dày viền chữ', 'Text outline width')}
+              className="h-7 px-2 text-[10.5px] font-mono-tech font-bold border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 shrink-0 tabular-nums"
+            >
+              {currentTextBorderWidth}px
+            </button>
+          )}
 
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateText({ ...activeTextItem, shadowEnabled: !activeTextItem.shadowEnabled })
-                }
-                aria-pressed={Boolean(activeTextItem.shadowEnabled)}
-                title={t('Đổ bóng', 'Shadow')}
-                className={`h-7 px-2 flex items-center gap-1 text-[11px] font-semibold border transition-colors shrink-0 ${
-                  activeTextItem.shadowEnabled
-                    ? 'bg-[#111827] text-white border-[#111827]'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{t('Bóng', 'Shadow')}</span>
-              </button>
-            </>
+          <button
+            type="button"
+            data-testid="canva-text-shadow"
+            onClick={() => applyTextAppearancePatch({ shadowEnabled: !currentTextShadow })}
+            aria-pressed={currentTextShadow}
+            title={t('Đổ bóng chữ', 'Text Shadow')}
+            className={`h-7 px-2 flex items-center gap-1 text-[11px] font-semibold border transition-colors shrink-0 ${
+              currentTextShadow
+                ? 'bg-[#111827] text-white border-[#111827]'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>{t('Bóng', 'Shadow')}</span>
+          </button>
+
+          <ColorPickerPopover
+            value={
+              currentTextBg === 'custom'
+                ? currentTextBgColor || '#FFFFFF'
+                : currentTextBg === 'white'
+                ? '#FFFFFF'
+                : currentTextBg === 'yellow'
+                ? '#FEF08A'
+                : currentTextBg === 'blue'
+                ? '#EFF6FF'
+                : currentTextBg === 'dark'
+                ? '#111827'
+                : '#FFFFFF'
+            }
+            isNoFill={currentTextBg === 'none'}
+            allowNoFill
+            allowGradient
+            onSelectNoFill={() =>
+              applyTextAppearancePatch({ background: 'none', backgroundColor: undefined })
+            }
+            onChange={(next) =>
+              applyTextAppearancePatch({
+                background: 'custom',
+                backgroundColor: next,
+              })
+            }
+            label={t('Nền', 'Fill')}
+            testId="canva-text-bg"
+          />
+
+          {activeTextItem && onConvertTextToShape && activeTextItem.text.trim() && (
+            <button
+              type="button"
+              data-testid="canva-text-convert-shape"
+              onClick={() => onConvertTextToShape(activeTextItem)}
+              aria-label={t('Chuyển chữ thành lớp hình', 'Convert text to shape layer')}
+              title={t('Chuyển chữ thành lớp hình', 'Convert text to shape layer')}
+              className="h-7 w-7 flex items-center justify-center border border-[#2563EB] bg-white text-[#2563EB] hover:bg-blue-50 transition-colors shrink-0"
+            >
+              <Shapes className="h-3.5 w-3.5" />
+            </button>
           )}
 
           {mode === 'tool-text' && (
@@ -1031,7 +1212,7 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
       )}
 
       {/* ═══════════════════ POWERPOINT-STYLE SHAPE TOOL & SELECTED SHAPE ═══════════════════ */}
-      {(mode === 'selected-shape' || mode === 'tool-shape') && (
+      {(mode === 'selected-shape' || mode === 'tool-shape') && !activeTextShape && (
         <>
           {/* Shape Kind Switcher */}
           <div className="flex items-center gap-0.5 bg-slate-50 border border-slate-200 p-0.5 shrink-0">
@@ -1474,13 +1655,102 @@ export const CanvaObjectToolbar: React.FC<CanvaObjectToolbarProps> = ({
               type="button"
               data-testid="canva-img-continue-pro"
               onClick={() => onContinueProArtwork(selected.item)}
-              title={t('Mở lại chế độ Pro để vẽ tiếp tranh này', 'Reopen in Pro Studio to continue drawing')}
+              title={t('Mở lại Anva Studio để vẽ tiếp tranh này', 'Reopen in Anva Studio to continue drawing')}
               className="h-7 px-2.5 flex items-center gap-1.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white border border-[#1D4ED8] text-[11px] font-semibold transition-colors shrink-0"
             >
               <PenTool className="h-3.5 w-3.5" />
-              <span>{t('Vẽ tiếp Pro', 'Continue Pro')}</span>
+              <span>{t('Vẽ tiếp Studio', 'Continue Studio')}</span>
             </button>
           )}
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              data-testid="canva-img-mask-trigger"
+              onClick={() => setOpenMenu((current) => current === 'mask' ? 'none' : 'mask')}
+              aria-label={t('Mặt nạ ảnh', 'Image mask')}
+              aria-expanded={openMenu === 'mask'}
+              title={t('Mặt nạ ảnh', 'Image mask')}
+              className={`h-7 w-7 flex items-center justify-center border transition-colors ${
+                currentImageMask.shape !== 'none' || openMenu === 'mask'
+                  ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]'
+              }`}
+            >
+              <Crop className="h-3.5 w-3.5" />
+            </button>
+            {openMenu === 'mask' && (
+              <div
+                data-testid="canva-img-mask-popover"
+                className="absolute top-full right-0 mt-1.5 w-56 border border-[#2563EB] bg-white shadow-xl p-2.5 z-50"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div className="mb-2 font-mono-tech text-[9px] font-bold tracking-[0.14em] text-slate-500 uppercase">
+                  {t('MẶT NẠ', 'MASK')}
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {IMAGE_MASK_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      data-testid={`canva-img-mask-${option.id}`}
+                      onClick={() => onUpdateImage({
+                        ...selected.item,
+                        mask: { ...currentImageMask, shape: option.id },
+                      })}
+                      aria-label={option.label}
+                      aria-pressed={currentImageMask.shape === option.id}
+                      title={option.label}
+                      className={`h-8 w-8 flex items-center justify-center border transition-colors ${
+                        currentImageMask.shape === option.id
+                          ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                          : 'border-slate-200 text-slate-600 hover:border-[#2563EB] hover:bg-blue-50'
+                      }`}
+                    >
+                      {option.icon}
+                    </button>
+                  ))}
+                </div>
+                <label className="mt-3 block text-[10px] font-semibold text-slate-700">
+                  <span className="flex items-center justify-between">
+                    <span>{t('Mềm mép', 'Feather')}</span>
+                    <span className="font-mono-tech tabular-nums">{currentImageMask.feather}px</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={24}
+                    step={1}
+                    value={currentImageMask.feather}
+                    aria-label={t('Làm mềm mép mặt nạ', 'Mask edge feather')}
+                    onChange={(e) => onUpdateImage({
+                      ...selected.item,
+                      mask: { ...currentImageMask, feather: Number(e.target.value) },
+                    })}
+                    className="mt-1 w-full accent-[#2563EB]"
+                  />
+                </label>
+                <label className="mt-2 block text-[10px] font-semibold text-slate-700">
+                  <span className="flex items-center justify-between">
+                    <span>{t('Mờ từ tâm', 'Radial fade')}</span>
+                    <span className="font-mono-tech tabular-nums">{currentImageMask.radialFade}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={currentImageMask.radialFade}
+                    aria-label={t('Mờ từ tâm ra ngoài', 'Radial fade strength')}
+                    onChange={(e) => onUpdateImage({
+                      ...selected.item,
+                      mask: { ...currentImageMask, radialFade: Number(e.target.value) },
+                    })}
+                    className="mt-1 w-full accent-[#2563EB]"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
           <ColorPickerPopover
             value={selected.item.borderColor || '#2563EB'}
             isNoFill={!selected.item.borderEnabled}
