@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Camera, Compass, Download, Map as MapIcon, Minimize2, Upload } from 'lucide-react';
 import { WORLD_NPCS } from '../data/worldNpcs';
+import { PANDEMONIUM_PORTAL_X, PANDEMONIUM_PORTAL_Y } from '../game/drunkenRefluxTypes';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   BoardImageItem,
@@ -200,6 +201,23 @@ export const WorldMinimap: React.FC<WorldMinimapProps> = React.memo(
                   }}
                 />
               ))}
+
+              {/* Pandemonium Bar · Reflux Portal */}
+              <button
+                type="button"
+                data-testid="minimap-pandemonium-dot"
+                title={t('🍷 Cổng Tửu Quán Pandemonium', '🍷 Pandemonium Bar Portal')}
+                aria-label={t('Cổng Tửu Quán Pandemonium', 'Pandemonium Bar Portal')}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPanToWorld(PANDEMONIUM_PORTAL_X, PANDEMONIUM_PORTAL_Y);
+                }}
+                className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-600 ring-2 ring-amber-300 shadow-[0_0_8px_#F43F5E] animate-pulse cursor-pointer"
+                style={{
+                  left: pctX(PANDEMONIUM_PORTAL_X),
+                  top: pctY(PANDEMONIUM_PORTAL_Y),
+                }}
+              />
 
               {/* Camera center indicator */}
               <div

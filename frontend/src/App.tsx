@@ -28,6 +28,7 @@ import {
   Sparkles,
   Wifi,
   WifiOff,
+  Wine,
 } from 'lucide-react';
 import { AnvaModeSwitcher, type AnvaWorkspaceMode } from './components/AnvaModeSwitcher';
 import { BottomControlDock } from './components/BottomControlDock';
@@ -59,6 +60,13 @@ import {
 import { StudyChillWidget } from './components/StudyChillWidget';
 import { TrendHubModal } from './components/TrendHubModal';
 import { WorldMinimap } from './components/WorldMinimap';
+import { DrunkenRefluxArena } from './components/DrunkenRefluxArena';
+import { buildLiveSummary } from './game/drunkenRefluxEngine';
+import type {
+  RefluxEntryIntent,
+  RefluxLiveSummary,
+  RefluxMatchState,
+} from './game/drunkenRefluxTypes';
 import { createSupabaseRealtimeSocket } from './services/realtimeSocket';
 import { isSupabaseConfigured, SUPABASE_PROJECT_URL } from './services/supabaseClient';
 import { assetUrl } from './utils/assetUrl';
@@ -1176,6 +1184,29 @@ export default function App() {
   const [showNetworkTest, setShowNetworkTest] = useState(false);
   const [livePingMs, setLivePingMs] = useState<number | null>(null);
   const [liveNetGrade, setLiveNetGrade] = useState<NetworkQualityGrade>('good');
+  const [isRefluxArenaOpen, setIsRefluxArenaOpen] = useState(false);
+  const [refluxEntryIntent, setRefluxEntryIntent] = useState<RefluxEntryIntent>('lobby');
+  const [roomRefluxSummary, setRoomRefluxSummary] = useState<RefluxLiveSummary | null>(null);
+  const cachedRefluxStateRef = useRef<RefluxMatchState | null>(null);
+  const handleOpenRefluxArena = useCallback((intent: RefluxEntryIntent) => {
+    setRefluxEntryIntent(intent);
+    setIsRefluxArenaOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (!roomRefluxSummary || isRefluxArenaOpen) return;
+    const timer = window.setInterval(() => {
+      setRoomRefluxSummary((prev) => {
+        if (!prev) return null;
+        if (prev.ended || Date.now() - prev.updatedAt > 45_000) {
+          cachedRefluxStateRef.current = null;
+          return null;
+        }
+        return prev;
+      });
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [roomRefluxSummary, isRefluxArenaOpen]);
   const activeTransport: 'supabase-realtime' | 'socket-io' = useMemo(() => {
     const hasCustomVpsSocket = Boolean(
       (import.meta.env.VITE_VPS_SOCKET_URL ?? '').trim() ||
@@ -2358,6 +2389,7 @@ export default function App() {
       setPrivateRoomDirty(false);
       setAvailableLocalDraft(null);
       void hydrateRoomAssetsForReveal(payload.snapshot);
+      socket.emit('reflux:sync-request', { intent: 'badge' });
 
       const joinedCode = payload.snapshot.roomId || roomId;
       if (
@@ -2776,6 +2808,21 @@ export default function App() {
       const clean = sanitizeInfoCenterNotice(notice);
       infoCenterNoticeRef.current = clean;
       setInfoCenterNotice(clean);
+    });
+
+    socket.on('reflux:presence', (summary: RefluxLiveSummary | null) => {
+      if (!summary || summary.ended) {
+        cachedRefluxStateRef.current = null;
+        setRoomRefluxSummary(null);
+        return;
+      }
+      setRoomRefluxSummary(summary);
+    });
+
+    socket.on('reflux:state', (incoming: RefluxMatchState | null) => {
+      if (!incoming || !incoming.matchId) return;
+      cachedRefluxStateRef.current = incoming;
+      setRoomRefluxSummary(buildLiveSummary(incoming));
     });
 
     socket.on(
@@ -3408,6 +3455,7 @@ export default function App() {
     isDesignModeOpen ||
     showDesignConfirmModal ||
     inSpatialRift ||
+    isRefluxArenaOpen ||
     Boolean(riftTransition) ||
     Boolean(spectatingUserId) ||
     Boolean(serverNoticeModal) ||
@@ -7014,6 +7062,29 @@ export default function App() {
 
           <button
             type="button"
+            data-testid="header-pandemonium-btn"
+            onClick={() => handleOpenRefluxArena(roomRefluxSummary && !roomRefluxSummary.ended ? 'spectate' : 'lobby')}
+            className={`hidden md:flex h-9 px-2.5 items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer border ${
+              roomRefluxSummary && !roomRefluxSummary.ended
+                ? 'border-rose-500 bg-gradient-to-r from-[#2E0720] to-[#1F0936] text-rose-100 hover:brightness-110'
+                : 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-800 hover:bg-fuchsia-100'
+            }`}
+            title={t(
+              'Tửu Quán Pandemonium · Đấu Rượu Solo / 2v2 / 3v3 & Xem trực tiếp',
+              'Pandemonium Bar · Solo / 2v2 / 3v3 Drinking Duel & Live Spectate'
+            )}
+          >
+            <Wine className="h-3.5 w-3.5" />
+            <span className="hidden 2xl:inline">{t('Tửu Quán', 'Reflux Bar')}</span>
+            {roomRefluxSummary && !roomRefluxSummary.ended && (
+              <span className="inline-flex items-center gap-1 rounded bg-rose-600 px-1 py-0.5 font-mono-tech text-[9px] font-black text-white leading-none animate-pulse">
+                LIVE
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             data-testid="header-trend-hub-btn"
             onClick={() => setShowTrendHub(true)}
             className="hidden md:flex h-9 px-2.5 items-center gap-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap cursor-pointer border border-pink-200 bg-pink-50 text-pink-700 hover:bg-pink-100"
@@ -7278,6 +7349,8 @@ export default function App() {
           infoCenter={infoCenterNotice}
           canEditInfoCenter={canEditInfoCenter}
           onOpenEditInfoCenter={() => setShowInfoCenterEditor(true)}
+          refluxLiveSummary={roomRefluxSummary}
+          onOpenRefluxArena={handleOpenRefluxArena}
           tool={tool}
           activeShapeKind={activeShapeKind}
           activeConnectorKind={activeConnectorKind}
@@ -7879,7 +7952,7 @@ export default function App() {
         onClose={() => setShowAccountAuthModal(false)}
       />
 
-      {inWorkspace && !isProStudioOpen && !isDesignModeOpen && !inSpatialRift && (
+      {inWorkspace && !isProStudioOpen && !isDesignModeOpen && !inSpatialRift && !isRefluxArenaOpen && (
         <WorldMinimap
           camera={camera}
           users={users}
@@ -8127,6 +8200,25 @@ export default function App() {
         variant={pendingModeration?.mode === 'delete' ? 'danger' : 'primary'}
         onConfirm={handleConfirmModeration}
         onCancel={() => setPendingModeration(null)}
+      />
+
+      <DrunkenRefluxArena
+        open={isRefluxArenaOpen}
+        entryIntent={refluxEntryIntent}
+        roomId={roomId}
+        selfUser={{
+          id: selfId,
+          name: selfProfile.name || accountUser?.displayName || 'ANCAV Member',
+          avatarId: selfProfile.avatarId || 'nian',
+        }}
+        socket={socketRef.current}
+        initialLiveState={cachedRefluxStateRef.current}
+        initialLiveSummary={roomRefluxSummary}
+        onSummaryChange={(next) => {
+          setRoomRefluxSummary(next);
+          if (!next) cachedRefluxStateRef.current = null;
+        }}
+        onClose={() => setIsRefluxArenaOpen(false)}
       />
 
       {inSpatialRift && (

@@ -3165,3 +3165,61 @@ html[data-reduced-motion="true"] .animate-anime-daydream {
   transform-origin: left center;
   animation: fact-progress 5s linear forwards;
 }
+
+/* Pandemonium Bar · Drunken Goddess Reflux animations */
+@keyframes reflux-glass-shuffle {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  25% { transform: translateX(-18px) rotate(-6deg) scale(1.04); }
+  50% { transform: translateX(18px) rotate(6deg) scale(0.97); }
+  75% { transform: translateX(-10px) rotate(-3deg) scale(1.02); }
+}
+
+.reflux-glass-shuffle {
+  animation: reflux-glass-shuffle 0.48s ease-in-out infinite;
+}
+
+@keyframes reflux-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  15% { transform: translate3d(-6px, 3px, 0); }
+  30% { transform: translate3d(6px, -4px, 0); }
+  45% { transform: translate3d(-5px, -2px, 0); }
+  60% { transform: translate3d(5px, 3px, 0); }
+  75% { transform: translate3d(-3px, 1px, 0); }
+  90% { transform: translate3d(2px, -1px, 0); }
+}
+
+.reflux-shake {
+  animation: reflux-shake 0.48s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes reflux-cheer-float {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.86);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1.04);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(-28px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-56px) scale(0.92);
+  }
+}
+
+.reflux-cheer-float {
+  animation: reflux-cheer-float 3.1s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reflux-glass-shuffle,
+  .reflux-shake,
+  .reflux-cheer-float {
+    animation: none !important;
+  }
+}
+

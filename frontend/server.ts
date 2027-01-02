@@ -2419,6 +2419,77 @@ async function startServer() {
       }
     });
 
+    socket.on('reflux:state', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      socket.to(joinedRoomId).emit('reflux:state', payload);
+    });
+
+    socket.on('reflux:action', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      const room = rooms.get(joinedRoomId);
+      const uid = room ? getUserIdForSocket(room, socket.id) : socket.id;
+      const member = room && uid ? room.users.get(uid) : undefined;
+      socket.to(joinedRoomId).emit('reflux:action', {
+        ...(payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}),
+        sender: {
+          id: uid || socket.id,
+          name: member?.name || 'Member',
+          avatarId: member?.avatarId || 'nian',
+        },
+      });
+    });
+
+    socket.on('reflux:sync-request', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      const room = rooms.get(joinedRoomId);
+      const uid = room ? getUserIdForSocket(room, socket.id) : socket.id;
+      socket.to(joinedRoomId).emit('reflux:sync-request', {
+        ...(payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}),
+        requesterId: uid || socket.id,
+      });
+    });
+
+    socket.on('reflux:presence', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      socket.to(joinedRoomId).emit('reflux:presence', payload);
+    });
+
+    socket.on('reflux:cheer', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      const room = rooms.get(joinedRoomId);
+      const uid = room ? getUserIdForSocket(room, socket.id) : socket.id;
+      const member = room && uid ? room.users.get(uid) : undefined;
+      const raw = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+      const nowMs = Date.now();
+      io.to(joinedRoomId).emit('reflux:cheer', {
+        id: String(raw.id || `cheer_${nowMs}_${Math.random().toString(36).slice(2, 6)}`),
+        senderName: String(raw.senderName || member?.name || 'Spectator').slice(0, 48),
+        text: String(raw.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 80),
+        emoji: String(raw.emoji || '🍻').slice(0, 8),
+        createdAt: nowMs,
+      });
+    });
+
+    socket.on('reflux:chat', (payload: unknown) => {
+      if (!joinedRoomId) return;
+      const room = rooms.get(joinedRoomId);
+      const uid = room ? getUserIdForSocket(room, socket.id) : socket.id;
+      const member = room && uid ? room.users.get(uid) : undefined;
+      const raw = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+      const text = String(raw.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 220);
+      if (!text) return;
+      const nowMs = Date.now();
+      io.to(joinedRoomId).emit('reflux:chat', {
+        id: String(raw.id || `rchat_${nowMs}_${Math.random().toString(36).slice(2, 6)}`),
+        senderId: uid || socket.id,
+        senderName: member?.name || 'Member',
+        avatarId: member?.avatarId || 'nian',
+        isSpectator: Boolean(raw.isSpectator),
+        text,
+        createdAt: nowMs,
+      });
+    });
+
     socket.on(
       'board:authorize-edit',
       (

@@ -226,3 +226,69 @@ export class LofiChillPlayer {
     }
   }
 }
+
+export type RefluxSoundKind = 'clink' | 'shuffle' | 'card' | 'reflux' | 'overkill' | 'coin';
+
+/**
+ * Synthesized tavern audio effects for Pandemonium Reflux (zero external audio files).
+ */
+export function playRefluxSound(kind: RefluxSoundKind): void {
+  if (!isSoundEnabled()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const tone = (
+    freq: number,
+    endFreq: number,
+    offset: number,
+    dur: number,
+    type: OscillatorType = 'sine',
+    gainPeak = 0.08
+  ) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now + offset);
+    if (endFreq !== freq) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + offset + dur);
+    }
+    gain.gain.setValueAtTime(0.0001, now + offset);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + offset + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + offset);
+    osc.stop(now + offset + dur + 0.02);
+  };
+
+  switch (kind) {
+    case 'clink':
+      tone(1560, 1480, 0, 0.18, 'sine', 0.07);
+      tone(2340, 2220, 0.01, 0.14, 'triangle', 0.045);
+      break;
+    case 'shuffle':
+      tone(280, 520, 0, 0.08, 'triangle', 0.05);
+      tone(340, 620, 0.11, 0.08, 'triangle', 0.05);
+      tone(420, 740, 0.22, 0.09, 'triangle', 0.055);
+      break;
+    case 'card':
+      tone(520, 780, 0, 0.09, 'triangle', 0.06);
+      tone(780, 1040, 0.07, 0.14, 'sine', 0.05);
+      break;
+    case 'reflux':
+      tone(260, 78, 0, 0.42, 'sawtooth', 0.075);
+      tone(180, 64, 0.1, 0.36, 'square', 0.04);
+      break;
+    case 'overkill':
+      tone(440, 110, 0, 0.5, 'sawtooth', 0.08);
+      tone(880, 1320, 0.08, 0.24, 'triangle', 0.06);
+      tone(1174, 1760, 0.22, 0.32, 'sine', 0.065);
+      break;
+    case 'coin':
+      tone(987.77, 987.77, 0, 0.09, 'sine', 0.07);
+      tone(1318.51, 1318.51, 0.08, 0.22, 'sine', 0.075);
+      break;
+  }
+}
+

@@ -102,7 +102,9 @@ import { COUPLE_EMBRACE_SPRITE } from '../data/chibiRoster';
 import type { WorldSpatialStore } from '../utils/worldSpatialStore';
 import { BoardSignageStructures } from './BoardSignageStructures';
 import { HuyNpcStation } from './HuyNpcStation';
+import { PandemoniumPortal } from './PandemoniumPortal';
 import { VipShopNpc } from './VipShopNpc';
+import type { RefluxEntryIntent, RefluxLiveSummary } from '../game/drunkenRefluxTypes';
 import type { ShapeToolDefaults, TextToolDefaults } from './CanvaObjectToolbar';
 import { ChibiAnimeActor } from './ChibiAnimeActor';
 import { ExpeditionRiftPortal } from './ExpeditionRiftPortal';
@@ -129,6 +131,8 @@ interface WhiteboardStageProps {
   infoCenter?: InfoCenterNotice | null;
   canEditInfoCenter?: boolean;
   onOpenEditInfoCenter?: () => void;
+  refluxLiveSummary?: RefluxLiveSummary | null;
+  onOpenRefluxArena?: (intent: RefluxEntryIntent) => void;
   onOpenPlayerMenu?: (userId: string, x: number, y: number) => void;
   tool: ToolMode;
   activeShapeKind: GeometricShapeKind;
@@ -606,6 +610,8 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
   infoCenter = null,
   canEditInfoCenter = false,
   onOpenEditInfoCenter,
+  refluxLiveSummary = null,
+  onOpenRefluxArena,
   tool,
   activeShapeKind,
   activeCustomShapePreset = 'freeform',
@@ -2639,6 +2645,10 @@ export const WhiteboardStage: React.FC<WhiteboardStageProps> = React.memo(({
         />
         <HuyNpcStation />
         <VipShopNpc />
+        <PandemoniumPortal
+          liveSummary={refluxLiveSummary}
+          onEnter={onOpenRefluxArena}
+        />
 
         {/* Secret Spatial Rift at bottom-right corner border (Public rooms only, stealth glitch hint) */}
         {isPublicRoom && onEnterSpatialRift && (
