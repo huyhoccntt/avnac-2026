@@ -394,3 +394,70 @@ test('Spectator join/leave, host handoff, buildLiveSummary, and realtimeProtocol
   assert.equal(chat?.broadcastEvent, 'reflux:chat');
   assert.equal(chat?.localEchoEvent, 'reflux:chat');
 });
+
+test('Solo rework: player controls every turn offer/pick while Em Femi only drinks remaining glass(es)', () => {
+  const rng = seqRng([0.25, 0.75, 0.4, 0.9]);
+  let s = createRefluxLobby({
+    matchId: 'solo_player_only',
+    roomId: 'ANVA-PUBLIC',
+    host: { id: 'p1', name: 'Huy', avatarId: 'nian' },
+    mode: 'solo',
+    soloLevel: 1,
+    now: 2000,
+  });
+  s = startMatch(s, rng, 2001);
+  // Make sure Femme Soule starts with empty hand so we can assert no cards are granted to her
+  s = {
+    ...s,
+    seats: s.seats.map((seat) => (seat.isBoss ? { ...seat, hand: [] } : seat)),
+  };
+
+  assert.equal(s.activeSeatKey, 'A-0');
+  assert.equal(s.targetSeatKey, 'B-0');
+  assert.equal(computeNextBotAction(s, rng), null);
+
+  // Turn 1: non-KO pick
+  s = finishShuffle(lockInOfferedDrinks(s, 'p1', rng, 2002), 2003);
+  s = withGlasses(s, [2, 4, 2]);
+  s = pickShotGlass(s, 'p1', 0, rng, 2004);
+  assert.equal(s.phase, 'resolve');
+  assert.match(s.lastResolution?.headlineVi ?? '', /Em Femi chọn ly #/);
+  assert.equal(s.seats.find((seat) => seat.isBoss)?.hand.length, 0);
+  assert.equal(
+    s.lastResolution?.cardsGranted.some((c) => c.seatKey === 'B-0'),
+    false
+  );
+
+  // Advance -> STILL player's turn (A-0), never Femme Soule's turn
+  s = advanceAfterResolve(s, rng, 2005);
+  assert.equal(s.phase, 'offer');
+  assert.equal(s.activeSeatKey, 'A-0');
+  assert.equal(s.targetSeatKey, 'B-0');
+  assert.equal(computeNextBotAction(s, rng), null);
+
+  // Turn 2: non-KO pick with Bell of Confusion -> Femme drinks 2 remaining glasses
+  s = finishShuffle(lockInOfferedDrinks(s, 'p1', rng, 2006), 2007);
+  s = withGlasses(s, [0, 3, 2]);
+  s = {
+    ...s,
+    seats: s.seats.map((seat) =>
+      seat.seatKey === 'A-0'
+        ? {
+            ...seat,
+            intoxication: Math.max(seat.intoxication, 6),
+            hand: [...seat.hand, { instanceId: 'bell_solo', cardId: 'bell_of_confusion' }],
+          }
+        : seat
+    ),
+  };
+  s = playDeceptionCard(s, 'p1', 'bell_solo', undefined, rng, 2008);
+  s = pickShotGlass(s, 'p1', 0, rng, 2009);
+  assert.equal(s.lastResolution?.targetRawAbv, 5);
+  assert.equal(s.seats.find((seat) => seat.isBoss)?.hand.length, 0);
+
+  // Advance again -> STILL A-0
+  s = advanceAfterResolve(s, rng, 2010);
+  assert.equal(s.activeSeatKey, 'A-0');
+  assert.equal(s.targetSeatKey, 'B-0');
+});
+

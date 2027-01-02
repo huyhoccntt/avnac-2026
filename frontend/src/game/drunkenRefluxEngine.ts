@@ -844,7 +844,7 @@ function resolveTurnGlasses(
       target.drinksTaken += 1;
       target.xpEarned += g.abv;
       const cardId = DRINK_CATALOG[g.drinkId].grantsCard;
-      if (addCardToSeatHand(target, cardId, handLimit, rng)) {
+      if (!target.isBoss && addCardToSeatHand(target, cardId, handLimit, rng)) {
         cardsGranted.push({ seatKey: target.seatKey, cardId });
       }
       outcomes.push({
@@ -891,8 +891,16 @@ function resolveTurnGlasses(
     active.coins += 3;
   }
 
-  let headlineVi = `Cạn ly! ${active.name} +${activeDelta} · ${target.name} +${targetDelta}`;
-  let headlineEn = `Cheers! ${active.name} +${activeDelta} · ${target.name} +${targetDelta}`;
+  const pIdx = activePickedIndices.map((idx) => `#${idx + 1}`).join(', ');
+  const tIdx = targetPickedIndices.map((idx) => `#${idx + 1}`).join(', ');
+  let headlineVi =
+    state.mode === 'solo' && pIdx && tIdx
+      ? `Cạn ly! Bạn uống ly ${pIdx} (+${activeDelta}) · Em Femi chọn ly ${tIdx} uống (+${targetDelta})`
+      : `Cạn ly! ${active.name} +${activeDelta} · ${target.name} +${targetDelta}`;
+  let headlineEn =
+    state.mode === 'solo' && pIdx && tIdx
+      ? `Cheers! You drank ${pIdx} (+${activeDelta}) · Femme picked ${tIdx} (+${targetDelta})`
+      : `Cheers! ${active.name} +${activeDelta} · ${target.name} +${targetDelta}`;
 
   if (isDraw) {
     headlineVi = 'HÒA! Cả hai cùng say ngất — Đấu lại ván này!';
@@ -1298,9 +1306,10 @@ export function advanceAfterResolve(
       };
     }
 
-    // Alternate player <-> Femme Soule
-    const nextActive = state.activeSeatKey === player.seatKey ? boss : player;
-    const nextTarget = nextActive.seatKey === player.seatKey ? boss : player;
+    // In Solo mode, ONLY the player controls offer / lock-in / card play / first shot pick.
+    // Femme Soule never gets a separate active turn — she only picks from remaining glass(es) to drink.
+    const nextActive = player;
+    const nextTarget = boss;
     return {
       ...state,
       phase: 'offer',
@@ -1556,6 +1565,7 @@ export function computeNextBotAction(
   state: RefluxMatchState,
   rng: () => number = Math.random
 ): RefluxClientAction | null {
+  if (state.mode === 'solo') return null;
   const activeSeat = state.seats.find((s) => s.seatKey === state.activeSeatKey);
   if (!activeSeat || !activeSeat.isBot) return null;
 

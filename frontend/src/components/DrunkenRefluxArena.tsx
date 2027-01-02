@@ -10,6 +10,7 @@ import {
   Flame,
   LogOut,
   MessageSquare,
+  Music,
   RefreshCw,
   Send,
   Shield,
@@ -50,7 +51,7 @@ import {
   type RefluxUserIdentity,
 } from '../game/drunkenRefluxTypes';
 import { useLanguage } from '../i18n/LanguageContext';
-import { isSoundEnabled, playRefluxSound, setSoundEnabled } from '../utils/soundFx';
+import { isSoundEnabled, PandemoniumMusicPlayer, playRefluxSound, setSoundEnabled } from '../utils/soundFx';
 import { getTransparentSpriteUrl } from '../utils/spriteCutout';
 
 interface SocketEmitterLike {
@@ -138,6 +139,9 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
   const [chatInput, setChatInput] = useState('');
   const [cheers, setCheers] = useState<RefluxCheerBurst[]>([]);
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
+  const [musicOn, setMusicOn] = useState<boolean>(true);
+  const [revealReady, setRevealReady] = useState<boolean>(false);
+  const musicRef = useRef<PandemoniumMusicPlayer | null>(null);
   const [shakeActive, setShakeActive] = useState(false);
   const [femmeSprites, setFemmeSprites] = useState<Record<string, string>>({
     toast: FEMME_SOULE_REFLUX_SPRITES.toast,
@@ -358,7 +362,76 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
     return () => window.clearInterval(id);
   }, [open, matchState?.hostId, matchState?.matchId, selfUser.id, socket]);
 
-  // Sound effects & dramatic screen shake on phase transitions
+  // Dedicated Pandemonium Bar soundtrack lifecycle (auto-plays on open, stops cleanly on exit)
+  useEffect(() => {
+    if (!open) {
+      musicRef.current?.stop();
+      musicRef.current = null;
+      return;
+    }
+    const player = new PandemoniumMusicPlayer();
+    player.setMuted(!musicOn);
+    player.start();
+    musicRef.current = player;
+    return () => {
+      player.stop();
+      if (musicRef.current === player) musicRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    musicRef.current?.setMuted(!musicOn);
+  }, [musicOn]);
+
+  useEffect(() => {
+    if (!open || !matchState) return;
+    const anyHighIntox = matchState.seats.some(
+      (s) => !s.knockedOut && s.intoxication / Math.max(1, s.maxIntoxication) >= 0.7
+    );
+    if (matchState.phase === 'lobby' || matchState.phase === 'shop') {
+      musicRef.current?.setIntensity('lobby');
+    } else if (anyHighIntox) {
+      musicRef.current?.setIntensity('tension');
+    } else {
+      musicRef.current?.setIntensity('normal');
+    }
+  }, [open, matchState]);
+
+  // 2-stage dramatic reveal timer in resolve phase
+  useEffect(() => {
+    if (!open || matchState?.phase !== 'resolve') {
+      setRevealReady(false);
+      return;
+    }
+    setRevealReady(false);
+    const timer = window.setTimeout(() => setRevealReady(true), 620);
+    return () => window.clearTimeout(timer);
+  }, [open, matchState?.phase, matchState?.turnNumber, matchState?.round]);
+
+  // Space / Enter quick advance in Solo resolve phase once revealReady
+  useEffect(() => {
+    if (!open || !matchState || matchState.mode !== 'solo' || matchState.phase !== 'resolve' || !revealReady) {
+      return;
+    }
+    if (matchState.hostId !== selfUser.id) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        const cur = matchStateRef.current;
+        if (cur && cur.phase === 'resolve' && cur.hostId === selfUser.id) {
+          broadcastState(applyClientAction(cur, { type: 'advance' }, selfUser));
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, matchState, revealReady, selfUser, broadcastState]);
+
+    // Sound effects & dramatic screen shake on phase transitions
   useEffect(() => {
     if (!matchState) return;
     const prev = lastPhaseRef.current;
@@ -701,7 +774,10 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
       className={`fixed inset-0 z-[11500] flex flex-col bg-[radial-gradient(ellipse_at_top,#2D0B3B_0%,#13051E_52%,#07020D_100%)] text-white overflow-hidden select-none ${
         shakeActive ? 'reflux-shake' : ''
       }`}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        musicRef.current?.ensureUnlocked();
+      }}
       onClick={(e) => e.stopPropagation()}
     >
       {/* Floating Spectator Cheers */}
@@ -815,6 +891,25 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
           >
             <MessageSquare className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{t('Log & Chat', 'Log & Chat')}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="reflux-music-toggle-btn"
+            onClick={() => {
+              musicRef.current?.ensureUnlocked();
+              setMusicOn((v) => !v);
+            }}
+            className={`h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
+              musicOn
+                ? 'border-fuchsia-400/50 bg-fuchsia-950/60 text-fuchsia-200 hover:bg-fuchsia-900/70'
+                : 'border-white/20 bg-white/5 text-slate-400 hover:bg-white/15'
+            }`}
+            title={musicOn ? t('Tắt nhạc quán', 'Mute Bar Music') : t('Bật nhạc quán', 'Unmute Bar Music')}
+            aria-label={musicOn ? t('Tắt nhạc quán', 'Mute Bar Music') : t('Bật nhạc quán', 'Unmute Bar Music')}
+          >
+            <Music className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{musicOn ? t('Nhạc Quán', 'BGM ON') : t('Tắt nhạc', 'BGM OFF')}</span>
           </button>
 
           <button
@@ -1096,10 +1191,115 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
           {/* ACTIVE ARENA VIEW */}
           {matchState && matchState.phase !== 'lobby' && (
             <>
-              {/* Upper Team / Femme Soule Showcase */}
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                {upperSeats.map((s) => renderSeatCard(s, true))}
-              </div>
+              {/* Upper Team / Solo Femme Soule Heroine Showcase */}
+              {matchState.mode === 'solo' && upperSeats[0] ? (
+                (() => {
+                  const boss = upperSeats[0];
+                  const pct = Math.min(100, Math.round((boss.intoxication / Math.max(1, boss.maxIntoxication)) * 100));
+                  const portrait =
+                    matchState.phase === 'resolve' && matchState.lastResolution?.targetKo
+                      ? femmeSprites.drunk ?? FEMME_SOULE_REFLUX_SPRITES.drunk
+                      : matchState.phase === 'offer'
+                        ? femmeSprites.coin ?? FEMME_SOULE_REFLUX_SPRITES.coin
+                        : getSeatAvatarSrc(boss, femmeSprites);
+                  const quote = (() => {
+                    if (matchState.phase === 'offer') {
+                      return t(
+                        'Bạn chọn rượu đi cưng~ Xáo xong em Femi sẽ chọn ly còn lại uống cùng!',
+                        'Pick the drinks, darling~ After shuffling, I will drink from what you leave!'
+                      );
+                    }
+                    if (matchState.phase === 'shuffle') {
+                      return t(
+                        'Uống cho tới khi trào linh hồn nhé… ly đang xáo đấy!',
+                        'Drink till a soul spills… watch the glasses shuffle!'
+                      );
+                    }
+                    if (matchState.phase === 'pick') {
+                      return t(
+                        'Bạn chọn ly trước đi~ Ly còn lại cứ để em Femi lo!',
+                        'You choose first, darling~ Leave the rest to me!'
+                      );
+                    }
+                    if (matchState.phase === 'resolve') {
+                      if (!revealReady) {
+                        return t('Hì hì… để em Femi bốc ly còn lại uống thử nào~', 'Hehe… picking my shot from the rest~');
+                      }
+                      if (matchState.lastResolution?.targetOverkill) {
+                        return t('Áaa!! Nặng quá… em Femi trào linh hồn mất rồi!!', 'Aah!! Too strong… I spilled my soul!!');
+                      }
+                      if (matchState.lastResolution?.targetKo) {
+                        return t('Ư… say mèm rồi… cưng thắng màn này đấy…', 'Ugh… blacked out… you win this round…');
+                      }
+                      if (matchState.lastResolution?.activeKo) {
+                        return t('Chưa gì đã gục rồi sao cưng~? Cạn tiếp đi!', 'Blacked out already, darling~?');
+                      }
+                      return t('Chà… cũng phê đấy! Dọn 3 ly tiếp theo đi cưng~', 'Mmm… that hits nice! Deal the next 3 shots~');
+                    }
+                    if (matchState.phase === 'shop') {
+                      return t('Hừm… ghé tiệm linh hồn rồi đấu tiếp màn sau nha~', 'Visit the soul shop, then come back for more~');
+                    }
+                    return t('Cạn ly lần nữa nào, cưng~', 'One more round, darling~');
+                  })();
+
+                  return (
+                    <div
+                      data-testid="reflux-femme-hero-card"
+                      className="mx-auto w-full max-w-2xl rounded-3xl border border-rose-500/45 bg-[linear-gradient(135deg,rgba(52,10,42,0.92),rgba(21,5,32,0.95))] p-3.5 sm:p-4 shadow-[0_14px_38px_rgba(244,63,94,0.22)] flex flex-col sm:flex-row items-center gap-4"
+                    >
+                      <div className="relative shrink-0">
+                        <img
+                          src={portrait}
+                          alt="Femme Soule"
+                          draggable={false}
+                          className={`h-24 w-24 sm:h-28 sm:w-28 rounded-2xl bg-black/35 object-contain p-1 border border-rose-400/40 shadow-[0_0_24px_rgba(244,63,94,0.35)] ${
+                            boss.knockedOut || pct >= 80 ? 'animate-pulse' : ''
+                          }`}
+                        />
+                        <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-gradient-to-r from-rose-600 to-purple-600 px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-wider shadow">
+                          {t(`Màn ${matchState.round}`, `Round ${matchState.round}`)}
+                        </span>
+                      </div>
+                      <div className="flex-1 min-w-0 w-full space-y-2 text-center sm:text-left">
+                        <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm sm:text-base font-black text-rose-200">
+                              Femme Soule <span className="text-xs font-semibold text-amber-300">(Em Femi)</span>
+                            </h3>
+                            <p className="text-[10.5px] text-violet-200/75">
+                              {t('Chỉ uống ly còn lại sau khi bạn chọn', 'Only drinks from the glass(es) you leave')}
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-black/50 border border-rose-400/40 px-2.5 py-0.5 text-xs font-black text-rose-200">
+                            🍺 {boss.intoxication} / {boss.maxIntoxication}
+                          </span>
+                        </div>
+                        <div className="h-3 w-full overflow-hidden rounded-full bg-black/60 border border-white/15">
+                          <div
+                            className="h-full rounded-full transition-all duration-500 reflux-liquid-bar"
+                            style={{
+                              width: `${pct}%`,
+                              background:
+                                pct >= 80
+                                  ? 'linear-gradient(90deg, #F43F5E, #A855F7)'
+                                  : pct >= 50
+                                    ? 'linear-gradient(90deg, #F59E0B, #F43F5E)'
+                                    : 'linear-gradient(90deg, #EC4899, #9333EA)',
+                            }}
+                          />
+                        </div>
+                        <div className="relative rounded-xl border border-rose-300/30 bg-black/40 px-3 py-1.5 text-xs font-semibold text-rose-100 italic">
+                          “{quote}”
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {upperSeats.map((s) => renderSeatCard(s, true))}
+                </div>
+              )}
 
               {/* Center Bar Counter */}
               <div className="mx-auto w-full max-w-3xl rounded-3xl border border-amber-400/35 bg-[linear-gradient(180deg,rgba(44,14,56,0.88),rgba(20,5,28,0.94))] p-4 sm:p-5 shadow-[0_18px_50px_rgba(0,0,0,0.6)] space-y-4">
@@ -1141,6 +1341,7 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                     <div className="grid grid-cols-3 gap-3">
                       {matchState.offeredDrinkIds.map((drinkId, idx) => {
                         const d = DRINK_CATALOG[drinkId];
+                        const grantedCard = DECEPTION_CARD_CATALOG[d.grantsCard];
                         return (
                           <div
                             key={`${drinkId}-${idx}`}
@@ -1156,6 +1357,13 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                               style={{ backgroundColor: `${d.color}30`, color: d.color }}
                             >
                               {d.abv} ABV
+                            </span>
+                            <span
+                              className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[9.5px] font-bold text-violet-100"
+                              title={t(grantedCard.descVi, grantedCard.descEn)}
+                            >
+                              <span>{grantedCard.icon}</span>
+                              <span>{t(grantedCard.nameVi, grantedCard.nameEn)}</span>
                             </span>
                           </div>
                         );
@@ -1307,60 +1515,94 @@ export const DrunkenRefluxArena: React.FC<DrunkenRefluxArenaProps> = ({
                   </div>
                 )}
 
-                {/* RESOLVE PHASE */}
+                {/* RESOLVE PHASE (2-stage dramatic reveal) */}
                 {matchState.phase === 'resolve' && matchState.lastResolution && (
                   <div className="space-y-4 text-center">
-                    <div
-                      className={`text-base sm:text-lg font-black ${
-                        matchState.lastResolution.targetOverkill
-                          ? 'text-amber-300'
-                          : matchState.lastResolution.targetKo || matchState.lastResolution.activeKo
-                            ? 'text-rose-400'
-                            : 'text-white'
-                      }`}
-                    >
-                      {t(matchState.lastResolution.headlineVi, matchState.lastResolution.headlineEn)}
-                    </div>
+                    {!revealReady ? (
+                      <>
+                        <div className="text-sm sm:text-base font-black text-amber-200 animate-pulse">
+                          {matchState.mode === 'solo'
+                            ? t(
+                                `🥂 Bạn chọn Ly ${matchState.turnModifiers.pickedGlassIndices.map((i) => `#${i + 1}`).join(', ') || '—'} · Em Femi đang chọn ly còn lại uống...`,
+                                `🥂 You picked ${matchState.turnModifiers.pickedGlassIndices.map((i) => `#${i + 1}`).join(', ') || '—'} · Femme is picking her shot...`
+                              )
+                            : t(
+                                `🥂 ${matchState.lastResolution.activeName} & ${matchState.lastResolution.targetName} đang cạn ly...`,
+                                `🥂 ${matchState.lastResolution.activeName} & ${matchState.lastResolution.targetName} are taking shots...`
+                              )}
+                        </div>
+                        <div className="grid grid-cols-3 gap-3">
+                          {matchState.lastResolution.glasses.map((out) => (
+                            <div
+                              key={out.glassIndex}
+                              className="rounded-2xl border border-rose-400/45 bg-black/50 p-4 flex flex-col items-center gap-1.5 reflux-glass-shuffle"
+                              style={{ animationDelay: `${out.glassIndex * 80}ms` }}
+                            >
+                              <span className="text-3xl">{out.smashed ? '💥' : '🥃'}</span>
+                              <span className="text-xs font-bold text-rose-200">#{out.glassIndex + 1}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div
+                          className={`text-base sm:text-lg font-black ${
+                            matchState.lastResolution.targetOverkill
+                              ? 'text-amber-300'
+                              : matchState.lastResolution.targetKo || matchState.lastResolution.activeKo
+                                ? 'text-rose-400'
+                                : 'text-white'
+                          }`}
+                        >
+                          {t(matchState.lastResolution.headlineVi, matchState.lastResolution.headlineEn)}
+                        </div>
 
-                    <div className="grid grid-cols-3 gap-3">
-                      {matchState.lastResolution.glasses.map((out) => {
-                        const d = DRINK_CATALOG[out.drinkId];
-                        return (
-                          <div
-                            key={out.glassIndex}
-                            className={`rounded-2xl border p-3 flex flex-col items-center gap-1 ${
-                              out.drankBySeatKey
-                                ? 'border-amber-400/70 bg-amber-950/30'
-                                : 'border-white/10 bg-black/35 opacity-60'
-                            }`}
+                        <div className="grid grid-cols-3 gap-3">
+                          {matchState.lastResolution.glasses.map((out) => {
+                            const d = DRINK_CATALOG[out.drinkId];
+                            return (
+                              <div
+                                key={out.glassIndex}
+                                className={`rounded-2xl border p-3 flex flex-col items-center gap-1 ${
+                                  out.drankBySeatKey
+                                    ? 'border-amber-400/70 bg-amber-950/30'
+                                    : 'border-white/10 bg-black/35 opacity-60'
+                                }`}
+                              >
+                                <span className="text-2xl">{out.smashed ? '💥' : d.icon}</span>
+                                <span className="text-[11px] font-bold text-white">{t(d.nameVi, d.nameEn)}</span>
+                                <span className="text-[11px] font-black text-rose-300">
+                                  {out.abv} ABV {out.multiplied ? '(×2)' : ''}
+                                </span>
+                                <span className="text-[10px] font-semibold text-amber-200">
+                                  {out.smashed
+                                    ? t('Đập vỡ', 'Smashed')
+                                    : out.drankByName
+                                      ? `← ${out.drankByName}`
+                                      : t('Bỏ lại', 'Leftover')}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {isHost && (
+                          <button
+                            type="button"
+                            data-testid="reflux-next-turn-btn"
+                            onClick={() => dispatchAction({ type: 'advance' })}
+                            className="h-9 px-5 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 text-xs font-black cursor-pointer"
                           >
-                            <span className="text-2xl">{out.smashed ? '💥' : d.icon}</span>
-                            <span className="text-[11px] font-bold text-white">{t(d.nameVi, d.nameEn)}</span>
-                            <span className="text-[11px] font-black text-rose-300">
-                              {out.abv} ABV {out.multiplied ? '(×2)' : ''}
+                            <span>
+                              {matchState.mode === 'solo'
+                                ? t('Ván tiếp theo (Space)', 'Next Round (Space)')
+                                : t('Tiếp tục', 'Next Turn')}
                             </span>
-                            <span className="text-[10px] font-semibold text-amber-200">
-                              {out.smashed
-                                ? t('Đập vỡ', 'Smashed')
-                                : out.drankByName
-                                  ? `← ${out.drankByName}`
-                                  : t('Bỏ lại', 'Leftover')}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {isHost && (
-                      <button
-                        type="button"
-                        data-testid="reflux-next-turn-btn"
-                        onClick={() => dispatchAction({ type: 'advance' })}
-                        className="h-9 px-5 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 text-xs font-black cursor-pointer"
-                      >
-                        <span>{t('Tiếp tục', 'Next Turn')}</span>
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
+                            <ChevronRight className="h-4 w-4" />
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 )}
