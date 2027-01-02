@@ -18,6 +18,7 @@ interface IpHitRecord {
 
 const SAFE_APP_PREFIXES = [
   '/api/',
+  '/anva-fonts/',
   '/socket.io/',
   '/assets/',
   '/sprites/',

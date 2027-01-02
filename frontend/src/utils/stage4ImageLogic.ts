@@ -18,7 +18,7 @@ export interface ImageModerationRecord {
   hearts: Map<string, string>;
   /** Set of userIds currently voting to delete this image. */
   deleteVoters: Set<string>;
-  /** Per-voter ballot weights (e.g., NÔTRI = 2 votes, regular = 1 vote). */
+  /** Per-voter ballot weights (e.g., NOTRI = 2 votes, regular = 1 vote). */
   deleteVoterWeights?: Map<string, number>;
   /** Epoch ms when the 60s delete countdown finishes, or null if inactive. */
   deleteCountdownEndsAt: number | null;

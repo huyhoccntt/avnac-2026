@@ -15,9 +15,12 @@ import {
   Navigation,
   RefreshCw,
   Sparkles,
+  Shuffle,
   Users,
 } from 'lucide-react';
-import { getChibiById, getReactionsForCharacter } from '../data/chibiRoster';
+import { getChibiById } from '../data/chibiRoster';
+import { REACTION_OPTIONS } from '../data/reactions';
+import { getCachedTransparentSpriteUrl, getTransparentSpriteUrl } from '../utils/spriteCutout';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   CameraState,
@@ -30,6 +33,10 @@ import { getIdleMeta, getIdleVariantsForCharacter } from '../utils/chibiIdleMach
 
 const EN_IDLE_LABELS: Record<IdleAnimationKind, string> = {
   calmBreathe: 'Gentle Sway',
+  sit: 'Sit',
+  kick: 'High Kick',
+  vacuum: 'Vacuum',
+  rage: 'Furious',
   handsOnHips: 'Hands on Hips',
   scratchHead: 'Scratch Head',
   stretchYawn: 'Stretch',
@@ -85,6 +92,12 @@ const EN_IDLE_LABELS: Record<IdleAnimationKind, string> = {
   mikuDonut: 'Glazed Donut',
   mikuExcited: 'Joy Hop ><',
   mikuTease: 'Playful Wink',
+  hoshinoHeart: 'Hoshino Heart',
+  hoshinoShield: 'Iron Horus Shield',
+  hoshinoUhe: 'Uhe~ Nap',
+  hoshinoWhale: 'Whale Plush',
+  duoSuper: 'Super Aura',
+  duoSuperFlex: 'Super Flex',
 };
 
 /**
@@ -579,6 +592,21 @@ const PoseGlyphIcon: React.FC<{ kind: IdleAnimationKind; className?: string }> =
   }
 };
 
+// Reuse the actor's cutout cache so sheet crops and transparent sprites match the board.
+function PosePreview({ src, kind }: { src?: string; kind: IdleAnimationKind }) {
+  const [preview, setPreview] = useState(() => src && getCachedTransparentSpriteUrl(src));
+  useEffect(() => {
+    if (!src) return;
+    let active = true;
+    getTransparentSpriteUrl(src).then(url => { if (active) setPreview(url); });
+    return () => { active = false; };
+  }, [src]);
+  if (kind === 'calmBreathe') return <Shuffle className="h-5 w-5" aria-hidden="true" />;
+  return preview
+    ? <img src={preview} alt="" draggable={false} className="h-10 w-10 object-contain" />
+    : <PoseGlyphIcon kind={kind} className="h-5 w-5" />;
+}
+
 /**
  * Minimalist Lucide-style 6-Pointed Star (Hexagram) SVG icon for Summon / Teleport.
  */
@@ -742,7 +770,17 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const teleportSecLeft = Math.max(0, Math.ceil((teleportCooldownUntil - nowTs) / 1000));
   const otherParticipants = roomUsers.filter((u) => u.id !== selfId);
 
-  const idleMeta = getIdleMeta(idleVariant);
+  const poseLabelFor = (kind: IdleAnimationKind) => {
+    if (selfAvatarId === 'shizuku') {
+      if (kind === 'inspectBoard') return t('Chỉnh kính', 'Adjust glasses');
+      if (kind === 'scratchHead') return t('Thắc mắc', 'Wonder');
+      if (kind === 'angry') return t('Hứ!', 'Hmph!');
+    }
+    if (selfAvatarId === 'usagi_lady' && kind === 'usagiYaha') return t('Chó bóng bay', 'Balloon pup');
+    if (kind === 'calmBreathe') return t('Tự động', 'Auto');
+    return isEn ? EN_IDLE_LABELS[kind] : getIdleMeta(kind).shortLabel;
+  };
+  const idleLabel = poseLabelFor(idleVariant);
   const activeChar = getChibiById(selfAvatarId);
   const availableIdles = getIdleVariantsForCharacter(selfAvatarId);
 
@@ -774,7 +812,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           role="region"
           data-testid="pose-picker-menu"
           aria-label={t('Chọn trạng thái', 'Select pose')}
-          className="mb-2 pointer-events-auto bg-white border border-slate-200 shadow-xl p-2.5"
+          className="mb-2 pointer-events-auto bg-white border border-slate-300 shadow-[2px_2px_0_#2563EB] p-2.5"
         >
           <div className="flex items-center justify-between gap-3 mb-2 px-0.5">
             <span className="font-display text-xs font-bold text-[#111827]">
@@ -796,7 +834,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           <div className="grid grid-cols-5 gap-1.5">
             {availableIdles.map((variant) => {
               const isActive = idleVariant === variant.id;
-              const poseLabel = isEn ? EN_IDLE_LABELS[variant.id] ?? variant.shortLabel : variant.shortLabel;
+              const poseLabel = poseLabelFor(variant.id);
+              const preview = activeChar.poseThumbnails?.[variant.id] ?? activeChar.poseSprites?.[variant.id];
               return (
                 <button
                   key={variant.id}
@@ -808,11 +847,11 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   title={poseLabel}
                   className={`group relative h-11 w-11 border transition-colors flex items-center justify-center ${
                     isActive
-                      ? 'bg-[#111827] text-[#FACC15] border-[#111827]'
+                      ? 'bg-blue-50 text-blue-700 border-[#2563EB] ring-1 ring-inset ring-[#2563EB]'
                       : 'bg-slate-50/70 text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-[#111827]'
                   }`}
                 >
-                  <PoseGlyphIcon kind={variant.id} className="h-5 w-5" />
+                  <PosePreview key={preview ?? variant.id} kind={variant.id} src={preview} />
                   <DockTooltip label={poseLabel} />
                 </button>
               );
@@ -877,8 +916,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             setShowMagicMenu(false);
           }}
           aria-expanded={showIdleMenu}
-          aria-label={t(`Trạng thái nhân vật (${idleMeta.label})`, `Character State (${idleMeta.label})`)}
-          title={t(`Trạng thái: ${idleMeta.label}`, `State: ${idleMeta.label}`)}
+          aria-label={t(`Trạng thái nhân vật (${idleLabel})`, `Character State (${idleLabel})`)}
+          title={t(`Trạng thái: ${idleLabel}`, `State: ${idleLabel}`)}
           className={`group relative h-9 w-9 flex items-center justify-center border transition-colors shrink-0 ${
             showIdleMenu
               ? 'bg-[#111827] text-[#FACC15] border-[#111827]'
@@ -889,7 +928,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             className="h-4 w-4 shrink-0"
             style={{ color: showIdleMenu ? '#FACC15' : activeChar.accentColor }}
           />
-          <DockTooltip label={t(`Trạng thái: ${idleMeta.shortLabel}`, `State: ${idleMeta.shortLabel}`)} />
+          <DockTooltip label={t(`Trạng thái: ${idleLabel}`, `State: ${idleLabel}`)} />
         </button>
 
         {/* 6-Pointed Star Magic Circle Summon & Teleport Anchor (Replaces "Đi theo") */}
@@ -1261,8 +1300,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               {spamCooldownSeconds}s
             </span>
           )}
-          {getReactionsForCharacter(selfAvatarId).map((rx) => {
-            const rxLabel = isEn ? rx.shortLabelEn ?? rx.shortLabel : rx.shortLabel;
+          {REACTION_OPTIONS.map((rx) => {
+            const rxLabel = isEn ? rx.shortLabelEn : rx.shortLabel;
             const isCoolingDown = spamCooldownSeconds > 0;
             return (
               <button
@@ -1279,17 +1318,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 }
                 className="group relative h-9 w-9 flex items-center justify-center text-slate-700 hover:bg-slate-100 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-all"
               >
-                {rx.emojiImage ? (
-                  <img
-                    src={rx.emojiImage}
-                    alt={rxLabel}
-                    referrerPolicy="no-referrer"
-                    className="h-7 w-7 object-contain select-none pointer-events-none transition-transform duration-150 group-hover:scale-125"
-                    draggable={false}
-                  />
-                ) : (
-                  <span style={{ color: rx.color }}>{getReactionIcon(rx.id, 'h-4 w-4')}</span>
-                )}
+                <span style={{ color: rx.color }}>{getReactionIcon(rx.id, 'h-4 w-4')}</span>
                 <DockTooltip
                   label={
                     isCoolingDown

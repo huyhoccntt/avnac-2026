@@ -243,7 +243,7 @@ test('musicResolver live playlist: extracts 50 tracks from Spotify playlist, gro
     sockets.push(s1);
     await waitEvent(s1, 'connect');
     const joinP = waitEvent(s1, 'room:state');
-    // 'Min' has Nôtri access to add room music
+    // 'Min' has NOTRI access to add room music
     s1.emit('room:join', {
       roomId: 'ANVA-PUBLIC',
       user: { name: 'Min', role: 'student', x: 2400, y: 2560, facing: 'right' },
@@ -320,7 +320,7 @@ test('musicResolver live playlist: extracts 50 tracks from Spotify playlist, gro
   }
 });
 
-test('NÔTRI 2x vote weight: evaluateSkipVotes counts NÔTRI voters as 2 votes', () => {
+test('NOTRI 2x vote weight: evaluateSkipVotes counts NOTRI voters as 2 votes', () => {
   assert.equal(getNotriVoteWeight('Min'), 1, 'Display names never grant paid membership');
   assert.equal(getNotriVoteWeight('GuestUser', { isNotri: true }), 2);
   assert.equal(getNotriVoteWeight('GuestUser', { isNotriPro: true }), 3);
@@ -332,7 +332,7 @@ test('NÔTRI 2x vote weight: evaluateSkipVotes counts NÔTRI voters as 2 votes',
     ['u_reg2', 1],
   ]);
 
-  // 3-member room requires 3 votes (>70%): 1 NÔTRI = 2/3, + 1 regular = 3/3
+  // 3-member room requires 3 votes (>70%): 1 NOTRI = 2/3, + 1 regular = 3/3
   const afterNotri = evaluateSkipVotes('trk_1', ['u_notri'], 3, 'active', weights);
   assert.equal(afterNotri.voterIds.length, 1);
   assert.equal(afterNotri.voteCount, 2);
@@ -345,7 +345,7 @@ test('NÔTRI 2x vote weight: evaluateSkipVotes counts NÔTRI voters as 2 votes',
   assert.equal(afterNotriPlusReg.ratio, 1);
 });
 
-test('Playlist auto-advance (track-ended + server timer) & live NÔTRI 2x vote weight across music, image, and stroke-group votes', { timeout: 35000 }, async () => {
+test('Playlist auto-advance (track-ended + server timer) & live NOTRI 2x vote weight across music, image, and stroke-group votes', { timeout: 35000 }, async () => {
   const probe = net.createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const pAddr = probe.address();
@@ -457,7 +457,7 @@ test('Playlist auto-advance (track-ended + server timer) & live NÔTRI 2x vote w
     assert.equal(afterTimerAutoAdvance.currentTrack.id, addRes.track.id);
     assert.equal(afterTimerAutoAdvance.currentTrack.playlistCurrentNumber, 3);
 
-    // 4. A NÔTRI vote counts as 2. One regular vote reaches the 3-vote threshold.
+    // 4. A NOTRI vote counts as 2. One regular vote reaches the 3-vote threshold.
     const afterNotriSkipVoteP = waitEvent<{ skipVote: any; currentTrack: any }>(sNotri, 'music:state');
     const vote1 = await new Promise<{ ok: boolean; skipped?: boolean }>((resolve) =>
       sNotri.emit('music:vote-skip', { trackId: addRes.track.id, scope: 'track' }, resolve)
@@ -465,16 +465,16 @@ test('Playlist auto-advance (track-ended + server timer) & live NÔTRI 2x vote w
     assert.equal(vote1.ok, true);
     assert.equal(vote1.skipped, false);
     const afterNotriSkipVote = await afterNotriSkipVoteP;
-    assert.equal(afterNotriSkipVote.skipVote.voteCount, 2, 'A verified NÔTRI membership counts as two votes');
+    assert.equal(afterNotriSkipVote.skipVote.voteCount, 2, 'A verified NOTRI membership counts as two votes');
     assert.equal(afterNotriSkipVote.skipVote.requiredVotes, 3);
 
     const vote2 = await new Promise<{ ok: boolean; skipped?: boolean }>((resolve) =>
       sBob.emit('music:vote-skip', { trackId: addRes.track.id, scope: 'track' }, resolve)
     );
     assert.equal(vote2.ok, true);
-    assert.equal(vote2.skipped, true, 'NÔTRI (2) plus regular (1) satisfies the three-vote threshold');
+    assert.equal(vote2.skipped, true, 'NOTRI (2) plus regular (1) satisfies the three-vote threshold');
 
-    // 5. Live NÔTRI 2x Vote Delete on Stroke Group in 4-member room (>70% = >2.8 -> 3 votes):
+    // 5. Live NOTRI 2x Vote Delete on Stroke Group in 4-member room (>70% = >2.8 -> 3 votes):
     //    Bob draws a stroke -> Min votes (2/4 = 50%) -> Charlie votes (3/4 = 75% > 70% starts countdown!)
     const strokeAckP = waitEvent(sNotri, 'stroke:add');
     sBob.emit('stroke:add', {
@@ -509,7 +509,7 @@ test('Playlist auto-advance (track-ended + server timer) & live NÔTRI 2x vote w
     assert.equal(sgVote2.state.deleteVoteRatio, 0.75);
     assert.ok(
       sgVote2.state.deleteCountdownEndsAt !== null,
-      'NÔTRI (2) + Regular (1) = 3/4 (75% > 70%) must start stroke-group delete countdown'
+      'NOTRI (2) + Regular (1) = 3/4 (75% > 70%) must start stroke-group delete countdown'
     );
   } finally {
     for (const s of sockets) s.disconnect();
@@ -731,4 +731,56 @@ test('SoundCloud live: resolves track & full hydrated playlist and plays/advance
     }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('parseMusicUrl & parseSpotifyEmbedPlaylistHtml support Spotify Artist links (intl-vi/artist/...)', () => {
+  const parsed = parseMusicUrl(
+    'https://open.spotify.com/intl-vi/artist/0wxxGaOimpL4nk3lpC0WGy?si=abc'
+  );
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.equal(parsed.platform, 'spotify');
+    assert.equal(parsed.spotifyKind, 'artist');
+    assert.equal(parsed.sourceId, '0wxxGaOimpL4nk3lpC0WGy');
+    assert.equal(parsed.canonicalUrl, 'https://open.spotify.com/artist/0wxxGaOimpL4nk3lpC0WGy');
+  }
+
+  const fakeNextData = JSON.stringify({
+    props: {
+      pageProps: {
+        state: {
+          data: {
+            entity: {
+              type: 'artist',
+              name: 'Superdou',
+              title: 'Superdou',
+              trackList: [
+                {
+                  uri: 'spotify:track:3NI0et0Frs0Bb0RDPGcaw1',
+                  title: 'Track One',
+                  subtitle: '',
+                  duration: 149560,
+                },
+                {
+                  uri: 'spotify:track:0izgfSO9ggf8h9ITmllFpW',
+                  title: 'Track Two',
+                  subtitle: 'Superdou, Friend',
+                  duration: 197560,
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  });
+  const html = `<!doctype html><html><body><script id="__NEXT_DATA__" type="application/json">${fakeNextData}</script></body></html>`;
+  const playlist = parseSpotifyEmbedPlaylistHtml(html);
+  assert.ok(playlist);
+  assert.equal(playlist.playlistName, 'Superdou');
+  assert.equal(playlist.tracks.length, 2);
+  assert.equal(playlist.tracks[0].title, 'Track One');
+  assert.equal(playlist.tracks[0].artist, 'Superdou');
+  assert.equal(playlist.tracks[1].artist, 'Superdou, Friend');
+  assert.equal(playlist.tracks[0].spotifyTrackId, '3NI0et0Frs0Bb0RDPGcaw1');
 });

@@ -36,6 +36,7 @@ ecosystem.config.*
 nginx*.conf
 *.service
 cloudflared*
+cloudflare/config.yml
 tunnel*.json
 
 # AI Studio internal metadata & uploaded chat attachments (NEVER commit to GitHub)
@@ -45,3 +46,6 @@ public/assets/aistudio/
 
 # Automated browser verification artifacts
 .playwright-cli/
+
+# Cloud Run tiny deploy staging folder
+cloud-run/.staging/

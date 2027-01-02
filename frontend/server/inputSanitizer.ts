@@ -1,12 +1,15 @@
+import { getReactionOptionById } from '../src/data/reactions.ts';
 import { DEFAULT_PUBLIC_ROOM_ID, normalizeRoomCode } from '../src/config/anvaConfig.ts';
 import type {
   BarrierZoneItem,
+  BoardImageMaskShape,
   BoardImageItem,
   NotriStyleConfig,
   ObjectLayerBand,
   ShapeItem,
   StrokeItem,
   StrokePoint,
+  TextShapeStyle,
   TextFontId,
   TextItem,
 } from '../src/types/board.ts';
@@ -25,21 +28,6 @@ const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0
 const SAFE_RELATIVE_ASSET_RE = /^\/assets\/[A-Za-z0-9._/-]+$/;
 const SAFE_PROTECTED_MEDIA_URL_RE = /^\/api\/media\/v\/[A-Za-z0-9_-]{12,48}$/;
 const SAFE_PROTECTED_ENVELOPE_RE = /^anva-media:v1:[A-Za-z0-9_-]+$/;
-
-const ALLOWED_REACTION_IDS = new Set([
-  'heart',
-  'idea',
-  'question',
-  'spark',
-  'wave',
-  'angry',
-  'miku_heart',
-  'miku_donut',
-  'miku_laugh',
-  'miku_wink',
-  'miku_plush',
-  'miku_angry',
-]);
 
 const ALLOWED_FONT_FAMILIES = new Set<TextFontId>([
   'harmony',
@@ -66,6 +54,15 @@ const ALLOWED_FONT_FAMILIES = new Set<TextFontId>([
   'mono',
   'serif',
 ]);
+
+const SAFE_ANVA_CUSTOM_FONT_RE = /^anva-font:[a-z0-9][a-z0-9_-]{0,95}$/;
+
+function isAllowedTextFontFamily(value: unknown): value is TextFontId {
+  return (
+    typeof value === 'string' &&
+    (ALLOWED_FONT_FAMILIES.has(value as TextFontId) || SAFE_ANVA_CUSTOM_FONT_RE.test(value))
+  );
+}
 
 const ALLOWED_TEXT_BACKGROUNDS = new Set<TextItem['background']>([
   'none',
@@ -102,6 +99,9 @@ const ALLOWED_SHAPE_STROKE_STYLES = new Set<NonNullable<ShapeItem['strokeStyle']
 ]);
 
 const ALLOWED_LAYER_BANDS = new Set<ObjectLayerBand>(['below-characters', 'above-characters']);
+const ALLOWED_IMAGE_MASK_SHAPES = new Set<BoardImageMaskShape>([
+  'none', 'square', 'rounded', 'circle', 'triangle', 'diamond', 'heart', 'star', 'hexagon', 'cloud',
+]);
 
 export function escapeHtml(raw: string): string {
   return raw
@@ -235,7 +235,7 @@ export function sanitizeReactionPayload(
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   const reactionId = typeof obj.reactionId === 'string' ? obj.reactionId.trim() : '';
-  if (!ALLOWED_REACTION_IDS.has(reactionId)) return null;
+  if (!getReactionOptionById(reactionId)) return null;
   const label = sanitizePlainText(obj.label, 32, { allowNewlines: false, trim: true }) || reactionId;
   const id =
     sanitizeIdentifierId(obj.id, 64) ||
@@ -260,8 +260,8 @@ export function sanitizeTextItemPayload(
   const id = sanitizeIdentifierId(item.id, 64);
   if (!id) return null;
 
-  const fontFamily = ALLOWED_FONT_FAMILIES.has(item.fontFamily as TextFontId)
-    ? (item.fontFamily as TextFontId)
+  const fontFamily = isAllowedTextFontFamily(item.fontFamily)
+    ? item.fontFamily
     : 'sans';
   const background = ALLOWED_TEXT_BACKGROUNDS.has(item.background as TextItem['background'])
     ? (item.background as TextItem['background'])
@@ -338,7 +338,7 @@ export function sanitizeImageItemPayload(
   const safeSrc = sanitizeSafeUrl(item.src, {
     allowDataImage: true,
     allowRelativeAsset: true,
-    maxLength: 8 * 1024 * 1024,
+    maxLength: 16 * 1024 * 1024,
   });
   if (!safeSrc) return null;
 
@@ -384,6 +384,16 @@ export function sanitizeImageItemPayload(
       item.borderRadius !== undefined
         ? sanitizeFiniteNumber(item.borderRadius, 0, 0, 200)
         : undefined,
+    mask: (() => {
+      if (!item.mask || typeof item.mask !== 'object') return undefined;
+      const rawMask = item.mask as Record<string, unknown>;
+      if (!ALLOWED_IMAGE_MASK_SHAPES.has(rawMask.shape as BoardImageMaskShape)) return undefined;
+      return {
+        shape: rawMask.shape as BoardImageMaskShape,
+        feather: sanitizeFiniteNumber(rawMask.feather, 0, 0, 24),
+        radialFade: sanitizeFiniteNumber(rawMask.radialFade, 0, 0, 100),
+      };
+    })(),
     isProArtwork: item.isProArtwork === true ? true : undefined,
   };
 }
@@ -421,6 +431,32 @@ export function sanitizeShapeItemPayload(
     return cleaned.length >= 3 ? cleaned : undefined;
   })();
 
+  const textStyle = (() => {
+    if (!item.textStyle || typeof item.textStyle !== 'object') return undefined;
+    const rawStyle = item.textStyle as Record<string, unknown>;
+    const fontFamily = isAllowedTextFontFamily(rawStyle.fontFamily)
+      ? rawStyle.fontFamily
+      : 'harmony';
+    const background = ALLOWED_TEXT_BACKGROUNDS.has(rawStyle.background as TextItem['background'])
+      ? (rawStyle.background as TextItem['background'])
+      : 'none';
+    return {
+      fontSize: sanitizeFiniteNumber(rawStyle.fontSize, 28, 12, 96),
+      fontFamily,
+      fontWeight: rawStyle.fontWeight === 'bold' ? 'bold' : 'normal',
+      fontStyle: rawStyle.fontStyle === 'italic' ? 'italic' : 'normal',
+      align: rawStyle.align === 'center' || rawStyle.align === 'right' ? rawStyle.align : 'left',
+      color: sanitizeColor(rawStyle.color, '#111827'),
+      background,
+      backgroundColor: rawStyle.backgroundColor ? sanitizeColor(rawStyle.backgroundColor, '#FFFFFF') : undefined,
+      borderEnabled: typeof rawStyle.borderEnabled === 'boolean' ? rawStyle.borderEnabled : undefined,
+      borderColor: rawStyle.borderColor ? sanitizeColor(rawStyle.borderColor, '#2563EB') : undefined,
+      borderWidth: rawStyle.borderWidth !== undefined ? sanitizeFiniteNumber(rawStyle.borderWidth, 2, 0, 32) : undefined,
+      shadowEnabled: typeof rawStyle.shadowEnabled === 'boolean' ? rawStyle.shadowEnabled : undefined,
+      borderRadius: rawStyle.borderRadius !== undefined ? sanitizeFiniteNumber(rawStyle.borderRadius, 0, 0, 200) : undefined,
+    } satisfies TextShapeStyle;
+  })();
+
   return {
     id,
     authorId,
@@ -450,6 +486,7 @@ export function sanitizeShapeItemPayload(
       : undefined,
     customPoints,
     text: item.text !== undefined ? sanitizeBoardTextContent(item.text) : undefined,
+    textStyle,
     opacity:
       item.opacity !== undefined
         ? sanitizeFiniteNumber(item.opacity, 1, 0.05, 1)

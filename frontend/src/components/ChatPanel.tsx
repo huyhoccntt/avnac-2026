@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Clock, Eye, EyeOff, MessageSquare, Minus, Music, Send, SkipForward } from 'lucide-react';
+import { Clock, Eye, EyeOff, MessageSquare, Minus, Music, Send, SkipForward, Sparkles } from 'lucide-react';
 import { getChibiById } from '../data/chibiRoster';
+import { getEasterEgg } from '../data/easterEggs';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   ChatMessage,
@@ -13,6 +14,7 @@ import {
   DEFAULT_NOTRI_STYLE,
   hasNotriAccess,
   getNotriNameFontFamily,
+  isHexColorDark,
 } from '../utils/notriLogic';
 
 interface ChatPanelProps {
@@ -184,6 +186,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   const isCustomAva = Boolean(m.customAvatarUrl);
 
                   const musicAnn = m.musicAnnouncement;
+                  const easterAnn = m.easterEggAnnouncement;
+                  const isWideAnnouncement = Boolean(musicAnn || easterAnn);
                   const currentMusicTrack = roomMusicState?.currentTrack ?? null;
                   const isCurrentMusicTrack = Boolean(
                     musicAnn && currentMusicTrack?.id === musicAnn.trackId
@@ -245,14 +249,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       data-testid={`chat-msg-${m.id}`}
                       data-msg-notri={msgIsNotri ? 'true' : 'false'}
                       className={`flex items-start gap-2 ${
-                        isSelf && !musicAnn ? 'flex-row-reverse' : 'flex-row'
+                        isSelf && !isWideAnnouncement ? 'flex-row-reverse' : 'flex-row'
                       }`}
                     >
                       {avatarNode}
                       <div
                         className={`flex flex-col ${
-                          musicAnn ? 'flex-1 min-w-0 items-start' : 'max-w-[82%]'
-                        } ${isSelf && !musicAnn ? 'items-end' : 'items-start'}`}
+                          isWideAnnouncement ? 'flex-1 min-w-0 items-start' : 'max-w-[82%]'
+                        } ${isSelf && !isWideAnnouncement ? 'items-end' : 'items-start'}`}
                       >
                         {/* Sender name ONLY uses chosen animated gradient; no extra badge icons */}
                         <div className="flex items-center gap-1.5 text-[10px] text-slate-500 mb-0.5 flex-wrap">
@@ -449,17 +453,67 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                               </div>
                             )}
                           </div>
+                        ) : easterAnn ? (
+                          (() => {
+                            const egg = getEasterEgg(easterAnn.eggId);
+                            return (
+                              <div
+                                data-testid={`chat-easter-card-${easterAnn.eggId}`}
+                                className="w-full bg-[#FEFCE8]/95 border border-[#FACC15] px-2.5 py-2 space-y-1 text-left"
+                              >
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-mono-tech font-bold uppercase tracking-wider text-[#B45309]">
+                                    <Sparkles className="h-3 w-3 shrink-0" />
+                                    <span>{t('Mở khóa bí mật', 'Secret unlocked')}</span>
+                                  </span>
+                                  <span className="px-1.5 py-0.5 text-[9px] font-mono-tech font-bold border border-amber-300 bg-white text-amber-800 tabular-nums">
+                                    {easterAnn.unlockedCount}/{easterAnn.totalCount}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-lg leading-none shrink-0">{egg?.icon ?? '🥚'}</span>
+                                  <div className="min-w-0 flex-1 text-[11.5px] leading-snug text-[#111827]">
+                                    <span className="font-bold text-[#2563EB]">@{easterAnn.username}</span>{' '}
+                                    <span>{t('vừa tìm ra', 'discovered')}</span>{' '}
+                                    <strong className="font-extrabold">{egg ? t(egg.nameVi, egg.nameEn) : easterAnn.eggId}</strong>
+                                    {easterAnn.xpReward > 0 && (
+                                      <span className="ml-1.5 inline-block border border-[#93C5FD] bg-[#EFF6FF] px-1 py-0.5 text-[9.5px] font-mono-tech font-bold text-[#2563EB] tabular-nums">
+                                        +{easterAnn.xpReward} XP
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()
                         ) : (
-                          /* Standard clean black-bordered chat bubble (no border animation, normal text) */
-                          <div
-                            className={`px-2.5 py-1.5 text-xs leading-snug break-words border ${
-                              isSelf
-                                ? 'bg-[#111827] text-white border-[#111827]'
-                                : 'bg-white text-[#111827] border-[#111827]/25'
-                            }`}
-                          >
-                            <span>{m.text}</span>
-                          </div>
+                          /* Anva World crisp bordered chat bubble (supports optional NOTRI custom bg color) */
+                          (() => {
+                            const customBg = msgIsNotri ? msgStyle?.chatBubbleBgColor ?? null : null;
+                            const customDark = customBg ? isHexColorDark(customBg) : false;
+                            return (
+                              <div
+                                style={
+                                  customBg
+                                    ? {
+                                        backgroundColor: customBg,
+                                        borderColor: customDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1',
+                                        color: customDark ? '#FFFFFF' : '#111827',
+                                      }
+                                    : undefined
+                                }
+                                className={`px-2.5 py-1.5 text-xs leading-snug break-words border ${
+                                  customBg
+                                    ? ''
+                                    : isSelf
+                                    ? 'bg-[#EFF6FF] text-[#111827] border-[#93C5FD]'
+                                    : 'bg-white text-[#111827] border-slate-300'
+                                }`}
+                              >
+                                <span>{m.text}</span>
+                              </div>
+                            );
+                          })()
                         )}
                       </div>
                     </div>

@@ -51,10 +51,9 @@ import {
   getAngryAnimationForCharacter,
   getIdleMeta,
   getIdleVariantsForCharacter,
-  hashUserSeed,
   IDLE_VARIANTS,
-  pickAutonomousIdleVariant,
-  pickWeightedAmbientIdle,
+  getReactionIdle,
+  pickAmbientIdle,
 } from './chibiIdleMachine';
 import {
   advanceFemmeSoulDrunkState,
@@ -79,15 +78,10 @@ import {
   getCharacterDisplayScale,
   getCharacterSpriteForIdle,
   getChibiById,
-  getReactionOptionById,
-  getReactionsForCharacter,
-  MIKU_REACTION_OPTIONS,
-  TOMATO_BOY_REACTION_OPTIONS,
-  REACTION_OPTIONS,
   shouldFlipSprite,
 } from '../data/chibiRoster';
-import { getShizukuEmoteForReaction } from '../data/shizukuEmotes';
-import { getUsagiLadyEmoteForReaction } from '../data/usagiLadyEmotes';
+import { getReactionOptionById, REACTION_OPTIONS } from '../data/reactions';
+import { sanitizeReactionPayload } from '../../server/inputSanitizer';
 import {
   DID_YOU_KNOW_FACTS,
   MOTIVATION_PSYCHOLOGY_QUOTES,
@@ -289,35 +283,38 @@ test('boardPermissions: only element author can delete their own elements', () =
   assert.deepEqual(remainingAfterUserAClear, [{ id: '2', authorId: 'user-b' }]);
 });
 
-test('chibiIdleMachine: cycles through all 11 anime idle variants including universal angry without repeating consecutively', () => {
-  assert.equal(IDLE_VARIANTS.length, 11);
-  assert.ok(IDLE_VARIANTS.some((v) => v.id === 'angry'), 'Universal angry idle variant must exist');
-  let cur = IDLE_VARIANTS[0].id;
-  const seen = new Set([cur]);
-  for (let i = 0; i < IDLE_VARIANTS.length; i++) {
-    cur = cycleNextIdleVariant(cur);
-    seen.add(cur);
+test('all avatars share six system reactions and cycle through ten distinct states', () => {
+  assert.deepEqual(REACTION_OPTIONS.map(r => r.id), ['heart', 'idea', 'question', 'spark', 'wave', 'angry']);
+  for (const rx of REACTION_OPTIONS) {
+    assert.equal('emojiImage' in rx, false);
+    assert.equal(sanitizeReactionPayload({ reactionId: rx.id })?.reactionId, rx.id);
   }
-  assert.equal(seen.size, 11);
-
-  const seed = hashUserSeed('nian-dorm-1');
-  const signaturePool = ['handsOnHips', 'scratchHead', 'stretchYawn', 'smugNod'] as const;
-  let auto = IDLE_VARIANTS[0].id;
-  for (let step = 1; step <= 12; step++) {
-    const next = pickAutonomousIdleVariant(auto, step, seed, [...signaturePool]);
-    assert.notEqual(next, auto, 'Autonomous idle transition should pick a different variant');
-    assert.ok(getIdleMeta(next).cssClass.startsWith('animate-anime-'));
-    auto = next;
+  for (const legacy of ['miku_heart', 'shizuku_sit', 'tomato_sleep', 'usagi_lady_angry']) {
+    assert.equal(sanitizeReactionPayload({ reactionId: legacy }), null);
+    assert.equal(getReactionOptionById(legacy), undefined);
   }
-});
-
-test('chibiIdleMachine: weighted ambient idle respects 50% sway / 30% scratch / 20% hips', () => {
-  assert.equal(pickWeightedAmbientIdle(0.0), 'calmBreathe');
-  assert.equal(pickWeightedAmbientIdle(0.49), 'calmBreathe');
-  assert.equal(pickWeightedAmbientIdle(0.5), 'scratchHead');
-  assert.equal(pickWeightedAmbientIdle(0.79), 'scratchHead');
-  assert.equal(pickWeightedAmbientIdle(0.8), 'handsOnHips');
-  assert.equal(pickWeightedAmbientIdle(0.99), 'handsOnHips');
+  for (const c of CHIBI_ROSTER) {
+    const menu = getIdleVariantsForCharacter(c.id);
+    const ids = menu.map(v => v.id);
+    assert.equal(ids.length, 10, c.id);
+    assert.equal(new Set(ids).size, 10, c.id);
+    assert.equal(new Set(menu.map(v => v.cssClass)).size, menu.length, c.id + ' animation classes');
+    const linked = REACTION_OPTIONS.map(rx => getReactionIdle(c.id, rx));
+    assert.equal(new Set(linked).size, 6, c.id);
+    assert.ok(linked.every(id => ids.includes(id)), c.id);
+    const previews = ids.map(id => c.poseThumbnails?.[id] ?? c.poseSprites?.[id]).filter(Boolean);
+    assert.equal(new Set(previews).size, previews.length, c.id);
+    for (const key of Object.keys(c.poseSprites ?? {})) assert.ok(ids.some(id => id === key), c.id + '/' + key);
+    let current = ids[0];
+    for (const variant of menu) {
+      assert.equal(current, variant.id);
+      assert.equal(getIdleMeta(current).id, current);
+      const choices = Array.from({ length: 9 }, (_, i) => pickAmbientIdle(c.id, current, (i + 0.5) / 9));
+      assert.deepEqual(choices, ids.filter(id => id !== current), c.id);
+      current = cycleNextIdleVariant(current, c.id);
+    }
+    assert.equal(current, ids[0]);
+  }
 });
 
 test('chibiRoster: main characters have walking legRig, reactions link to valid animations, facing flips cleanly', () => {
@@ -349,7 +346,7 @@ test('chibiRoster: main characters have walking legRig, reactions link to valid 
 
   assert.equal(REACTION_OPTIONS.length, 6);
   assert.equal(
-    REACTION_OPTIONS.some((r) => r.id === 'clap'),
+    Boolean(getReactionOptionById('clap')),
     false,
     'Clap reaction must be removed'
   );
@@ -445,13 +442,7 @@ test('boardFonts: prioritizes website typography fonts (HarmonyOS Sans, Novecent
 });
 
 test('characterBehavior: Femme Soule drinks when idle, gets tipsy then drunk, and staggers wobblily', () => {
-  assert.equal(CHIBI_ROSTER.length, 25);
-  assert.equal(getChibiById('hoshino').name, 'Hoshino');
-  assert.equal(getChibiById('mochi').name, 'Mochi');
-  assert.equal(getChibiById('sora').name, 'Sora');
-  assert.equal(getChibiById('yuzu').name, 'Yuzu');
-  assert.equal(getChibiById('kuro').name, 'Kuro');
-  assert.equal(getChibiById('pudding').name, 'Pudding');
+  assert.equal(CHIBI_ROSTER.length, 26);
   const femme = getChibiById('femme_soul');
   assert.equal(femme.name, 'Femme Soule');
   assert.equal(femme.group, 'Nhân vật chính');
@@ -508,54 +499,63 @@ test('characterBehavior: Femme Soule drinks when idle, gets tipsy then drunk, an
   assert.equal(usagiLady.walkDisplayScale, 1);
   assert.equal(usagiLady.walkFrameIntervalMs, 160);
   assert.equal(getWalkCycleStyleForCharacter(usagiLady), 'waddle');
-  assert.equal(usagiLady.signatureIdles.includes('usagiYaha'), true);
   assert.equal(getCharacterSpriteForIdle(usagiLady, 'dozeOff', false), '/sprites/usagi-lady/sleeping.webp');
-  assert.equal(getReactionsForCharacter('usagi_lady').some((reaction) => reaction.id === 'usagi_lady_sleep'), true);
-  assert.equal(getReactionOptionById('usagi_lady_sleep').linkedIdle, 'dozeOff');
-  assert.equal(getUsagiLadyEmoteForReaction('usagi_lady_sleep'), '/sprites/usagi-lady/sleeping.webp');
-  assert.equal(getUsagiLadyEmoteForReaction('usagi_lady_balloon'), '/sprites/usagi-lady/laughing-balloon.webp');
-  assert.equal(getUsagiLadyEmoteForReaction('angry'), '/sprites/usagi-lady/angry.webp');
-  assert.equal(getUsagiLadyEmoteForReaction('question'), '/sprites/usagi-lady/sleeping.webp');
-  assert.equal(getUsagiLadyEmoteForReaction('heart'), '/sprites/usagi-lady/laughing-balloon.webp');
-  assert.equal(getReactionsForCharacter('usagi_lady').some((reaction) => reaction.id === 'usagi_lady_confident'), true);
-  assert.equal(
-    getReactionOptionById('usagi_lady_confident').emojiImage,
-    '/sprites/usagi-lady/confident.webp'
-  );
-  assert.equal(getUsagiLadyEmoteForReaction('usagi_lady_confident'), '/sprites/usagi-lady/confident.webp');
+  assert.equal(getCharacterSpriteForIdle(usagiLady, 'rage', false), '/sprites/usagi-lady/angry-rage.webp');
+  assert.equal(getCharacterSpriteForIdle(usagiLady, 'sadPout', false), '/sprites/usagi-lady/crying.webp');
+  const reactionSprite = (id: string, reactionId: string) =>
+    getCharacterSpriteForIdle(getChibiById(id), getReactionIdle(id, getReactionOptionById(reactionId)!), false);
+  assert.equal(reactionSprite('usagi_lady', 'spark'), '/sprites/usagi-lady/laughing-balloon.webp');
+  assert.equal(reactionSprite('usagi_lady', 'angry'), '/sprites/usagi-lady/angry.webp');
+  assert.equal(reactionSprite('usagi_lady', 'heart'), '/sprites/usagi-lady/shy.webp');
+  assert.equal(reactionSprite('usagi_lady', 'idea'), '/sprites/usagi-lady/confident.webp');
 
   const shizuku = getChibiById('shizuku');
   assert.equal(shizuku.kind, 'humanoid');
   assert.equal(shizuku.isNew, true);
-  assert.ok(getCharacterDisplayScale(shizuku) >= 1.5, 'Humanoid characters should use at least 1.5 base scale');
+  assert.equal(getCharacterDisplayScale(shizuku), 1, 'All characters should share the uniform 1.0 base scale');
   assert.equal(
     getCharacterDisplayScale(shizuku),
     getCharacterDisplayScale(getChibiById('tieu_dat')),
-    'Humanoid actors should share the same 1.5 idle and walk scale'
+    'Humanoid actors should share the same uniform display scale'
   );
   assert.equal(
     getCharacterDisplayScale(getChibiById('main_nu')),
-    1.5,
-    'All humanoids should receive the shared 1.5 display-size baseline'
+    getCharacterDisplayScale(getChibiById('nian')),
+    'All characters across humanoid, chibi, and creature kinds should have equal display scale'
   );
+  const hoshino = getChibiById('hoshino');
+  assert.equal(hoshino.name, 'Takanashi Hoshino');
+  assert.equal(hoshino.image, '/sprites/hoshino_idle.webp');
+  assert.equal(hoshino.avatarImage, '/sprites/hoshino_avatar.webp');
+  assert.equal(hoshino.walkSpriteSheet, '/sprites/hoshino_walk.webp');
+  assert.equal(hoshino.walkFrameCount, 8);
+  assert.equal(getCharacterDisplayScale(hoshino), 1);
+  assert.equal(reactionSprite('hoshino', 'heart'), '/sprites/hoshino_heart.webp');
+  assert.equal(reactionSprite('hoshino', 'spark'), '/sprites/hoshino_shield.webp');
+  assert.equal(reactionSprite('hoshino', 'wave'), '/sprites/hoshino_idle.webp');
+  assert.equal(reactionSprite('hoshino', 'question'), '/sprites/hoshino_surprised.webp');
+  assert.equal(reactionSprite('hoshino', 'angry'), '/sprites/hoshino_angry.webp');
+  assert.equal(getCharacterSpriteForIdle(hoshino, 'hoshinoWhale', false), '/sprites/hoshino_sleepy.webp');
+  assert.equal(getCharacterSpriteForIdle(hoshino, 'sit', false), '/sprites/hoshino_sit.webp');
+  assert.equal(getCharacterSpriteForIdle(hoshino, 'shyFidget', false), '/sprites/hoshino_shy.webp');
   assert.equal(shizuku.image, '/sprites/shizuku_idle.webp');
   assert.equal(shizuku.avatarImage, '/sprites/shizuku_avatar.webp');
   assert.equal(shizuku.walkSpriteSheet, '/sprites/shizuku_walk_2x.webp');
   assert.equal(shizuku.walkFrameCount, 8);
-  assert.equal(getShizukuEmoteForReaction('angry')?.image, '/sprites/shizuku-emotes/hmph.webp');
-  assert.equal(getShizukuEmoteForReaction('heart')?.image, '/sprites/shizuku-emotes/shy.webp');
-  assert.equal(getShizukuEmoteForReaction('question')?.image, '/sprites/shizuku-emotes/touch-glasses.webp');
-  assert.equal(getShizukuEmoteForReaction('shizuku_sit')?.image, '/sprites/shizuku-emotes/sit.webp');
-  assert.equal(getShizukuEmoteForReaction('shizuku_kick')?.image, '/sprites/shizuku-emotes/angry-kick.webp');
-  assert.equal(getShizukuEmoteForReaction('shizuku_vacuum')?.image, '/sprites/shizuku-emotes/idle-1.webp');
-  assert.equal(getReactionsForCharacter('shizuku').length, 8);
+  assert.equal(reactionSprite('shizuku', 'angry'), '/sprites/shizuku-emotes/hmph.webp');
+  assert.equal(reactionSprite('shizuku', 'heart'), '/sprites/shizuku-emotes/shy.webp');
+  assert.equal(reactionSprite('shizuku', 'question'), '/sprites/shizuku-emotes/touch-glasses.webp');
+  assert.equal(getCharacterSpriteForIdle(shizuku, 'sit', false), '/sprites/shizuku-emotes/sit.webp');
+  assert.equal(getCharacterSpriteForIdle(shizuku, 'kick', false), '/sprites/shizuku-emotes/angry-kick.webp');
+  assert.equal(reactionSprite('shizuku', 'spark'), '/sprites/shizuku-emotes/idle-1.webp');
   assert.deepEqual(
     CHIBI_ROSTER.filter((character) => character.isNew).map((character) => character.id),
-    ['hoshino', 'mochi', 'sora', 'yuzu', 'kuro', 'pudding', 'shizuku']
+    ['duolingo_owl', 'mochi', 'sora', 'yuzu', 'kuro', 'pudding', 'shizuku']
   );
   assert.deepEqual(CHIBI_ROSTER.map((character) => character.id), [
     'nian',
     'dusk',
+    'duolingo_owl',
     'hoshino',
     'mochi',
     'sora',
@@ -581,6 +581,19 @@ test('characterBehavior: Femme Soule drinks when idle, gets tipsy then drunk, an
     'femme_soul',
   ]);
 
+  const duo = getChibiById('duolingo_owl');
+  assert.equal(duo.kind, 'creature');
+  assert.equal(duo.name, 'DuolinGà');
+  assert.equal(duo.image, '/sprites/duolingo-owl/idle.webp');
+  assert.equal(getIdleVariantsForCharacter('duolingo_owl').length, 10);
+  assert.deepEqual(
+    getIdleVariantsForCharacter('duolingo_owl').map((variant) => variant.id),
+    ['calmBreathe', 'shyFidget', 'joyHop', 'scratchHead', 'duoSuper', 'waveHello', 'angry', 'dozeOff', 'sadPout', 'duoSuperFlex']
+  );
+  assert.equal(getCharacterSpriteForIdle(duo, 'duoSuper', false), '/sprites/duolingo-owl/super.webp');
+  assert.equal(getCharacterSpriteForIdle(duo, 'duoSuperFlex', false), '/sprites/duolingo-owl/super-flex.webp');
+  assert.equal(getAngryAnimationForCharacter('duolingo_owl').cssClass, 'animate-angry-duolingo-hoot');
+
   const tomatoBoy = getChibiById('tomato_boy');
   assert.equal(tomatoBoy.name, 'Tomato Boy');
   assert.equal(tomatoBoy.image, '/sprites/tomato_boy_idle.webp');
@@ -596,15 +609,8 @@ test('characterBehavior: Femme Soule drinks when idle, gets tipsy then drunk, an
   for (const id of ['tomatoCry', 'tomatoThumbsUp', 'tomatoSassy', 'tomatoFlex', 'tomatoDrool'] as const) {
     assert.ok(tomatoIdles.includes(id), `Tomato Boy must expose the distinct ${id} pose`);
   }
-  const tomatoReactions = getReactionsForCharacter('tomato_boy');
-  assert.deepEqual(tomatoReactions, TOMATO_BOY_REACTION_OPTIONS);
-  assert.equal(tomatoReactions.length, 8);
-  assert.equal(new Set(tomatoReactions.map((reaction) => reaction.id)).size, tomatoReactions.length);
-  assert.equal(new Set(tomatoReactions.map((reaction) => reaction.emojiImage)).size, tomatoReactions.length);
-  for (const reaction of tomatoReactions) {
-    assert.ok(tomatoIdles.includes(reaction.linkedIdle), `${reaction.id} must play a matching Tomato Boy pose`);
-    assert.ok(reaction.emojiImage?.startsWith('/sprites/tomato_boy_') && reaction.emojiImage.endsWith('.webp'));
-  }
+  assert.equal(reactionSprite('tomato_boy', 'idea'), '/sprites/tomato_boy_thumbs_up.webp');
+  assert.equal(reactionSprite('tomato_boy', 'spark'), '/sprites/tomato_boy_flex.webp');
 
   const owlCat = getChibiById('owl_black_cat');
   assert.equal(owlCat.name, 'Owl Black Cat');
@@ -635,7 +641,7 @@ test('characterBehavior: Femme Soule drinks when idle, gets tipsy then drunk, an
   assert.notEqual(v1.walkAlternateMirror, true, 'V1 Ultra Kill must not mirror-swap while walking');
   assert.ok((v1.wormCrawlChance ?? 0) > 0 && (v1.wormCrawlChance ?? 0) < 1, 'V1 must have a probability to crawl like a Larva worm');
   assert.ok(v1.poseSprites?.v1Robot?.includes('v1_poses.webp'), 'V1 robot pose must use dual-pistol combat robot image');
-  assert.ok(v1.poseSprites?.angry?.includes('v1_poses.webp'), 'V1 angry pose must transform into shooting robot');
+  assert.ok(getCharacterSpriteForIdle(v1, 'angry', false).includes('v1_poses.webp'), 'V1 angry pose must transform into shooting robot');
   assert.ok(v1.poseSprites?.scratchHead?.includes('v1_stand_scratch'), 'V1 scratch head must stand upright with one hand scratching');
   assert.ok(v1.poseSprites?.v1Cry?.includes('v1_crying_larva'), 'V1 cry pose must use crying waterfall sprite');
   const v1Idles = getIdleVariantsForCharacter('v1_ultra_kill').map((v) => v.id);
@@ -654,7 +660,7 @@ test('characterBehavior: Femme Soule drinks when idle, gets tipsy then drunk, an
   assert.equal(getAngryAnimationForCharacter('min').isHumanoidFace, true);
 
   const smallCreatures = CHIBI_ROSTER.filter((c) => c.group === 'Sinh vật nhỏ');
-  assert.equal(smallCreatures.length, 11);
+  assert.equal(smallCreatures.length, 12);
 
   const femmeIdles = getIdleVariantsForCharacter('femme_soul').map((v) => v.id);
   assert.ok(femmeIdles.includes('sipDrink'));
@@ -1374,7 +1380,7 @@ test('accountDatabase hybrid Firebase Auth: upserts Firebase user, links verifie
 test('boardFonts categories: exposes App Default, Canva, and Google font groups with valid font definitions', () => {
   assert.deepEqual(
     FONT_CATEGORY_META.map((c) => c.id),
-    ['app', 'canva', 'google']
+    ['app', 'canva', 'google', 'anva']
   );
   const appFonts = BOARD_TEXT_FONTS.filter((f) => f.category === 'app');
   const canvaFonts = BOARD_TEXT_FONTS.filter((f) => f.category === 'canva');
@@ -1464,7 +1470,7 @@ test('new roster (Herstam, Rukia, Tieu Dat, Main Nu) & secret 7-animation couple
   assert.ok(herstam.legRig, 'Chuột Herstam must have real 2-foot legRig');
   assert.equal(herstam.walkMotionClass, 'animate-usagi-waddle');
   const herstamIdles = getIdleVariantsForCharacter('herstam').map((v) => v.id);
-  assert.ok(herstamIdles.includes('herstamBow') && herstamIdles.includes('herstamSaiyan') && herstamIdles.includes('herstamFairy'));
+  assert.ok(herstamIdles.includes('calmBreathe') && herstamIdles.includes('herstamNerd') && herstamIdles.includes('herstamSaiyan') && herstamIdles.includes('herstamFairy'));
   assert.ok(herstamIdles.includes('angry'));
 
   const rukia = getChibiById('rukia');
@@ -1701,7 +1707,7 @@ test('8-frame Nian/Dusk-style walk-cycle sprites, open-bottom white hamster prot
   assert.equal(rgba[bellyIdx + 3], 255, 'Open-bottom white hamster belly must remain 100% opaque');
 });
 
-test('Rabbit Hole Miku character (Nian/Dusk style) and exclusive 6-sticker Emoji set', () => {
+test('Rabbit Hole Miku character (Nian/Dusk style) uses its six stickers only in the state picker', () => {
   const miku = getChibiById('miku');
   assert.equal(miku.id, 'miku');
   assert.equal(miku.name, 'Miku');
@@ -1718,15 +1724,13 @@ test('Rabbit Hole Miku character (Nian/Dusk style) and exclusive 6-sticker Emoji
   }
   assert.equal(getAngryAnimationForCharacter('miku').isHumanoidFace, true);
 
-  // Exclusive 6-sticker Emoji suite for Miku (while other characters keep default 6 reactions)
-  const mikuReactions = getReactionsForCharacter('miku');
-  assert.equal(mikuReactions.length, 6);
-  assert.equal(mikuReactions, MIKU_REACTION_OPTIONS);
-  assert.equal(getReactionsForCharacter('nian'), REACTION_OPTIONS);
-  for (const rx of mikuReactions) {
-    assert.ok(rx.id.startsWith('miku_'));
-    assert.ok(rx.emojiImage?.startsWith('/sprites/miku_emoji_') && rx.emojiImage.endsWith('.webp'));
-    assert.equal(getReactionOptionById(rx.id).id, rx.id);
+  const thumbnails = Object.values(miku.poseThumbnails ?? {});
+  assert.equal(thumbnails.length, 6);
+  assert.ok(thumbnails.every(url => url.startsWith('/sprites/miku_emoji_') && url.endsWith('.webp')));
+  for (const rx of REACTION_OPTIONS) {
+    const pose = getReactionIdle('miku', rx);
+    assert.ok(mikuIdles.includes(pose));
+    assert.ok(!getCharacterSpriteForIdle(miku, pose, false).includes('_emoji_'));
   }
 });
 

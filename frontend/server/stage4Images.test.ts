@@ -141,11 +141,11 @@ test('Stage 4 Reconciliation: member join dilutes ratio and member leave cleans 
   assert.equal(evaluateImageModeration(rec2, 2, 7_000, cfg).state.deleteCountdownEndsAt, null);
 });
 
-test('Stage 4 Weighted Votes: NÔTRI member counts as 2 delete votes and toggles cleanly', () => {
+test('Stage 4 Weighted Votes: NOTRI member counts as 2 delete votes and toggles cleanly', () => {
   const rec = createImageModerationRecord('img_notri_weight');
   const cfg = { deleteCountdownMs: 60_000 };
 
-  // 4-member room (>70% = >2.8): 1 NÔTRI (2 votes -> 50%) + 1 regular (1 vote -> 75% > 70%) starts countdown
+  // 4-member room (>70% = >2.8): 1 NOTRI (2 votes -> 50%) + 1 regular (1 vote -> 75% > 70%) starts countdown
   const v1 = toggleImageDeleteVote(rec, 'u_notri', 4, 1_000, cfg, 2);
   assert.equal(v1.ok, true);
   assert.equal(v1.evaluation.state.deleteVoterIds.length, 1);
@@ -161,7 +161,7 @@ test('Stage 4 Weighted Votes: NÔTRI member counts as 2 delete votes and toggles
   assert.equal(v2.evaluation.countdownStarted, true);
   assert.equal(v2.evaluation.state.deleteCountdownEndsAt, 61_100);
 
-  // NÔTRI withdraws vote -> drops by 2 votes (from 3 to 1 = 25%) and cancels countdown
+  // NOTRI withdraws vote -> drops by 2 votes (from 3 to 1 = 25%) and cancels countdown
   const withdraw = toggleImageDeleteVote(rec, 'u_notri', 4, 2_000, cfg, 2);
   assert.equal(withdraw.ok, true);
   assert.equal(withdraw.evaluation.state.deleteVoteCount, 1);
@@ -169,7 +169,7 @@ test('Stage 4 Weighted Votes: NÔTRI member counts as 2 delete votes and toggles
   assert.equal(withdraw.evaluation.countdownCancelled, true);
   assert.equal(withdraw.evaluation.state.deleteCountdownEndsAt, null);
 
-  // Leaving room clears departed NÔTRI voter's weight
+  // Leaving room clears departed NOTRI voter's weight
   toggleImageDeleteVote(rec, 'u_notri', 4, 3_000, cfg, 2);
   assert.equal(rec.deleteVoterWeights?.get('u_notri'), 2);
   const afterLeave = reconcileImageOnMemberLeave(rec, 'u_notri', 3, 4_000, cfg);

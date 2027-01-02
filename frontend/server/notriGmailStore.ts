@@ -33,7 +33,10 @@ export interface GmailMailboxConnection {
 }
 
 export class NotriGmailStore {
-  constructor(private readonly db: DatabaseSync) {
+  private readonly db: DatabaseSync;
+
+  constructor(db: DatabaseSync) {
+    this.db = db;
     db.exec(`
       CREATE TABLE IF NOT EXISTS notri_gmail_connection (
         singleton INTEGER PRIMARY KEY CHECK(singleton=1),

@@ -26,13 +26,13 @@ export const AdminBadge: React.FC<RoleBadgeProps> = ({
 );
 
 /**
- * Discord-Nitro-inspired compact NÔTRI badge with hollow thin animated blue-to-black
+ * Discord-Nitro-inspired compact NOTRI badge with hollow thin animated blue-to-black
  * blinking border and animated text/spark emblem.
  */
 export const NotriBadge: React.FC<RoleBadgeProps & { label?: string }> = ({
   size = 'xs',
   testId,
-  label = 'NÔTRI',
+  label = 'NOTRI',
   className = '',
 }) => {
   const gradId = useId();

@@ -8,6 +8,8 @@ import {
   getNotriNameFontFamily,
   normalizeNotriStyle,
 } from '../utils/notriLogic';
+import { computeLevelProgress, formatXpNumber } from '../utils/levelSystem';
+import { EASTER_EGGS, EASTER_EGG_RARITY_META, EASTER_EGG_TOTAL } from '../data/easterEggs';
 import { DecorationFrame, type DecorationId } from './DecorationFrame';
 
 export const PRESENCE_META: Record<
@@ -69,11 +71,17 @@ export interface DiscordProfileCardProps {
   isNotriPro?: boolean;
   isAdmin?: boolean;
   notriStyle?: Partial<NotriStyleConfig> | null;
+  xp?: number | null;
+  easterEggIds?: string[] | null;
   isGuest?: boolean;
   footer?: React.ReactNode;
   className?: string;
 }
 
+/**
+ * Discord-inspired profile card crafted in Anva World's tactical visual language
+ * with the Rift Arena deep-space navy backdrop (#020617 / #071124 / #0A1936).
+ */
 export const DiscordProfileCard: React.FC<DiscordProfileCardProps> = ({
   displayName,
   username,
@@ -90,6 +98,8 @@ export const DiscordProfileCard: React.FC<DiscordProfileCardProps> = ({
   isNotriPro = false,
   isAdmin = false,
   notriStyle,
+  xp,
+  easterEggIds,
   isGuest = false,
   footer,
   className = '',
@@ -102,64 +112,78 @@ export const DiscordProfileCard: React.FC<DiscordProfileCardProps> = ({
     : null;
   const birthdayText = formatBirthdayVi(birthday);
   const memberSinceText = formatMemberSinceVi(createdAt);
+  const levelInfo = !isGuest ? computeLevelProgress(xp ?? 0) : null;
 
-  const bannerStyle: React.CSSProperties = profileBannerColor
-    ? {
-        background: `linear-gradient(135deg, ${profileBannerColor} 0%, #1e1f26 155%)`,
-      }
-    : {
-        background: 'linear-gradient(125deg, #4f46e5 0%, #7c3aed 55%, #ec4899 100%)',
-      };
+  const bannerAccent = profileBannerColor || '#0A1936';
+  const bannerStyle: React.CSSProperties = {
+    background: `linear-gradient(135deg, ${bannerAccent} 0%, #071124 88%, #020617 100%)`,
+  };
 
   const borderSlotClass =
     profileBorderId === 'notri-glow'
-      ? 'ring-2 ring-pink-400/70 shadow-[0_0_24px_rgba(236,72,153,0.28)]'
-      : 'border border-white/10';
+      ? 'border border-[#FACC15]/70 shadow-[0_0_24px_rgba(250,204,21,0.18)]'
+      : 'border border-blue-400/25';
 
   return (
     <div
       data-profile-border-slot={profileBorderId || 'default'}
-      className={`relative overflow-hidden rounded-2xl bg-[#1e1f26] text-white shadow-xl ${borderSlotClass} ${className}`}
+      className={`relative overflow-hidden bg-[#071124] text-white shadow-[0_18px_48px_rgba(2,6,23,0.75)] ${borderSlotClass} ${className}`}
     >
-      {/* Top Banner */}
-      <div className="h-24 w-full relative" style={bannerStyle}>
-        <div className="absolute inset-0 bg-gradient-to-t from-[#1e1f26]/60 via-transparent to-transparent" />
+      {/* Tactical Top Hairline */}
+      <div className="h-[3px] w-full bg-[#020617] flex">
+        <div className="w-16 bg-[#2563EB]" />
+        <div className="w-8 bg-[#38BDF8]" />
+        <div className="w-4 bg-[#FACC15]" />
+      </div>
+
+      {/* Top Banner with Rift Arena Technical Grid Overlay */}
+      <div className="h-22 w-full relative overflow-hidden border-b border-blue-400/20" style={bannerStyle}>
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 opacity-25"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, rgba(56,189,248,0.18) 1px, transparent 1px), linear-gradient(to bottom, rgba(56,189,248,0.18) 1px, transparent 1px)',
+            backgroundSize: '20px 20px',
+          }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#071124]/85 via-transparent to-transparent" />
       </div>
 
       {/* Body */}
-      <div className="px-5 pb-5">
-        {/* Avatar + Frame Slot + Presence Dot */}
-        <div className="flex items-end justify-between -mt-11 mb-3">
+      <div className="px-4 pb-4">
+        {/* Avatar + Frame + Badges */}
+        <div className="flex items-end justify-between -mt-10 mb-3">
           <div
-            className="relative h-20 w-20 shrink-0"
+            className="relative h-[74px] w-[74px] shrink-0"
             data-avatar-frame-slot={decorationId || 'none'}
           >
             <img
               src={resolvedAvatar}
               alt={displayName}
-              className={`h-20 w-20 rounded-full border-4 border-[#1e1f26] bg-[#2b2d38] ${
+              referrerPolicy="no-referrer"
+              className={`h-[74px] w-[74px] rounded-full border-[3px] border-[#071124] ring-1 ring-blue-400/35 bg-[#0A1936] ${
                 customAvatarUrl ? 'object-cover' : 'object-contain p-0.5'
               }`}
             />
-            {decorationId && <DecorationFrame id={decorationId} size={80} />}
+            {decorationId && <DecorationFrame id={decorationId} size={74} />}
             <span
               title={presence.label}
-              className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#1e1f26] ${presence.dotClass}`}
+              className={`absolute bottom-0 right-0 h-4.5 w-4.5 rounded-full border-[3px] border-[#071124] ${presence.dotClass}`}
             />
           </div>
 
-          {/* Badges */}
-          <div className="flex flex-wrap items-center justify-end gap-1.5 pt-12">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 pt-11">
             {isAdmin && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/20 border border-rose-400/35 px-2 py-0.5 text-[10px] font-bold text-rose-200 uppercase tracking-wide">
+              <span className="inline-flex items-center gap-1 bg-red-950/70 border border-red-400/45 px-2 py-0.5 font-mono-tech text-[10px] font-bold text-red-200 uppercase tracking-wider">
                 <ShieldCheck size={11} />
-                Admin
+                ADMIN
               </span>
             )}
             {isNotri && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-indigo-500/30 via-purple-500/30 to-pink-500/30 border border-pink-400/40 px-2 py-0.5 text-[10px] font-bold text-pink-100 uppercase tracking-wide">
+              <span className="inline-flex items-center gap-1 bg-[#2563EB]/25 border border-[#FACC15]/55 px-2 py-0.5 font-mono-tech text-[10px] font-bold text-[#FACC15] uppercase tracking-wider">
                 <Crown size={11} />
-                {isNotriPro ? 'NÔTRI PRO' : 'NÔTRI'}
+                {isNotriPro ? 'NOTRI PRO' : 'NOTRI'}
               </span>
             )}
           </div>
@@ -168,7 +192,7 @@ export const DiscordProfileCard: React.FC<DiscordProfileCardProps> = ({
         {/* Name & Handle */}
         <div className="space-y-0.5">
           <h3
-            className="text-xl font-extrabold leading-tight truncate"
+            className="font-display text-lg font-extrabold leading-tight truncate"
             style={
               resolvedStyle
                 ? {
@@ -183,52 +207,125 @@ export const DiscordProfileCard: React.FC<DiscordProfileCardProps> = ({
           >
             {displayName}
           </h3>
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span>{username ? `@${username}` : isGuest ? 'Khách' : ''}</span>
-            <span className="text-slate-600">•</span>
-            <span className="inline-flex items-center gap-1 text-slate-300">
+          <div className="flex items-center gap-2 font-mono-tech text-[11px] text-slate-400">
+            <span>{username ? `@${username}` : isGuest ? 'GUEST' : ''}</span>
+            <span className="text-blue-400/40">/</span>
+            <span className="inline-flex items-center gap-1.5 text-slate-300">
               <span className={`h-2 w-2 rounded-full ${presence.dotClass}`} />
               {presence.label}
             </span>
           </div>
         </div>
 
-        {/* Custom Status Bubble */}
+        {/* Custom Bio Status */}
         {bioStatus && (
-          <div className="mt-3 rounded-xl bg-[#272933] border border-white/8 px-3 py-2 text-xs text-slate-200 leading-relaxed">
+          <div className="mt-3 bg-[#0A1936]/75 border-l-2 border-[#38BDF8] border-y border-r border-y-blue-400/15 border-r-blue-400/15 px-3 py-2 text-xs text-slate-200 leading-snug">
             {bioStatus}
           </div>
         )}
 
-        {/* Info Section */}
-        <div className="mt-3.5 rounded-xl bg-[#16171d] border border-white/5 p-3 space-y-2 text-xs">
-          {birthdayText && (
-            <div className="flex items-center justify-between gap-2 text-slate-300">
-              <span className="inline-flex items-center gap-1.5 text-slate-400 font-medium">
-                <Cake size={13} className="text-pink-400" />
-                Ngày sinh
+        {/* Level Bar */}
+        {levelInfo && (
+          <div
+            data-testid="profile-level-bar"
+            className="mt-3 bg-[#040B1A] border border-blue-400/20 px-3 py-2 space-y-1.5"
+          >
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-mono-tech font-bold text-[#38BDF8] tracking-wider">
+                LV.{levelInfo.level}
               </span>
-              <span className="font-semibold text-slate-100">{birthdayText}</span>
-            </div>
-          )}
-          {memberSinceText && (
-            <div className="flex items-center justify-between gap-2 text-slate-300">
-              <span className="inline-flex items-center gap-1.5 text-slate-400 font-medium">
-                <CalendarDays size={13} className="text-indigo-400" />
-                Gia nhập Anva
+              <span className="font-mono-tech text-[11px] text-slate-400 tabular-nums">
+                {formatXpNumber(levelInfo.xpIntoLevel)} / {formatXpNumber(levelInfo.xpNeededForNext)} XP
               </span>
-              <span className="font-semibold text-slate-100">{memberSinceText}</span>
             </div>
-          )}
-          {!birthdayText && !memberSinceText && (
-            <div className="flex items-center gap-1.5 text-slate-400">
-              <Sparkles size={13} className="text-indigo-400" />
-              <span>{isGuest ? 'Đang tham gia với tư cách Khách' : 'Thành viên Anva World'}</span>
+            <div className="h-1.5 w-full bg-slate-900 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-[#2563EB] via-[#38BDF8] to-[#FACC15] transition-all duration-300"
+                style={{ width: `${Math.max(2, levelInfo.progressPct)}%` }}
+              />
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
-        {footer && <div className="mt-4">{footer}</div>}
+        {/* Easter Eggs Compact Grid */}
+        {!isGuest && (() => {
+          const unlockedSet = new Set(easterEggIds ?? []);
+          const unlockedCount = EASTER_EGGS.reduce(
+            (acc, egg) => acc + (unlockedSet.has(egg.id) ? 1 : 0),
+            0
+          );
+          return (
+            <div
+              data-testid="profile-easter-eggs"
+              className="mt-3 bg-[#040B1A] border border-blue-400/20 px-3 py-2 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-mono-tech text-[10.5px] font-bold uppercase tracking-wider text-slate-300">
+                  <Sparkles size={11} className="text-[#FACC15]" />
+                  Bí mật
+                </span>
+                <span className="font-mono-tech text-[10.5px] font-bold text-[#FACC15] tabular-nums">
+                  {unlockedCount}/{EASTER_EGG_TOTAL}
+                </span>
+              </div>
+              <div className="grid grid-cols-6 gap-1">
+                {EASTER_EGGS.map((egg) => {
+                  const unlocked = unlockedSet.has(egg.id);
+                  const rarity = EASTER_EGG_RARITY_META[egg.rarity];
+                  return (
+                    <div
+                      key={egg.id}
+                      data-easter-egg={egg.id}
+                      data-unlocked={unlocked ? 'true' : 'false'}
+                      title={
+                        unlocked
+                          ? `${egg.nameVi} (${rarity.labelVi})`
+                          : '???'
+                      }
+                      className={`h-7 border flex items-center justify-center text-xs select-none ${
+                        unlocked
+                          ? 'bg-[#0A1936] border-[#FACC15]/50 text-white'
+                          : 'bg-[#020617] border-blue-400/12 font-mono-tech text-[9.5px] font-bold text-slate-600'
+                      }`}
+                    >
+                      {unlocked ? egg.icon : '??'}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Compact Key Meta */}
+        {(birthdayText || memberSinceText) && (
+          <div className="mt-3 bg-[#040B1A] border border-blue-400/15 px-3 py-2 space-y-1.5 text-xs">
+            {birthdayText && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-slate-400">
+                  <Cake size={12} className="text-[#38BDF8]" />
+                  Sinh nhật
+                </span>
+                <span className="font-mono-tech font-semibold text-slate-100 tabular-nums">
+                  {birthdayText}
+                </span>
+              </div>
+            )}
+            {memberSinceText && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-slate-400">
+                  <CalendarDays size={12} className="text-[#38BDF8]" />
+                  Gia nhập
+                </span>
+                <span className="font-mono-tech font-semibold text-slate-100 tabular-nums">
+                  {memberSinceText}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {footer && <div className="mt-3.5">{footer}</div>}
       </div>
     </div>
   );

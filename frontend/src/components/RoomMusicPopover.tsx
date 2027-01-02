@@ -835,6 +835,8 @@ interface RoomMusicPopoverProps {
   onAddTrack: (url: string, playMode?: PlaylistPlayMode) => Promise<{ ok: boolean; error?: string }>;
   onVoteSkip: (trackId: string, scope?: 'track' | 'playlist') => void;
   onOpenNotriUpgrade: () => void;
+  activeDefaultTrack?: { id: string; title: string; artist: string; src: string };
+  onSkipDefaultTrack?: () => void;
 }
 
 /**
@@ -853,6 +855,8 @@ export const RoomMusicPopover: React.FC<RoomMusicPopoverProps> = ({
   onAddTrack,
   onVoteSkip,
   onOpenNotriUpgrade,
+  activeDefaultTrack,
+  onSkipDefaultTrack,
 }) => {
   const { t } = useLanguage();
   const [urlInput, setUrlInput] = useState('');
@@ -866,7 +870,9 @@ export const RoomMusicPopover: React.FC<RoomMusicPopoverProps> = ({
   const isPlaylistUrlDraft =
     parsedDraftUrl.ok &&
     ((parsedDraftUrl.platform === 'spotify' &&
-      (parsedDraftUrl.spotifyKind === 'playlist' || parsedDraftUrl.spotifyKind === 'album')) ||
+      (parsedDraftUrl.spotifyKind === 'playlist' ||
+        parsedDraftUrl.spotifyKind === 'album' ||
+        parsedDraftUrl.spotifyKind === 'artist')) ||
       (parsedDraftUrl.platform === 'soundcloud' && parsedDraftUrl.soundcloudKind === 'playlist'));
 
   useEffect(() => {
@@ -910,7 +916,7 @@ export const RoomMusicPopover: React.FC<RoomMusicPopoverProps> = ({
   const hasVotedSkip = Boolean(skipVote?.voterIds.includes(selfId));
   const hasVotedPlaylistSkip = Boolean(playlistSkipVote?.voterIds.includes(selfId));
   const volumePercent = Math.round((isMuted ? 0 : volume) * 100);
-  const defaultTrack = DEFAULT_WORLD_PLAYLIST[0];
+  const defaultTrack = activeDefaultTrack ?? DEFAULT_WORLD_PLAYLIST[0];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1100,7 +1106,7 @@ export const RoomMusicPopover: React.FC<RoomMusicPopoverProps> = ({
             </div>
           ) : (
             <span className="px-1.5 py-0.5 font-mono-tech text-[9.5px] font-bold uppercase tracking-wider border border-blue-200 bg-blue-50 text-[#2563EB]">
-              {t('NHẠC MẶC ĐỊNH · LẶP', 'DEFAULT LOOP')}
+              {t('NHẠC MẶC ĐỊNH · NGẪU NHIÊN', 'DEFAULT SHUFFLE')}
             </span>
           )}
         </div>
@@ -1205,19 +1211,32 @@ export const RoomMusicPopover: React.FC<RoomMusicPopoverProps> = ({
             )}
           </div>
         ) : (
-          <div className="flex items-center gap-2.5 py-0.5">
-            <div className="h-8 w-8 border border-slate-200 bg-slate-50 flex items-center justify-center shrink-0">
-              <Disc3 className="h-4 w-4 text-[#2563EB]" />
+          <div className="flex items-center justify-between gap-2 py-0.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="h-8 w-8 border border-slate-200 bg-slate-50 flex items-center justify-center shrink-0">
+                <Disc3 className="h-4 w-4 text-[#2563EB]" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#111827] truncate">{defaultTrack.title}</p>
+                <p className="text-[11px] text-slate-500 truncate">{defaultTrack.artist}</p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-[#111827] truncate">{defaultTrack.title}</p>
-              <p className="text-[11px] text-slate-500 truncate">{defaultTrack.artist}</p>
-            </div>
+            {onSkipDefaultTrack && DEFAULT_WORLD_PLAYLIST.length > 1 && (
+              <button
+                type="button"
+                onClick={onSkipDefaultTrack}
+                title={t('Đổi bài nhạc nền', 'Next default track')}
+                aria-label={t('Đổi bài nhạc nền', 'Next default track')}
+                className="h-7 w-7 border border-slate-200 hover:border-[#111827] text-slate-500 hover:text-[#111827] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         )}
       </div>
 
-      {/* Add Track Form (NÔTRI only) */}
+      {/* Add Track Form (NOTRI only) */}
       <div className="px-3.5 py-3 border-b border-slate-200 bg-white space-y-2">
         <div className="flex items-center justify-between">
           <span className="font-mono-tech text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -1306,8 +1325,8 @@ export const RoomMusicPopover: React.FC<RoomMusicPopoverProps> = ({
               <Lock className="h-3.5 w-3.5 text-slate-500 shrink-0" />
               <p className="text-[11px] text-slate-600 leading-snug">
                 {t(
-                  'Cần NÔTRI để thêm nhạc vào phòng.',
-                  'NÔTRI membership required to add room music.'
+                  'Cần NOTRI để thêm nhạc vào phòng.',
+                  'NOTRI membership required to add room music.'
                 )}
               </p>
             </div>
@@ -1320,7 +1339,7 @@ export const RoomMusicPopover: React.FC<RoomMusicPopoverProps> = ({
               }}
               className="h-7 px-2.5 bg-[#111827] hover:bg-[#2563EB] text-white text-[10.5px] font-bold shrink-0 transition-colors cursor-pointer"
             >
-              Get NÔTRI
+              Get NOTRI
             </button>
           </div>
         )}

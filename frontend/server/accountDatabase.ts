@@ -4,11 +4,16 @@ import path from 'path';
 import { DatabaseSync } from 'node:sqlite';
 import { NotriPayments } from './notriPayments.ts';
 import { NotriCoupons } from './notriCoupons.ts';
+import { EasterEggCodes } from './easterEggCodes.ts';
 import { NotriGmailStore } from './notriGmailStore.ts';
 import { INBOX_LIMIT, type WorldNotice } from '../src/types/notification.ts';
 import type { NotriStyleConfig, PresenceStatus } from '../src/types/board.ts';
 import { ANVA_CONFIG, isPublicRoom, normalizeRoomCode } from '../src/config/anvaConfig.ts';
-import { getDailyQuotaDayKey, normalizeNotriStyle } from '../src/utils/notriLogic.ts';
+import {
+  getDailyQuotaDayKey,
+  IMAGE_QUOTA_WINDOW_MS,
+  normalizeNotriStyle,
+} from '../src/utils/notriLogic.ts';
 import {
   sanitizeBoardTitle,
   sanitizeColor,
@@ -35,11 +40,41 @@ export interface AccountUserRecord {
   profileBannerColor: string | null;
   profileBorderId: string | null;
   notriStyle: NotriStyleConfig | null;
+  xp: number;
   role: 'teacher' | 'student';
   firebaseUid: string | null;
   authProvider: 'firebase' | 'local';
+  hasLocalPassword?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+import type { RiftSessionResultPayload } from './riftCloudAuth.ts';
+
+export interface RiftSessionRecord {
+  sessionId: string;
+  userId: string;
+  roomId: string;
+  playerName: string;
+  peakMass: number;
+  finalMass: number;
+  gameXp: number;
+  gameTier: number;
+  kills: number;
+  deaths: number;
+  durationSec: number;
+  endedAt: string;
+}
+
+export interface RiftPlayerStatsRecord {
+  userId: string;
+  bestPeakMass: number;
+  bestGameTier: number;
+  totalGames: number;
+  totalGameXp: number;
+  totalKills: number;
+  totalDurationSec: number;
+  lastPlayedAt: string;
 }
 
 export interface AccountBoardSummary {
@@ -128,6 +163,7 @@ interface RawUserRow {
   profile_banner_color?: string | null;
   profile_border_id?: string | null;
   notri_style_json?: string | null;
+  xp?: number | null;
   role: string;
   firebase_uid?: string | null;
   created_at: string;
@@ -135,6 +171,10 @@ interface RawUserRow {
 }
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+const REMEMBER_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days when "Lưu đăng nhập" is checked
+const REMEMBER_TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 90; // 90 days rotating quick-login token
+const PASSWORD_RESET_TTL_MS = 1000 * 60 * 15; // 15 minutes
+const PASSWORD_RESET_MAX_ATTEMPTS = 5;
 const PASSWORD_KEYLEN = 64;
 
 export function hashPassword(password: string): string {
@@ -220,9 +260,15 @@ function normalizeUserRow(row: RawUserRow): AccountUserRecord {
         ? row.profile_border_id.trim()
         : null,
     notriStyle: parsedNotriStyle,
+    xp:
+      typeof row.xp === 'number' && Number.isFinite(row.xp) && row.xp > 0
+        ? Math.round(row.xp * 100) / 100
+        : 0,
     role: row.role === 'teacher' ? 'teacher' : 'student',
     firebaseUid,
     authProvider: firebaseUid ? 'firebase' : 'local',
+    hasLocalPassword:
+      typeof row.password_hash === 'string' && row.password_hash.startsWith('scrypt$'),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -246,6 +292,7 @@ export class AccountDatabase {
   readonly notriPayments: NotriPayments;
   readonly notriCoupons: NotriCoupons;
   readonly notriGmail: NotriGmailStore;
+  readonly easterEggs: EasterEggCodes;
   private db: DatabaseSync;
   private dbPath: string;
   private tokenPepper: string;
@@ -278,6 +325,11 @@ export class AccountDatabase {
     this.notriPayments = new NotriPayments(this.db);
     this.notriCoupons = new NotriCoupons(this.db);
     this.notriGmail = new NotriGmailStore(this.db);
+    this.easterEggs = new EasterEggCodes(this.db);
+  }
+
+  public getDbPath(): string {
+    return this.dbPath;
   }
 
   private backupBeforeMigration(): void {
@@ -331,6 +383,7 @@ export class AccountDatabase {
         profile_banner_color TEXT,
         profile_border_id TEXT,
         notri_style_json TEXT,
+        xp REAL NOT NULL DEFAULT 0,
         role TEXT NOT NULL DEFAULT 'student',
         is_admin INTEGER NOT NULL DEFAULT 0,
         notri_tier TEXT,
@@ -452,6 +505,39 @@ export class AccountDatabase {
         created_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS rift_sessions (
+        session_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        room_id TEXT NOT NULL,
+        player_name TEXT NOT NULL,
+        peak_mass INTEGER NOT NULL DEFAULT 0,
+        final_mass INTEGER NOT NULL DEFAULT 0,
+        game_xp INTEGER NOT NULL DEFAULT 0,
+        game_tier INTEGER NOT NULL DEFAULT 1,
+        kills INTEGER NOT NULL DEFAULT 0,
+        deaths INTEGER NOT NULL DEFAULT 0,
+        duration_sec INTEGER NOT NULL DEFAULT 0,
+        ended_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_rift_sessions_user_ended
+        ON rift_sessions(user_id, ended_at DESC);
+
+      CREATE TABLE IF NOT EXISTS rift_player_stats (
+        user_id TEXT PRIMARY KEY,
+        best_peak_mass INTEGER NOT NULL DEFAULT 0,
+        best_game_tier INTEGER NOT NULL DEFAULT 1,
+        total_games INTEGER NOT NULL DEFAULT 0,
+        total_game_xp INTEGER NOT NULL DEFAULT 0,
+        total_kills INTEGER NOT NULL DEFAULT 0,
+        total_duration_sec INTEGER NOT NULL DEFAULT 0,
+        last_played_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_rift_player_stats_best
+        ON rift_player_stats(best_peak_mass DESC, total_game_xp DESC);
+
       CREATE INDEX IF NOT EXISTS idx_protected_media_room
         ON protected_media(room_id);
 
@@ -463,10 +549,42 @@ export class AccountDatabase {
         PRIMARY KEY (owner_key, day_key)
       );
 
+      CREATE TABLE IF NOT EXISTS image_upload_windows (
+        owner_key TEXT PRIMARY KEY,
+        window_start INTEGER NOT NULL,
+        upload_count INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS notri_avatar_cooldowns (
         owner_key TEXT PRIMARY KEY,
         updated_at INTEGER NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS remember_tokens (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_remember_tokens_user
+        ON remember_tokens(user_id);
+
+      CREATE TABLE IF NOT EXISTS password_reset_codes (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        email TEXT NOT NULL,
+        code_hash TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        expires_at INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_password_reset_email
+        ON password_reset_codes(email);
 
       CREATE TABLE IF NOT EXISTS applied_migrations (
         id TEXT PRIMARY KEY,
@@ -507,6 +625,7 @@ export class AccountDatabase {
       ['profile_banner_color', 'TEXT'],
       ['profile_border_id', 'TEXT'],
       ['notri_style_json', 'TEXT'],
+      ['xp', 'REAL NOT NULL DEFAULT 0'],
     ];
     let backedUpForProfile = false;
     for (const [colName, colDef] of profileCols) {
@@ -668,7 +787,8 @@ export class AccountDatabase {
     password: string;
     displayName?: string;
     avatarId?: string;
-  }): { user: AccountUserRecord; token: string } {
+    rememberMe?: boolean;
+  }): { user: AccountUserRecord; token: string; rememberToken?: string } {
     const username = validateUsername(input.username);
     if (!username) {
       throw new Error('Không thể tạo tài khoản. Vui lòng kiểm tra lại thông tin.');
@@ -706,9 +826,10 @@ export class AccountDatabase {
       )
       .run(id, username, email, passwordHash, displayName, avatarId, now, now);
 
-    const token = this.createSession(id);
+    const token = this.createSession(id, Boolean(input.rememberMe));
+    const rememberToken = input.rememberMe ? this.createRememberToken(id) : undefined;
     const created = this.getUserById(id)!;
-    return { user: created, token };
+    return rememberToken ? { user: created, token, rememberToken } : { user: created, token };
   }
 
   public provisionAdmin(rawUsername: string, rawPassword: string): AccountUserRecord {
@@ -748,7 +869,8 @@ export class AccountDatabase {
   public loginUser(input: {
     identifier: string;
     password: string;
-  }): { user: AccountUserRecord; token: string } {
+    rememberMe?: boolean;
+  }): { user: AccountUserRecord; token: string; rememberToken?: string } {
     const identifier = (input.identifier || '').trim().toLowerCase();
     if (!identifier || typeof input.password !== 'string' || !input.password) {
       throw new Error('Thông tin đăng nhập không chính xác.');
@@ -762,15 +884,17 @@ export class AccountDatabase {
       throw new Error('Thông tin đăng nhập không chính xác.');
     }
 
-    const token = this.createSession(row.id);
-    return { user: normalizeUserRow(row), token };
+    const token = this.createSession(row.id, Boolean(input.rememberMe));
+    const rememberToken = input.rememberMe ? this.createRememberToken(row.id) : undefined;
+    const user = normalizeUserRow(row);
+    return rememberToken ? { user, token, rememberToken } : { user, token };
   }
 
-  private createSession(userId: string): string {
+  private createSession(userId: string, longLived = false): string {
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = hashSessionToken(rawToken, this.tokenPepper);
     const nowMs = Date.now();
-    const expiresAt = nowMs + SESSION_TTL_MS;
+    const expiresAt = nowMs + (longLived ? REMEMBER_SESSION_TTL_MS : SESSION_TTL_MS);
 
     // Purge expired sessions opportunistically
     this.db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(nowMs);
@@ -781,6 +905,240 @@ export class AccountDatabase {
       .run(tokenHash, userId, expiresAt, new Date(nowMs).toISOString());
 
     return rawToken;
+  }
+
+  public createRememberToken(userId: string): string {
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = hashSessionToken(rawToken, this.tokenPepper);
+    const nowMs = Date.now();
+    const expiresAt = nowMs + REMEMBER_TOKEN_TTL_MS;
+
+    this.db.prepare('DELETE FROM remember_tokens WHERE expires_at < ?').run(nowMs);
+    this.db
+      .prepare(
+        'INSERT INTO remember_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
+      )
+      .run(tokenHash, userId, expiresAt, new Date(nowMs).toISOString());
+
+    return rawToken;
+  }
+
+  public exchangeRememberToken(
+    rawRememberToken: string
+  ): { user: AccountUserRecord; token: string; rememberToken: string } | null {
+    if (!rawRememberToken || typeof rawRememberToken !== 'string') return null;
+    const tokenHash = hashSessionToken(rawRememberToken.trim(), this.tokenPepper);
+    const nowMs = Date.now();
+
+    const row = this.db
+      .prepare(
+        `SELECT u.*
+         FROM remember_tokens rt
+         INNER JOIN users u ON u.id = rt.user_id
+         WHERE rt.token_hash = ? AND rt.expires_at > ?
+         LIMIT 1`
+      )
+      .get(tokenHash, nowMs) as RawUserRow | undefined;
+
+    if (!row) return null;
+
+    // Rotate remember token on every quick-login exchange so old leaked tokens cannot be replayed
+    this.db.prepare('DELETE FROM remember_tokens WHERE token_hash = ?').run(tokenHash);
+    const nextRememberToken = this.createRememberToken(row.id);
+    const nextSessionToken = this.createSession(row.id, true);
+    return {
+      user: normalizeUserRow(row),
+      token: nextSessionToken,
+      rememberToken: nextRememberToken,
+    };
+  }
+
+  public revokeRememberToken(rawRememberToken: string): void {
+    if (!rawRememberToken || typeof rawRememberToken !== 'string') return;
+    const tokenHash = hashSessionToken(rawRememberToken.trim(), this.tokenPepper);
+    this.db.prepare('DELETE FROM remember_tokens WHERE token_hash = ?').run(tokenHash);
+  }
+
+  public changeUserPassword(input: {
+    userId: string;
+    currentPassword?: string;
+    newPassword: string;
+    keepSessionToken?: string | null;
+  }): { ok: true; user: AccountUserRecord; rememberToken?: string } | { ok: false; error: string } {
+    const row = this.db
+      .prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
+      .get(input.userId) as RawUserRow | undefined;
+    if (!row) {
+      return { ok: false, error: 'Không tìm thấy tài khoản.' };
+    }
+
+    const minPwLen = ANVA_CONFIG.security.accountPasswordMinLength;
+    const maxPwLen = ANVA_CONFIG.security.accountPasswordMaxLength;
+    if (
+      typeof input.newPassword !== 'string' ||
+      input.newPassword.length < minPwLen ||
+      input.newPassword.length > maxPwLen
+    ) {
+      return {
+        ok: false,
+        error: `Mật khẩu mới cần từ ${minPwLen} đến ${maxPwLen} ký tự.`,
+      };
+    }
+
+    const hasExistingLocalPassword =
+      typeof row.password_hash === 'string' && row.password_hash.startsWith('scrypt$');
+    if (hasExistingLocalPassword) {
+      if (
+        typeof input.currentPassword !== 'string' ||
+        !input.currentPassword ||
+        !verifyPassword(input.currentPassword, row.password_hash)
+      ) {
+        return { ok: false, error: 'Mật khẩu hiện tại không chính xác.' };
+      }
+      if (input.currentPassword === input.newPassword) {
+        return { ok: false, error: 'Mật khẩu mới phải khác mật khẩu hiện tại.' };
+      }
+    }
+
+    const nextHash = hashPassword(input.newPassword);
+    const nowIso = new Date().toISOString();
+    this.db
+      .prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
+      .run(nextHash, nowIso, row.id);
+
+    // Revoke all other sessions, all saved remember tokens, and any pending password reset codes
+    if (input.keepSessionToken) {
+      const keepHash = hashSessionToken(input.keepSessionToken, this.tokenPepper);
+      this.db
+        .prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?')
+        .run(row.id, keepHash);
+    } else {
+      this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.id);
+    }
+    this.db.prepare('DELETE FROM remember_tokens WHERE user_id = ?').run(row.id);
+    this.db.prepare('DELETE FROM password_reset_codes WHERE user_id = ?').run(row.id);
+
+    return { ok: true, user: this.getUserById(row.id)! };
+  }
+
+  public createPasswordResetCode(
+    emailRaw: string
+  ): { userId: string; username: string; email: string; code: string; expiresMinutes: number } | null {
+    const cleanEmail = validateEmail(emailRaw || '');
+    if (!cleanEmail) return null;
+
+    const row = this.db
+      .prepare('SELECT id, username, email FROM users WHERE LOWER(email) = ? LIMIT 1')
+      .get(cleanEmail) as { id: string; username: string; email: string } | undefined;
+    if (!row) return null;
+
+    const nowMs = Date.now();
+    this.db.prepare('DELETE FROM password_reset_codes WHERE expires_at < ? OR user_id = ?').run(nowMs, row.id);
+
+    const code = String(crypto.randomInt(100_000, 1_000_000));
+    const codeHash = hashSessionToken(`pwreset:${cleanEmail}:${code}`, this.tokenPepper);
+    const id = `pwr_${crypto.randomBytes(8).toString('hex')}`;
+    const expiresAt = nowMs + PASSWORD_RESET_TTL_MS;
+
+    this.db
+      .prepare(
+        `INSERT INTO password_reset_codes (id, user_id, email, code_hash, attempts, expires_at, created_at)
+         VALUES (?, ?, ?, ?, 0, ?, ?)`
+      )
+      .run(id, row.id, cleanEmail, codeHash, expiresAt, new Date(nowMs).toISOString());
+
+    return {
+      userId: row.id,
+      username: row.username,
+      email: cleanEmail,
+      code,
+      expiresMinutes: Math.round(PASSWORD_RESET_TTL_MS / 60_000),
+    };
+  }
+
+  public resetPasswordWithCode(input: {
+    email: string;
+    code: string;
+    newPassword: string;
+  }): { ok: true; user: AccountUserRecord } | { ok: false; error: string } {
+    const cleanEmail = validateEmail(input.email || '');
+    const cleanCode = String(input.code || '').replace(/\s+/g, '');
+    if (!cleanEmail || !/^\d{6}$/.test(cleanCode)) {
+      return { ok: false, error: 'Email hoặc mã xác nhận 6 chữ số không hợp lệ.' };
+    }
+
+    const minPwLen = ANVA_CONFIG.security.accountPasswordMinLength;
+    const maxPwLen = ANVA_CONFIG.security.accountPasswordMaxLength;
+    if (
+      typeof input.newPassword !== 'string' ||
+      input.newPassword.length < minPwLen ||
+      input.newPassword.length > maxPwLen
+    ) {
+      return {
+        ok: false,
+        error: `Mật khẩu mới cần từ ${minPwLen} đến ${maxPwLen} ký tự.`,
+      };
+    }
+
+    const nowMs = Date.now();
+    const record = this.db
+      .prepare(
+        `SELECT id, user_id, code_hash, attempts, expires_at
+         FROM password_reset_codes
+         WHERE email = ? AND expires_at > ?
+         ORDER BY created_at DESC
+         LIMIT 1`
+      )
+      .get(cleanEmail, nowMs) as
+      | { id: string; user_id: string; code_hash: string; attempts: number; expires_at: number }
+      | undefined;
+
+    if (!record) {
+      return {
+        ok: false,
+        error: 'Mã xác nhận không đúng hoặc đã hết hạn. Vui lòng yêu cầu mã mới.',
+      };
+    }
+
+    const candidateHash = hashSessionToken(`pwreset:${cleanEmail}:${cleanCode}`, this.tokenPepper);
+    const matches =
+      candidateHash.length === record.code_hash.length &&
+      crypto.timingSafeEqual(Buffer.from(candidateHash, 'utf8'), Buffer.from(record.code_hash, 'utf8'));
+
+    if (!matches) {
+      const nextAttempts = Number(record.attempts ?? 0) + 1;
+      if (nextAttempts >= PASSWORD_RESET_MAX_ATTEMPTS) {
+        this.db.prepare('DELETE FROM password_reset_codes WHERE id = ?').run(record.id);
+        return {
+          ok: false,
+          error: 'Bạn đã nhập sai mã quá nhiều lần. Mã cũ đã bị hủy, vui lòng gửi mã mới.',
+        };
+      }
+      this.db
+        .prepare('UPDATE password_reset_codes SET attempts = ? WHERE id = ?')
+        .run(nextAttempts, record.id);
+      return {
+        ok: false,
+        error: `Mã xác nhận không chính xác (còn ${PASSWORD_RESET_MAX_ATTEMPTS - nextAttempts} lần thử).`,
+      };
+    }
+
+    const nextHash = hashPassword(input.newPassword);
+    const nowIso = new Date(nowMs).toISOString();
+    this.db
+      .prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
+      .run(nextHash, nowIso, record.user_id);
+
+    // Revoke all sessions, remember tokens, and consumed reset code
+    this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(record.user_id);
+    this.db.prepare('DELETE FROM remember_tokens WHERE user_id = ?').run(record.user_id);
+    this.db.prepare('DELETE FROM password_reset_codes WHERE user_id = ?').run(record.user_id);
+
+    const updated = this.getUserById(record.user_id);
+    if (!updated) {
+      return { ok: false, error: 'Không tìm thấy tài khoản.' };
+    }
+    return { ok: true, user: updated };
   }
 
   public verifySessionToken(rawToken: string): AccountUserRecord | null {
@@ -1057,6 +1415,17 @@ export class AccountDatabase {
         userId
       );
 
+    return this.getUserById(userId);
+  }
+
+  public addUserXp(userId: string, deltaXp: number): AccountUserRecord | null {
+    if (!userId || !Number.isFinite(deltaXp) || deltaXp <= 0) {
+      return this.getUserById(userId);
+    }
+    const cleanDelta = Math.round(deltaXp * 100) / 100;
+    this.db
+      .prepare('UPDATE users SET xp = ROUND(COALESCE(xp, 0) + ?, 2) WHERE id = ?')
+      .run(cleanDelta, userId);
     return this.getUserById(userId);
   }
 
@@ -1703,6 +2072,66 @@ export class AccountDatabase {
     return this.getDailyImageUploadCount(cleanOwner, dayKey);
   }
 
+  public getWindowImageUploadState(
+    ownerKey: string,
+    nowMs = Date.now(),
+    windowMs = IMAGE_QUOTA_WINDOW_MS
+  ): { used: number; windowStart: number | null; resetAt: number | null } {
+    const cleanOwner = sanitizeIdentifierId(ownerKey, 96);
+    if (!cleanOwner) return { used: 0, windowStart: null, resetAt: null };
+    const row = this.db
+      .prepare('SELECT window_start, upload_count FROM image_upload_windows WHERE owner_key = ? LIMIT 1')
+      .get(cleanOwner) as { window_start?: number; upload_count?: number } | undefined;
+    if (!row) return { used: 0, windowStart: null, resetAt: null };
+    const windowStart = Number(row.window_start ?? 0);
+    const count = Number(row.upload_count ?? 0);
+    if (!Number.isFinite(windowStart) || windowStart <= 0 || nowMs - windowStart >= windowMs) {
+      return { used: 0, windowStart: null, resetAt: null };
+    }
+    return {
+      used: Math.max(0, count),
+      windowStart,
+      resetAt: windowStart + windowMs,
+    };
+  }
+
+  public incrementWindowImageUploadCount(
+    ownerKey: string,
+    nowMs = Date.now(),
+    windowMs = IMAGE_QUOTA_WINDOW_MS
+  ): { used: number; windowStart: number; resetAt: number } {
+    const cleanOwner = sanitizeIdentifierId(ownerKey, 96);
+    if (!cleanOwner) return { used: 0, windowStart: nowMs, resetAt: nowMs + windowMs };
+    const existing = this.getWindowImageUploadState(cleanOwner, nowMs, windowMs);
+    const nowIso = new Date(nowMs).toISOString();
+    if (!existing.windowStart) {
+      this.db
+        .prepare(
+          `INSERT INTO image_upload_windows (owner_key, window_start, upload_count, updated_at)
+           VALUES (?, ?, 1, ?)
+           ON CONFLICT(owner_key) DO UPDATE SET
+             window_start = excluded.window_start,
+             upload_count = 1,
+             updated_at = excluded.updated_at`
+        )
+        .run(cleanOwner, nowMs, nowIso);
+      return { used: 1, windowStart: nowMs, resetAt: nowMs + windowMs };
+    }
+    const nextUsed = existing.used + 1;
+    this.db
+      .prepare(
+        `UPDATE image_upload_windows
+         SET upload_count = ?, updated_at = ?
+         WHERE owner_key = ?`
+      )
+      .run(nextUsed, nowIso, cleanOwner);
+    return {
+      used: nextUsed,
+      windowStart: existing.windowStart,
+      resetAt: existing.windowStart + windowMs,
+    };
+  }
+
   public getAvatarUpdatedAt(ownerKey: string): number | null {
     const cleanOwner = sanitizeIdentifierId(ownerKey, 96);
     if (!cleanOwner) return null;
@@ -1723,6 +2152,163 @@ export class AccountDatabase {
          ON CONFLICT(owner_key) DO UPDATE SET updated_at = excluded.updated_at`
       )
       .run(cleanOwner, Math.round(timestampMs));
+  }
+
+  /**
+   * Idempotently persists a completed Spatial Rift session reported by Cloud Run (or local Rift).
+   * Duplicate deliveries of the same `sid` (webhook + client receipt) are safely ignored.
+   */
+  public recordRiftSessionResult(
+    result: RiftSessionResultPayload
+  ): { inserted: boolean; stats: RiftPlayerStatsRecord } {
+    const cleanSid = sanitizeIdentifierId(result.sid, 64);
+    const cleanUid = sanitizeIdentifierId(result.uid, 96);
+    const cleanRoom = normalizeRoomCode(result.roomId || 'ANVA-PUBLIC') || 'ANVA-PUBLIC';
+    const cleanName = sanitizeDisplayName(result.playerName || 'Explorer', 'Explorer');
+    const peakMass = Math.max(0, Math.round(result.peakMass || 0));
+    const finalMass = Math.max(0, Math.round(result.finalMass || 0));
+    const gameXp = Math.max(0, Math.round(result.gameXp || 0));
+    const gameTier = Math.max(1, Math.min(99, Math.round(result.gameTier || 1)));
+    const kills = Math.max(0, Math.round(result.kills || 0));
+    const deaths = Math.max(0, Math.round(result.deaths || 0));
+    const durationSec = Math.max(0, Math.round(result.durationSec || 0));
+    const endedAtIso = new Date(
+      Number.isFinite(result.endedAt) && result.endedAt > 0 ? result.endedAt : Date.now()
+    ).toISOString();
+    const nowIso = new Date().toISOString();
+
+    const insertRes = this.db
+      .prepare(
+        `INSERT OR IGNORE INTO rift_sessions (
+          session_id, user_id, room_id, player_name,
+          peak_mass, final_mass, game_xp, game_tier,
+          kills, deaths, duration_sec, ended_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        cleanSid,
+        cleanUid,
+        cleanRoom,
+        cleanName,
+        peakMass,
+        finalMass,
+        gameXp,
+        gameTier,
+        kills,
+        deaths,
+        durationSec,
+        endedAtIso,
+        nowIso
+      );
+
+    const inserted = Number(insertRes.changes) > 0;
+    if (inserted) {
+      this.db
+        .prepare(
+          `INSERT INTO rift_player_stats (
+            user_id, best_peak_mass, best_game_tier, total_games,
+            total_game_xp, total_kills, total_duration_sec, last_played_at
+          ) VALUES (?, ?, ?, 1, ?, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET
+            best_peak_mass = MAX(rift_player_stats.best_peak_mass, excluded.best_peak_mass),
+            best_game_tier = MAX(rift_player_stats.best_game_tier, excluded.best_game_tier),
+            total_games = rift_player_stats.total_games + 1,
+            total_game_xp = rift_player_stats.total_game_xp + excluded.total_game_xp,
+            total_kills = rift_player_stats.total_kills + excluded.total_kills,
+            total_duration_sec = rift_player_stats.total_duration_sec + excluded.total_duration_sec,
+            last_played_at = excluded.last_played_at`
+        )
+        .run(cleanUid, peakMass, gameTier, gameXp, kills, durationSec, endedAtIso);
+    }
+
+    const stats = this.getRiftPlayerStats(cleanUid) ?? {
+      userId: cleanUid,
+      bestPeakMass: peakMass,
+      bestGameTier: gameTier,
+      totalGames: 1,
+      totalGameXp: gameXp,
+      totalKills: kills,
+      totalDurationSec: durationSec,
+      lastPlayedAt: endedAtIso,
+    };
+    return { inserted, stats };
+  }
+
+  public getRiftPlayerStats(userId: string): RiftPlayerStatsRecord | null {
+    const cleanUid = sanitizeIdentifierId(userId, 96);
+    if (!cleanUid) return null;
+    const row = this.db
+      .prepare(
+        `SELECT user_id, best_peak_mass, best_game_tier, total_games,
+                total_game_xp, total_kills, total_duration_sec, last_played_at
+         FROM rift_player_stats WHERE user_id = ? LIMIT 1`
+      )
+      .get(cleanUid) as
+      | {
+          user_id: string;
+          best_peak_mass: number;
+          best_game_tier: number;
+          total_games: number;
+          total_game_xp: number;
+          total_kills: number;
+          total_duration_sec: number;
+          last_played_at: string;
+        }
+      | undefined;
+    if (!row) return null;
+    return {
+      userId: row.user_id,
+      bestPeakMass: Number(row.best_peak_mass) || 0,
+      bestGameTier: Number(row.best_game_tier) || 1,
+      totalGames: Number(row.total_games) || 0,
+      totalGameXp: Number(row.total_game_xp) || 0,
+      totalKills: Number(row.total_kills) || 0,
+      totalDurationSec: Number(row.total_duration_sec) || 0,
+      lastPlayedAt: row.last_played_at,
+    };
+  }
+
+  public getRiftRecentSessions(userId: string, limit = 10): RiftSessionRecord[] {
+    const cleanUid = sanitizeIdentifierId(userId, 96);
+    if (!cleanUid) return [];
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+    const rows = this.db
+      .prepare(
+        `SELECT session_id, user_id, room_id, player_name, peak_mass, final_mass,
+                game_xp, game_tier, kills, deaths, duration_sec, ended_at
+         FROM rift_sessions
+         WHERE user_id = ?
+         ORDER BY ended_at DESC
+         LIMIT ?`
+      )
+      .all(cleanUid, safeLimit) as Array<{
+      session_id: string;
+      user_id: string;
+      room_id: string;
+      player_name: string;
+      peak_mass: number;
+      final_mass: number;
+      game_xp: number;
+      game_tier: number;
+      kills: number;
+      deaths: number;
+      duration_sec: number;
+      ended_at: string;
+    }>;
+    return rows.map((r) => ({
+      sessionId: r.session_id,
+      userId: r.user_id,
+      roomId: r.room_id,
+      playerName: r.player_name,
+      peakMass: Number(r.peak_mass) || 0,
+      finalMass: Number(r.final_mass) || 0,
+      gameXp: Number(r.game_xp) || 0,
+      gameTier: Number(r.game_tier) || 1,
+      kills: Number(r.kills) || 0,
+      deaths: Number(r.deaths) || 0,
+      durationSec: Number(r.duration_sec) || 0,
+      endedAt: r.ended_at,
+    }));
   }
 
   public close(): void {

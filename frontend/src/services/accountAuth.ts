@@ -37,6 +37,7 @@ function useSupabaseBackend(): boolean {
   return !getApiBaseUrl() && isSupabaseConfigured();
 }
 
+
 export interface AccountUser {
   id: string;
   isAdmin: boolean;
@@ -54,11 +55,24 @@ export interface AccountUser {
   profileBannerColor?: string | null;
   profileBorderId?: string | null;
   notriStyle?: NotriStyleConfig | null;
+  xp?: number;
+  easterEggIds?: string[];
   role: 'teacher' | 'student';
   firebaseUid?: string | null;
   authProvider?: 'firebase' | 'local';
+  hasLocalPassword?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SavedLoginProfile {
+  identifier: string;
+  username: string;
+  displayName: string;
+  avatarId: string;
+  customAvatarUrl?: string | null;
+  rememberToken: string;
+  savedAt: number;
 }
 
 export type FriendRelation = 'none' | 'outgoing' | 'incoming' | 'friends' | 'self';
@@ -75,6 +89,8 @@ export interface SocialProfile {
   profileBannerColor?: string | null;
   profileBorderId?: string | null;
   notriStyle?: NotriStyleConfig | null;
+  xp?: number;
+  easterEggIds?: string[];
   createdAt?: string;
   isNotri: boolean;
   isNotriPro: boolean;
@@ -137,27 +153,113 @@ export type SavePrivateRoomResult =
     };
 
 const SESSION_TOKEN_STORAGE_KEY = 'anva_account_session_v1';
+const SAVED_LOGIN_STORAGE_KEY = 'anva_saved_login_v1';
+const REMEMBER_PREF_STORAGE_KEY = 'anva_remember_login_pref_v1';
+const MANUAL_SIGNOUT_SESSION_KEY = 'anva_manual_signout_v1';
 
 function readStoredSessionToken(): string | null {
   try {
     if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
-    return raw && raw.trim().length > 0 ? raw.trim() : null;
+    const sessionRaw = window.sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+    if (sessionRaw && sessionRaw.trim().length > 0) return sessionRaw.trim();
+    const localRaw = window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+    return localRaw && localRaw.trim().length > 0 ? localRaw.trim() : null;
   } catch {
     return null;
   }
 }
 
-function writeStoredSessionToken(token: string | null): void {
+function writeStoredSessionToken(token: string | null, persistent = false): void {
   try {
     if (typeof window === 'undefined') return;
     if (token && token.trim().length > 0) {
-      window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token.trim());
+      const clean = token.trim();
+      window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, clean);
+      if (persistent) {
+        window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, clean);
+      } else {
+        window.localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+      }
+      window.sessionStorage.removeItem(MANUAL_SIGNOUT_SESSION_KEY);
     } else {
       window.sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+      window.localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
     }
   } catch {
     // ignore storage errors
+  }
+}
+
+export function getRememberLoginPreference(): boolean {
+  try {
+    if (typeof window === 'undefined') return true;
+    const raw = window.localStorage.getItem(REMEMBER_PREF_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function setRememberLoginPreference(remember: boolean): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(REMEMBER_PREF_STORAGE_KEY, remember ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getSavedLoginProfile(): SavedLoginProfile | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(SAVED_LOGIN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedLoginProfile>;
+    if (
+      !parsed ||
+      typeof parsed.username !== 'string' ||
+      typeof parsed.rememberToken !== 'string' ||
+      !parsed.rememberToken.trim()
+    ) {
+      return null;
+    }
+    return {
+      identifier:
+        typeof parsed.identifier === 'string' && parsed.identifier.trim()
+          ? parsed.identifier.trim()
+          : parsed.username,
+      username: parsed.username,
+      displayName: typeof parsed.displayName === 'string' ? parsed.displayName : parsed.username,
+      avatarId: typeof parsed.avatarId === 'string' ? parsed.avatarId : 'nian',
+      customAvatarUrl: typeof parsed.customAvatarUrl === 'string' ? parsed.customAvatarUrl : null,
+      rememberToken: parsed.rememberToken.trim(),
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedLoginProfile(profile: SavedLoginProfile | null): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (profile) {
+      window.localStorage.setItem(SAVED_LOGIN_STORAGE_KEY, JSON.stringify(profile));
+    } else {
+      window.localStorage.removeItem(SAVED_LOGIN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function isManualSignOutActive(): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    return window.sessionStorage.getItem(MANUAL_SIGNOUT_SESSION_KEY) === '1';
+  } catch {
+    return false;
   }
 }
 
@@ -202,6 +304,8 @@ export function getAccountSessionToken(): string | null {
 }
 
 export async function accountGetCurrentUser(): Promise<AccountUser | null> {
+  const token = await resolveActiveBearerToken();
+  if (token) {
   if (useSupabaseBackend()) {
     try {
       const restored = await restoreSupabaseSession();
@@ -210,19 +314,33 @@ export async function accountGetCurrentUser(): Promise<AccountUser | null> {
       return null;
     }
   }
-  const token = await resolveActiveBearerToken();
-  if (!token) return null;
-  try {
-    const data = await apiFetch<{ user: AccountUser }>('/api/auth/me');
-    return data.user ?? null;
-  } catch {
-    if (activeAuthKind === 'local') {
-      inMemoryBearerToken = null;
-      activeAuthKind = null;
-      writeStoredSessionToken(null);
+    try {
+      const data = await apiFetch<{ user: AccountUser }>('/api/auth/me');
+      if (data.user) return data.user;
+    } catch {
+      if (activeAuthKind === 'local') {
+        inMemoryBearerToken = null;
+        activeAuthKind = null;
+        writeStoredSessionToken(null);
+      }
     }
-    return null;
   }
+
+  // If session expired / tab reopened and user had checked "Lưu thông tin đăng nhập" (and didn't manually sign out),
+  // seamlessly exchange the revocable remember token for a fresh session!
+  if (!isManualSignOutActive()) {
+    const saved = getSavedLoginProfile();
+    if (saved?.rememberToken) {
+      try {
+        const res = await accountQuickLogin();
+        return res.user;
+      } catch {
+        // Remember token expired or revoked -> clear stale saved token cleanly
+        writeSavedLoginProfile(null);
+      }
+    }
+  }
+  return null;
 }
 
 async function resolveActiveBearerToken(): Promise<string | null> {
@@ -241,7 +359,7 @@ export function createNotriOrder(signal: AbortSignal, plan: NotriPlan = 'notri')
 }
 
 export function redeemNotriCoupon(code: string) {
-  return apiFetch<{ tier: 'notri_pro'; validUntil: string }>('/api/notri/coupons/redeem', {
+  return apiFetch<{ tier: NotriPlan; durationDays?: number; validUntil: string }>('/api/notri/coupons/redeem', {
     method: 'POST', body: JSON.stringify({ code }),
   });
 }
@@ -254,6 +372,7 @@ export interface NotriAdminOverview {
     lastCheckedAt: number | null;
     pollIntervalSeconds: number;
     autoApprove: boolean;
+    lastPollSummary?: string | null;
     state: 'needs-server-config' | 'disconnected' | 'needs-payment-config' | 'idle' | 'ok' | 'reauth' | 'error';
   };
   gmailReceipts?: Array<{
@@ -262,7 +381,7 @@ export interface NotriAdminOverview {
     orderCode: string; authPass: boolean; username: string; displayName: string;
     tier: 'notri' | 'notri_pro'; expectedAmount: number; expiresAt: number; validUntil: number | null;
   }>;
-  coupons: Array<{ code: string; active: boolean; createdAt: string; redemptionCount: number; maxRedemptions: number }>;
+  coupons: Array<{ code: string; tier: NotriPlan; durationDays: number; active: boolean; createdAt: string; redemptionCount: number; maxRedemptions: number }>;
   members: Array<{ id: string; username: string; displayName: string; tier: 'notri' | 'notri_pro'; expiresAt: string }>;
 }
 
@@ -275,13 +394,25 @@ export function getNotriGmailOAuthUrl() {
 export function disconnectNotriGmail() {
   return apiFetch<{ ok: true }>('/api/admin/notri/gmail/disconnect', { method: 'POST', body: '{}' });
 }
+export function pollNotriGmailNow() {
+  return apiFetch<{
+    ok: true;
+    scanned: number;
+    throttled: boolean;
+    gmail: NonNullable<NotriAdminOverview['gmail']>;
+    gmailReceipts: NonNullable<NotriAdminOverview['gmailReceipts']>;
+  }>('/api/admin/notri/gmail/poll', { method: 'POST', body: '{}' });
+}
 export function reviewNotriGmailReceipt(messageId: string, approve: boolean) {
   return apiFetch<{ outcome: string }>(`/api/admin/notri/gmail/receipts/${encodeURIComponent(messageId)}/review`, {
     method: 'POST', body: JSON.stringify({ approve }),
   });
 }
-export function createNotriAdminCoupon(code: string, maxRedemptions = 10) {
-  return apiFetch<{ ok: true }>('/api/admin/notri/coupons', { method: 'POST', body: JSON.stringify({ code, maxRedemptions }) });
+export function createNotriAdminCoupon(code: string, maxRedemptions = 10, tier: NotriPlan = 'notri_pro', durationDays?: number) {
+  return apiFetch<{ ok: true }>('/api/admin/notri/coupons', {
+    method: 'POST',
+    body: JSON.stringify({ code, maxRedemptions, tier, durationDays }),
+  });
 }
 export function setNotriAdminCouponActive(code: string, active: boolean) {
   return apiFetch<{ ok: true }>(`/api/admin/notri/coupons/${encodeURIComponent(code)}`, { method: 'PATCH', body: JSON.stringify({ active }) });
@@ -293,8 +424,58 @@ export function revokeNotriMembership(id: string) {
   return apiFetch<{ ok: true }>(`/api/admin/notri/members/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-export function getNotriOrder(code: string, signal: AbortSignal) {
-  return apiFetch<NotriOrderStatus>(`/api/notri/orders/${encodeURIComponent(code)}`, { signal });
+export function getNotriOrder(code: string, signal: AbortSignal, forceCheck = false) {
+  const qs = forceCheck ? '?check=1' : '';
+  return apiFetch<NotriOrderStatus>(`/api/notri/orders/${encodeURIComponent(code)}${qs}`, { signal });
+}
+
+export interface EasterAdminCodeRow {
+  code: string;
+  eggId: string;
+  xpReward: number;
+  maxRedemptions: number;
+  redemptionCount: number;
+  active: boolean;
+  expiresAt: string | null;
+  note: string | null;
+  createdAt: string;
+  recentRedeemers: Array<{ username: string; displayName: string; redeemedAt: string }>;
+}
+
+export interface EasterAdminOverview {
+  codes: EasterAdminCodeRow[];
+  unlockCounts: Record<string, number>;
+}
+
+export function getEasterAdminOverview() {
+  return apiFetch<EasterAdminOverview>('/api/admin/easter-eggs');
+}
+
+export function createEasterAdminCode(input: {
+  code?: string;
+  eggId: string;
+  xpReward: number;
+  maxRedemptions: number;
+  note?: string;
+}) {
+  return apiFetch<{ ok: true; code: string }>('/api/admin/easter-eggs/codes', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function setEasterAdminCodeActive(code: string, active: boolean) {
+  return apiFetch<{ ok: true }>(`/api/admin/easter-eggs/codes/${encodeURIComponent(code)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ active }),
+  });
+}
+
+export function setEasterAdminCodeMax(code: string, maxRedemptions: number) {
+  return apiFetch<{ ok: true }>(`/api/admin/easter-eggs/codes/${encodeURIComponent(code)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ maxRedemptions }),
+  });
 }
 
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -346,44 +527,186 @@ export async function accountRegister(input: {
   username: string;
   email: string;
   password: string;
+  confirmPassword?: string;
   displayName?: string;
   avatarId?: string;
-}): Promise<{ user: AccountUser; token: string }> {
+  rememberMe?: boolean;
+}): Promise<{ user: AccountUser; token: string; rememberToken?: string }> {
   if (useSupabaseBackend()) {
     const res = await vpsRegister(input);
+    const persistent = Boolean(input.rememberMe);
+    setRememberLoginPreference(persistent);
     inMemoryBearerToken = res.token;
     activeAuthKind = 'local';
-    writeStoredSessionToken(res.token);
+    writeStoredSessionToken(res.token, persistent);
     return { user: mapVpsUserToAccountUser(res.user), token: res.token };
   }
-  const data = await apiFetch<{ user: AccountUser; token: string }>('/api/auth/register', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  });
+  const data = await apiFetch<{ user: AccountUser; token: string; rememberToken?: string }>(
+    '/api/auth/register',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }
+  );
+  const persistent = Boolean(input.rememberMe);
+  setRememberLoginPreference(persistent);
   inMemoryBearerToken = data.token;
   activeAuthKind = 'local';
-  writeStoredSessionToken(data.token);
+  writeStoredSessionToken(data.token, persistent);
+  if (persistent && data.rememberToken) {
+    writeSavedLoginProfile({
+      identifier: data.user.username,
+      username: data.user.username,
+      displayName: data.user.displayName,
+      avatarId: data.user.avatarId,
+      customAvatarUrl: data.user.customAvatarUrl ?? null,
+      rememberToken: data.rememberToken,
+      savedAt: Date.now(),
+    });
+  } else if (!persistent) {
+    writeSavedLoginProfile(null);
+  }
   return data;
 }
 
 export async function accountLogin(input: {
   identifier: string;
   password: string;
-}): Promise<{ user: AccountUser; token: string }> {
+  rememberMe?: boolean;
+}): Promise<{ user: AccountUser; token: string; rememberToken?: string }> {
   if (useSupabaseBackend()) {
     const res = await vpsLogin(input);
+    const persistent = Boolean(input.rememberMe);
+    setRememberLoginPreference(persistent);
     inMemoryBearerToken = res.token;
     activeAuthKind = 'local';
-    writeStoredSessionToken(res.token);
+    writeStoredSessionToken(res.token, persistent);
     return { user: mapVpsUserToAccountUser(res.user), token: res.token };
   }
-  const data = await apiFetch<{ user: AccountUser; token: string }>('/api/auth/login', {
+  const data = await apiFetch<{ user: AccountUser; token: string; rememberToken?: string }>(
+    '/api/auth/login',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }
+  );
+  const persistent = Boolean(input.rememberMe);
+  setRememberLoginPreference(persistent);
+  inMemoryBearerToken = data.token;
+  activeAuthKind = 'local';
+  writeStoredSessionToken(data.token, persistent);
+  if (persistent && data.rememberToken) {
+    writeSavedLoginProfile({
+      identifier: input.identifier.trim() || data.user.username,
+      username: data.user.username,
+      displayName: data.user.displayName,
+      avatarId: data.user.avatarId,
+      customAvatarUrl: data.user.customAvatarUrl ?? null,
+      rememberToken: data.rememberToken,
+      savedAt: Date.now(),
+    });
+  } else if (!persistent) {
+    writeSavedLoginProfile(null);
+  }
+  return data;
+}
+
+export async function accountQuickLogin(): Promise<{ user: AccountUser; token: string }> {
+  const saved = getSavedLoginProfile();
+  if (!saved?.rememberToken) {
+    throw new Error('Chưa có thông tin đăng nhập được lưu trên thiết bị này.');
+  }
+  const data = await apiFetch<{ user: AccountUser; token: string; rememberToken: string }>(
+    '/api/auth/quick-login',
+    {
+      method: 'POST',
+      body: JSON.stringify({ rememberToken: saved.rememberToken }),
+    }
+  );
+  inMemoryBearerToken = data.token;
+  activeAuthKind = 'local';
+  writeStoredSessionToken(data.token, true);
+  writeSavedLoginProfile({
+    identifier: saved.identifier || data.user.username,
+    username: data.user.username,
+    displayName: data.user.displayName,
+    avatarId: data.user.avatarId,
+    customAvatarUrl: data.user.customAvatarUrl ?? null,
+    rememberToken: data.rememberToken,
+    savedAt: Date.now(),
+  });
+  return { user: data.user, token: data.token };
+}
+
+export async function accountForgetSavedLogin(): Promise<void> {
+  const saved = getSavedLoginProfile();
+  writeSavedLoginProfile(null);
+  if (saved?.rememberToken) {
+    try {
+      await apiFetch('/api/auth/remember-forget', {
+        method: 'POST',
+        body: JSON.stringify({ rememberToken: saved.rememberToken }),
+      });
+    } catch {
+      // ignore network failure on cleanup
+    }
+  }
+}
+
+export async function accountChangePassword(input: {
+  currentPassword?: string;
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<{ ok: true; user: AccountUser }> {
+  const saved = getSavedLoginProfile();
+  const data = await apiFetch<{ ok: true; user: AccountUser; rememberToken?: string }>(
+    '/api/auth/change-password',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        ...input,
+        keepRememberMe: Boolean(saved),
+      }),
+    }
+  );
+  if (saved && data.rememberToken) {
+    writeSavedLoginProfile({
+      ...saved,
+      username: data.user.username,
+      displayName: data.user.displayName,
+      avatarId: data.user.avatarId,
+      customAvatarUrl: data.user.customAvatarUrl ?? null,
+      rememberToken: data.rememberToken,
+      savedAt: Date.now(),
+    });
+  }
+  return { ok: true, user: data.user };
+}
+
+export async function accountForgotPassword(
+  email: string
+): Promise<{ ok: true; message: string; expiresMinutes: number }> {
+  return apiFetch<{ ok: true; message: string; expiresMinutes: number }>(
+    '/api/auth/forgot-password',
+    {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }
+  );
+}
+
+export async function accountResetPassword(input: {
+  email: string;
+  code: string;
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<{ ok: true; message: string }> {
+  const data = await apiFetch<{ ok: true; message: string }>('/api/auth/reset-password', {
     method: 'POST',
     body: JSON.stringify(input),
   });
-  inMemoryBearerToken = data.token;
-  activeAuthKind = 'local';
-  writeStoredSessionToken(data.token);
+  // Old saved remember token was revoked server-side on reset
+  writeSavedLoginProfile(null);
   return data;
 }
 
@@ -410,6 +733,13 @@ export async function accountLogout(): Promise<void> {
     inMemoryBearerToken = null;
     activeAuthKind = null;
     writeStoredSessionToken(null);
+    try {
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.setItem(MANUAL_SIGNOUT_SESSION_KEY, '1');
+      }
+    } catch {
+      // ignore storage errors
+    }
   }
 }
 

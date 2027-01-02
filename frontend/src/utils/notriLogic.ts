@@ -4,10 +4,68 @@ import { resolveBoardTextFont } from '../data/boardFonts.ts';
 export const NOTRI_VOTE_WEIGHT = 2;
 export const NOTRI_PRO_VOTE_WEIGHT = 3;
 export const REGULAR_VOTE_WEIGHT = 1;
-export const REGULAR_DAILY_IMAGE_LIMIT = 3;
+export const GUEST_PUBLIC_DAILY_IMAGE_LIMIT = 3;
+export const REGULAR_DAILY_IMAGE_LIMIT = GUEST_PUBLIC_DAILY_IMAGE_LIMIT;
+export const LOGGED_IN_PUBLIC_WINDOW_IMAGE_LIMIT = 5;
+export const NOTRI_PUBLIC_WINDOW_IMAGE_LIMIT = 50;
+export const NOTRI_PRO_PUBLIC_WINDOW_IMAGE_LIMIT = 100;
+export const IMAGE_QUOTA_WINDOW_MS = 5 * 60 * 60 * 1000; // 5 hours
 export const NOTRI_AVATAR_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
 export const NOTRI_AVATAR_MAX_DIMENSION = 2000; // 2000 x 2000 px
 export const NOTRI_AVATAR_COOLDOWN_MS = 5 * 60 * 60 * 1000; // 5 hours
+
+export interface ResolvedImageQuotaPolicy {
+  unlimited: boolean;
+  limit: number;
+  windowType: 'unlimited' | 'daily' | '5h';
+}
+
+/**
+ * Resolves the board image upload quota policy:
+ * - Private rooms & Admins: unlimited
+ * - Public rooms:
+ *   - NOTRI PRO: 100 images / 5 hours
+ *   - NOTRI: 50 images / 5 hours
+ *   - Logged-in regular account: 5 images / 5 hours
+ *   - Unauthenticated guest: 3 images / day (Vietnam UTC+7 calendar day)
+ */
+export function resolveImageQuotaPolicy(options: {
+  isPrivateRoom: boolean;
+  isAdmin?: boolean;
+  isAuthenticated?: boolean;
+  isNotri?: boolean;
+  isNotriPro?: boolean;
+}): ResolvedImageQuotaPolicy {
+  if (options.isPrivateRoom || options.isAdmin) {
+    return { unlimited: true, limit: 0, windowType: 'unlimited' };
+  }
+  if (options.isNotriPro) {
+    return {
+      unlimited: false,
+      limit: NOTRI_PRO_PUBLIC_WINDOW_IMAGE_LIMIT,
+      windowType: '5h',
+    };
+  }
+  if (options.isNotri) {
+    return {
+      unlimited: false,
+      limit: NOTRI_PUBLIC_WINDOW_IMAGE_LIMIT,
+      windowType: '5h',
+    };
+  }
+  if (options.isAuthenticated) {
+    return {
+      unlimited: false,
+      limit: LOGGED_IN_PUBLIC_WINDOW_IMAGE_LIMIT,
+      windowType: '5h',
+    };
+  }
+  return {
+    unlimited: false,
+    limit: GUEST_PUBLIC_DAILY_IMAGE_LIMIT,
+    windowType: 'daily',
+  };
+}
 
 export const DEFAULT_NOTRI_STYLE: NotriStyleConfig = {
   nameGradientFrom: '#EC4899',
@@ -18,10 +76,22 @@ export const DEFAULT_NOTRI_STYLE: NotriStyleConfig = {
   chatBorderGradientEnabled: true,
   chatBorderGradientFrom: '#EC4899',
   chatBorderGradientTo: '#111827',
+  chatBubbleBgColor: null,
   nameFontFamily: 'harmony',
   customAvatarUrl: null,
   avatarUpdatedAt: null,
 };
+
+export const NOTRI_CHAT_BG_PRESETS: readonly { id: string; labelVi: string; labelEn: string; hex: string | null }[] = [
+  { id: 'default', labelVi: 'Mặc định (Trắng Anva)', labelEn: 'Default (Anva White)', hex: null },
+  { id: 'ice-blue', labelVi: 'Xanh Băng', labelEn: 'Ice Blue', hex: '#EFF6FF' },
+  { id: 'blush-pink', labelVi: 'Hồng Phấn', labelEn: 'Blush Pink', hex: '#FDF2F8' },
+  { id: 'lavender', labelVi: 'Tím Oải Hương', labelEn: 'Lavender', hex: '#F5F3FF' },
+  { id: 'mint', labelVi: 'Bạc Hà', labelEn: 'Mint', hex: '#ECFDF5' },
+  { id: 'cream', labelVi: 'Kem Vàng', labelEn: 'Warm Cream', hex: '#FFFBEB' },
+  { id: 'obsidian', labelVi: 'Đen Huyền', labelEn: 'Obsidian', hex: '#18181B' },
+  { id: 'midnight', labelVi: 'Xanh Đêm', labelEn: 'Midnight', hex: '#1E293B' },
+];
 
 export interface NotriGradientPreset {
   id: string;
@@ -63,8 +133,8 @@ export const NOTRI_GRADIENT_PRESETS: readonly NotriGradientPreset[] = [
   },
   {
     id: 'nitro-violet-blue',
-    labelVi: 'Tím Nôtri – Xanh',
-    labelEn: 'Nôtri Violet – Blue',
+    labelVi: 'Tím NOTRI – Xanh',
+    labelEn: 'NOTRI Violet – Blue',
     from: '#9333EA',
     to: '#2563EB',
   },
@@ -100,8 +170,28 @@ export function normalizeHexColor(raw: unknown, fallback: string): string {
   return fallback;
 }
 
+export function normalizeOptionalHexColor(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (STRICT_HEX_RE.test(trimmed)) return trimmed.toUpperCase();
+  return null;
+}
+
 /**
- * Only a verified account membership flag grants NÔTRI. Display names never grant paid access.
+ * Returns true when a 6-digit hex color is perceptually dark so foreground text should be light.
+ */
+export function isHexColorDark(hex: string): boolean {
+  const clean = normalizeOptionalHexColor(hex);
+  if (!clean) return false;
+  const r = parseInt(clean.slice(1, 3), 16);
+  const g = parseInt(clean.slice(3, 5), 16);
+  const b = parseInt(clean.slice(5, 7), 16);
+  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+  return luma < 145;
+}
+
+/**
+ * Only a verified account membership flag grants NOTRI. Display names never grant paid access.
  */
 export function hasNotriAccess(
   displayName?: string | null,
@@ -114,7 +204,7 @@ export function hasNotriAccess(
 /**
  * Returns a member's vote weight across room voting systems (Music Vote Skip,
  * Image Delete Vote, Stroke Group Delete Vote).
- * NÔTRI members count as 2 votes, NÔTRI Pro as 3, and regular members as 1.
+ * NOTRI members count as 2 votes, NOTRI Pro as 3, and regular members as 1.
  */
 export function getNotriVoteWeight(
   displayName?: string | null,
@@ -144,6 +234,7 @@ export function normalizeNotriStyle(
         : DEFAULT_NOTRI_STYLE.chatBorderGradientEnabled,
     chatBorderGradientFrom: normalizeHexColor(raw?.chatBorderGradientFrom, nameFrom),
     chatBorderGradientTo: normalizeHexColor(raw?.chatBorderGradientTo, nameTo),
+    chatBubbleBgColor: normalizeOptionalHexColor(raw?.chatBubbleBgColor),
     nameFontFamily: NOTRI_NAME_FONT_PRESETS.some(option => option.id === raw?.nameFontFamily)
       ? raw!.nameFontFamily!
       : DEFAULT_NOTRI_STYLE.nameFontFamily,

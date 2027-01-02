@@ -16,6 +16,7 @@ import {
   drawDecodedMediaOntoCanvas,
   type DecodedDrawableMedia,
 } from '../utils/protectedImageCodec';
+import { computeReferenceFloodFillMask } from '../utils/ibisStudioTools';
 import {
   canClipLayer,
   canMergeLayerDown,
@@ -98,6 +99,8 @@ export interface EngineStateSummary {
   activeLayerId: string;
   canUndo: boolean;
   canRedo: boolean;
+  undoCount?: number;
+  redoCount?: number;
   thumbnails: Record<string, string>;
   layerFilters: Record<string, LiveFilterInstance[]>;
 }
@@ -507,6 +510,8 @@ export class ProStudioCanvasEngine {
       activeLayerId: this.activeLayerId,
       canUndo: this.undoStack.length > 0,
       canRedo: this.redoStack.length > 0,
+      undoCount: this.undoStack.length,
+      redoCount: this.redoStack.length,
       thumbnails: thumbObj,
       layerFilters: filterObj,
     };
@@ -1956,7 +1961,12 @@ export class ProStudioCanvasEngine {
     y: number,
     hexColor: string,
     opacity: number,
-    tolerance: number
+    tolerance: number,
+    options?: {
+      useReferenceLayers?: boolean;
+      expandPx?: number;
+      gapClosePx?: number;
+    }
   ): { filled: boolean; summary: EngineStateSummary } {
     const layer = this.getActiveLayer();
     if (!layer || layer.locked || !layer.visible) {
@@ -1964,27 +1974,112 @@ export class ProStudioCanvasEngine {
     }
     const canvas = this.layerCanvases.get(layer.id);
     const ctx = canvas && getLayerContext(canvas);
-    if (!ctx) return { filled: false, summary: this.getSummary() };
+    if (!canvas || !ctx) return { filled: false, summary: this.getSummary() };
 
-    const imgData = ctx.getImageData(0, 0, this.width, this.height);
+    const useRef = Boolean(options?.useReferenceLayers);
+    const expandPx = Math.max(0, Math.min(6, Math.round(options?.expandPx ?? 0)));
+    const gapClosePx = Math.max(0, Math.min(6, Math.round(options?.gapClosePx ?? 0)));
     const fillRgba = hexToRgba(hexColor, Math.round(Math.max(0.05, Math.min(1, opacity)) * 255));
-    const before = this.captureFullStateSnapshot();
-    const modified = scanlineFloodFill(
-      imgData.data,
+    const [fr, fg, fb, fa] = fillRgba;
+
+    if (!useRef && expandPx === 0 && gapClosePx === 0 && !this.selection) {
+      const imgData = ctx.getImageData(0, 0, this.width, this.height);
+      const before = this.captureFullStateSnapshot();
+      const modified = scanlineFloodFill(
+        imgData.data,
+        this.width,
+        this.height,
+        x,
+        y,
+        fillRgba,
+        tolerance
+      );
+      if (modified) {
+        if (layer.alphaLock) {
+          const orig = ctx.getImageData(0, 0, this.width, this.height).data;
+          const dd = imgData.data;
+          for (let i = 0; i < dd.length; i += 4) {
+            if (orig[i + 3] === 0) {
+              dd[i] = orig[i];
+              dd[i + 1] = orig[i + 1];
+              dd[i + 2] = orig[i + 2];
+              dd[i + 3] = 0;
+            }
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+        this.captureLayerPixels(layer.id);
+        this.recordStructuralSnapshot(before);
+      }
+      return { filled: modified, summary: this.getSummary() };
+    }
+
+    // Build sampling image buffer: Reference layers -> All visible layers -> Active layer fallback.
+    let sampleData: Uint8ClampedArray;
+    if (useRef) {
+      const refCanvas = createOffscreenCanvas(this.width, this.height);
+      const refCtx = getLayerContext(refCanvas);
+      if (!refCtx) return { filled: false, summary: this.getSummary() };
+      const refLayers = this.layers.filter((l) => l.visible && l.isReference);
+      const layersToSample =
+        refLayers.length > 0 ? refLayers : this.layers.filter((l) => l.visible);
+      for (const rl of layersToSample) {
+        const rc = this.layerCanvases.get(rl.id);
+        if (rc) {
+          refCtx.save();
+          refCtx.globalAlpha = Math.max(0, Math.min(1, rl.opacity));
+          refCtx.drawImage(rc, 0, 0);
+          refCtx.restore();
+        }
+      }
+      sampleData = refCtx.getImageData(0, 0, this.width, this.height).data;
+    } else {
+      sampleData = ctx.getImageData(0, 0, this.width, this.height).data;
+    }
+
+    const mask = computeReferenceFloodFillMask(
+      sampleData,
       this.width,
       this.height,
       x,
       y,
-      fillRgba,
-      tolerance
+      tolerance,
+      gapClosePx,
+      expandPx
     );
+    if (!mask) return { filled: false, summary: this.getSummary() };
 
-    if (modified) {
-      ctx.putImageData(imgData, 0, 0);
-      this.captureLayerPixels(layer.id);
-      this.recordStructuralSnapshot(before);
+    const before = this.captureFullStateSnapshot();
+    const paintCanvas = createOffscreenCanvas(this.width, this.height);
+    const paintCtx = getLayerContext(paintCanvas);
+    if (!paintCtx) return { filled: false, summary: this.getSummary() };
+
+    const patch = paintCtx.createImageData(this.width, this.height);
+    const pd = patch.data;
+    const total = this.width * this.height;
+    let hasPixel = false;
+    for (let i = 0; i < total; i += 1) {
+      if (mask[i]) {
+        const o = i * 4;
+        pd[o] = fr;
+        pd[o + 1] = fg;
+        pd[o + 2] = fb;
+        pd[o + 3] = fa;
+        hasPixel = true;
+      }
     }
-    return { filled: modified, summary: this.getSummary() };
+    if (!hasPixel) return { filled: false, summary: this.getSummary() };
+    paintCtx.putImageData(patch, 0, 0);
+
+    ctx.save();
+    if (this.selection) this.applySelectionClip(ctx);
+    ctx.globalCompositeOperation = layer.alphaLock ? 'source-atop' : 'source-over';
+    ctx.drawImage(paintCanvas, 0, 0);
+    ctx.restore();
+
+    this.captureLayerPixels(layer.id);
+    this.recordStructuralSnapshot(before);
+    return { filled: true, summary: this.getSummary() };
   }
 
   applyGradientActiveLayer(
@@ -2271,7 +2366,8 @@ export class ProStudioCanvasEngine {
 
   async serializeDraftAsync(
     fgColor: string,
-    bgColor: string
+    bgColor: string,
+    extra?: { paperId?: string; projectName?: string }
   ): Promise<Omit<ProStudioDraftRecord, 'id' | 'savedAt'>> {
     const layers = await Promise.all(
       this.layers.map(async (meta) => {
@@ -2288,12 +2384,23 @@ export class ProStudioCanvasEngine {
         };
       })
     );
+    const layerFilters: Record<string, LiveFilterInstance[]> = {};
+    for (const meta of this.layers) {
+      const fl = this.layerFilters.get(meta.id);
+      if (fl && fl.length > 0) {
+        layerFilters[meta.id] = cloneFilterList(fl);
+      }
+    }
     return {
+      version: 2,
+      projectName: extra?.projectName,
       width: this.width,
       height: this.height,
       activeLayerId: this.activeLayerId,
       fgColor,
       bgColor,
+      paperId: extra?.paperId || 'none',
+      layerFilters,
       layers,
     };
   }
@@ -2349,6 +2456,15 @@ export class ProStudioCanvasEngine {
       }
       this.layerCanvases.set(meta.id, canvas);
       this.layers.push(meta);
+    }
+
+    if (draft.layerFilters && typeof draft.layerFilters === 'object') {
+      for (const layer of this.layers) {
+        const savedFilters = draft.layerFilters[layer.id];
+        if (Array.isArray(savedFilters) && savedFilters.length > 0) {
+          this.layerFilters.set(layer.id, cloneFilterList(savedFilters));
+        }
+      }
     }
 
     if (this.layers[0]?.clipped) {

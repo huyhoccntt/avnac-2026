@@ -593,7 +593,16 @@ export const RoomPanel: React.FC<RoomPanelProps> = ({
                         : t('Thành viên', 'Member')}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>{chibi.name}</span>
+                                        <span>{chibi.name}</span>
+                    {u.inRift && (
+                      <span
+                        data-testid={`member-rift-badge-${u.id}`}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 border border-red-300 bg-red-50 text-[#DC2626] font-mono-tech text-[9.5px] font-bold uppercase tracking-wider leading-none"
+                      >
+                        <span className="h-1.5 w-1.5 rotate-45 bg-[#DC2626]" />
+                        {t('Khe nứt', 'Rift')}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>

@@ -10,16 +10,23 @@ const ORDER_TTL_MS = 15 * 60_000;
 const DAY_MS = 86_400_000;
 const CODE = /\bANVA[A-F0-9]{12}\b/g;
 
+const SUPPORTED_BANKS: Record<string, string> = {
+  '546034': 'Cake by VPBank',
+  '970436': 'Vietcombank',
+};
+
 export function bankConfig(env: NodeJS.ProcessEnv = process.env) {
   if (env.NOTRI_PAYMENTS_ENABLED !== 'true') return null;
-  if (env.NOTRI_BANK_BIN !== '970436') return null;
+  const bin = env.NOTRI_BANK_BIN?.trim() ?? '';
+  const bankName = SUPPORTED_BANKS[bin];
+  if (!bankName) return null;
   const accountNumber = env.NOTRI_ACCOUNT_NUMBER?.trim();
   const accountName = env.NOTRI_ACCOUNT_NAME?.trim();
   const secret = env.NOTRI_CREDIT_SECRET?.trim();
   if (!accountNumber || !/^\d{6,19}$/.test(accountNumber) ||
       !accountName || accountName.length > 100 || !secret || !/^[0-9a-f]{64}$/i.test(secret)) return null;
-  const destination = createHash('sha256').update(env.NOTRI_BANK_BIN + '/' + accountNumber).digest('hex');
-  return { bin: env.NOTRI_BANK_BIN, bankName: 'Vietcombank', accountNumber, accountName, secret, destination };
+  const destination = createHash('sha256').update(bin + '/' + accountNumber).digest('hex');
+  return { bin, bankName, accountNumber, accountName, secret, destination };
 }
 
 type Bank = NonNullable<ReturnType<typeof bankConfig>>;
@@ -127,8 +134,8 @@ export class NotriPayments {
     const order = this.atomic(() => {
       const pro = this.db.prepare("SELECT 1 FROM users WHERE id=? AND notri_tier='notri_pro' AND notri_expires_at>?").get(userId, now);
       if (pro && tier !== 'notri_pro') return null;
-      const current = this.db.prepare(`SELECT * FROM notri_orders WHERE user_id=? AND expires_at>?
-        AND valid_until IS NULL AND tier=? ORDER BY expires_at DESC LIMIT 1`).get(userId, now, tier) as StoredOrder | undefined;
+      const current = this.db.prepare(`SELECT * FROM notri_orders WHERE user_id=? AND destination=? AND expires_at>?
+        AND valid_until IS NULL AND tier=? ORDER BY expires_at DESC LIMIT 1`).get(userId, bank.destination, now, tier) as StoredOrder | undefined;
       if (current) return current;
       const code = 'ANVA' + randomBytes(6).toString('hex').toUpperCase();
       this.db.prepare(`INSERT INTO notri_orders(code,user_id,destination,amount,created_at,expires_at,tier,duration_days)
@@ -142,6 +149,13 @@ export class NotriPayments {
     const order = this.db.prepare('SELECT * FROM notri_orders WHERE code=? AND user_id=?')
       .get(code, userId) as StoredOrder | undefined;
     return order ? renderOrder(order, bank, now) : null;
+  }
+
+  hasActivePendingOrder(destination: string, now = Date.now(), graceMs = 15 * 60_000): boolean {
+    const row = this.db.prepare(
+      'SELECT 1 FROM notri_orders WHERE destination=? AND valid_until IS NULL AND review=0 AND expires_at>? LIMIT 1'
+    ).get(destination, now - graceMs);
+    return Boolean(row);
   }
 
   /** Only called after authenticating the credit. Never match on display name or on amount alone. */
